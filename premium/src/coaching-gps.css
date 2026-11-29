@@ -345,3 +345,10 @@ body:has([data-shared-review]){overflow:hidden}
 }
 
 [data-shared-corridor-restricted] .gps-corridor-picker{display:none}
+
+.shared-departure{position:relative;z-index:5;align-self:flex-start;color:#d9ebf2}
+.shared-departure:empty{display:none}
+.departure-navigation{padding:6px 10px;border-radius:12px;background:#10263b;color:#eaf4f8;max-width:min(320px,80vw)}
+.departure-navigation nav{display:flex;flex-wrap:wrap;gap:10px}
+.departure-navigation summary{cursor:pointer}
+.departure-navigation input{max-width:100%;box-sizing:border-box}

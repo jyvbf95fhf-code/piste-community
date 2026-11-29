@@ -1,3 +1,4 @@
+import {DepartureNavigation,operationalDeparture} from './operational-intake.mjs';
 import {coachingVideoSlot} from './coaching-video-pilot.mjs';
 import {ReadOnlyRealMap} from './read-only-real-map.mjs';
 import {escapeHTML as e,EmptyState,StatusBadge} from './components.mjs';
@@ -61,6 +62,7 @@ export function LiveDetailScreen(projection,{wide=false,now=Date.now()}={}){
    </div>
    <div class="live-observer-title"><h1>${e(dog||`Live ${type}`)}</h1>${dog?StatusBadge(type,ops?'terrain':'cyan'):''}${coachingModeBadge(projection)}</div>
    ${details?`<p>${e(details)}</p>`:''}
+   ${ops&&!expanded?DepartureNavigation(operationalDeparture(projection)):''}
   </header>
   ${resultScreen?`<div class="live-observer-result" role="status"><span>Mission terminée</span><strong>${e(outcome||'Résultat en attente')}</strong></div>`:''}
   ${!ops&&projection.phase==='SEARCH_RUNNING'?coachingVideoSlot(projection.id,'viewer'):''}

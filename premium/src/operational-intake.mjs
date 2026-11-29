@@ -21,6 +21,24 @@ export function OperationalNavigation(address) {
   return `<details class="operational-navigation" data-operational-navigation><summary>Ouvrir l’itinéraire</summary><nav aria-label="Choisir une application de navigation">${links.map(link => `<a href="${e(link.href)}" target="_blank" rel="noopener noreferrer">${e(link.label)} ${Icon('arrow')}</a>`).join('')}</nav></details>`;
 }
 
+export function DepartureNavigation(point,label='Rejoindre le départ') {
+  const {latitude,longitude}=point||{};
+  if(!Number.isFinite(latitude)||!Number.isFinite(longitude)||Math.abs(latitude)>90||Math.abs(longitude)>180)return '';
+  const coordinates=`${latitude.toFixed(6)}, ${longitude.toFixed(6)}`;
+  const links=getNavigationLinks(coordinates);
+  return `<details class="operational-navigation departure-navigation"><summary>${e(label)}</summary><nav aria-label="Choisir une application de navigation">${links.map(link=>`<a href="${e(link.href)}" target="_blank" rel="noopener noreferrer">${e(link.label)}</a>`).join('')}</nav><label>Coordonnées GPS <input readonly value="${e(coordinates)}" data-departure-coordinates></label> <button type="button" data-copy-departure>Copier</button><output aria-live="polite"></output></details>`;
+}
+
+export const operationalDeparture=view=>view.places?.confirmedTrackStart?.point||view.gpsTrack?.segments?.[0]?.[0]||null;
+
+if(typeof document!=='undefined')document.addEventListener('click',async event=>{
+ const copy=event.target.closest?.('[data-copy-departure]');
+ if(!copy)return;
+ const details=copy.closest('.departure-navigation'),input=details.querySelector('input'),status=details.querySelector('output');
+ try{await navigator.clipboard.writeText(input.value);status.textContent='Coordonnées copiées.';}
+ catch{input.focus();input.select();status.textContent='Coordonnées sélectionnées.';}
+});
+
 function actorSummary(handler,realMode=false) {
   return `<input type="hidden" name="handlerId" value="${e(handler?.id || (realMode?'':'mock-current-user'))}"><input type="hidden" name="handlerName" value="${e(handler?.name || 'Conducteur')}"><p class="operational-intake-actor">Conducteur · ${e(handler?.name || 'Conducteur connecté')}</p>`;
 }

@@ -60,3 +60,14 @@ test('pending preparation shows the route only to eligible roles and gives the b
   if(mode!=='normal')assert.doesNotMatch(JSON.stringify(d),/7\.321|48\.432|Secret/);
  }
 });
+
+test('all Coaching participants receive only the shared departure locator in blind mode',()=>{
+ let state=setup('full_blind');
+ state=command(state,'coach','set-rendezvous',{latitude:47.9,longitude:7.1});
+ assert.throws(()=>command(state,'driver','set-rendezvous',{latitude:48,longitude:7}));
+ for(const {id} of actors)assert.deepEqual(api.projectRemoteSession(state,id).departure,{latitude:47.9,longitude:7.1,kind:'rendezvous'});
+ state=command(state,'tracer','start-pose',{fix:fix()});
+ const driver=api.projectRemoteSession(state,'driver');
+ assert.equal(driver.pose,null);
+ assert.deepEqual(driver.departure,{latitude:48,longitude:7.1112223,kind:'departure'});
+});
