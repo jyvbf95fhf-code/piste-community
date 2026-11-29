@@ -45,7 +45,7 @@ function reuseCockpit(previous,next){
  // Keep Leaflet, its camera, controls and touch guard alive. Only the authorized
  // projection and surrounding HUD change; a GPS status is not a new map.
  const before=previous.querySelector('[data-gps-map]'),after=next.querySelector('[data-gps-map]');
- for(const name of ['gpsPose','gpsReference','gpsPlanned','gpsEvents','gpsContext']){
+ for(const name of ['gpsPose','gpsReference','gpsPlanned','gpsEvents','gpsContext','gpsWaiting']){
   if(after.dataset[name]===undefined)delete before.dataset[name];else before.dataset[name]=after.dataset[name];
  }
  const stage=previous.querySelector('.gps-map-stage'),lock=previous.querySelector('.gps-touch-lock-panel');

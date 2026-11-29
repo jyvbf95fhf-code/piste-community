@@ -46,3 +46,17 @@ test('Coach Normal shares only the GPS photo marker with the driver',()=>{
   assert.deepEqual(api.projectRemoteSession(blind,'driver').traceurPhotoMarkers,[]);
  }
 });
+
+test('pending preparation shows the route only to eligible roles and gives the blind driver just the departure',()=>{
+ for(const mode of ['normal','simple_blind','full_blind']){
+  const s=setup(mode);
+  s.session.traceType='prepared';
+  s.referenceProposal={authorId:'tracer',reference:{name:'Secret',geometry:{points:[{x:7,y:48},{x:7.321,y:48.432}]}}};
+  const d=api.projectRemoteSession(s,'driver');
+  const c=api.projectRemoteSession(s,'coach');
+  assert.equal(Boolean(d.referenceProposal),mode==='normal');
+  assert.equal(Boolean(c.referenceProposal),mode!=='full_blind');
+  assert.deepEqual(d.referenceStart,mode==='simple_blind'?{latitude:48,longitude:7}:null);
+  if(mode!=='normal')assert.doesNotMatch(JSON.stringify(d),/7\.321|48\.432|Secret/);
+ }
+});

@@ -337,3 +337,9 @@ body:has([data-shared-review]){overflow:hidden}
 .leaflet-norotate-pane{z-index:600}
 .gps-map-control[data-coaching-heading][hidden]{display:none}
 .gps-map-control[data-coaching-heading][aria-pressed="true"]{color:#9de9f7;border-color:#9de9f7}
+
+.shared-terrain[data-gps-live]>.gps-hud[hidden]{display:none}
+[data-gps-map][data-gps-waiting]:not(.leaflet-container){
+ display:grid;place-items:center;text-align:center;padding:40px 80px 40px 22px;box-sizing:border-box;
+ color:#c3d8e3;background:#122638;font-size:16px;
+}

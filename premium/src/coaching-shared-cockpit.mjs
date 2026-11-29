@@ -31,7 +31,14 @@ export function SharedCoachingCockpit(p,state={},ui={}){
 
  let html=poseView?TracerGpsScreen({phase:p.phase==='LAYING'?'active':p.phase==='TRACK_FINISHED'?'finished':p.phase==='LAYING_WAIT'?'in_place':'before',gpsPose:primary},status,{plannedReference:planned}):DriverGpsScreen({phase:p.phase,gpsSearch:primary,searchTrackingState:p.trackingState,search_started_at:new Date(0).toISOString(),searchPausedAt:new Date(p.searchActiveMs||0).toISOString(),searchTotalPausedMs:0},status,{now:p.searchActiveMs||0,videoControl:viewer||camera,pose:p.pose,photoMarkers:p.traceurPhotoMarkers,corridorAllowed:!!p.pose,scentAllowed:p.mode==='full_blind'?false:undefined,showTracerMarker:p.role==='coach'&&p.mode==='full_blind'&&!!p.pose,plannedReference:planned});
  html=html.replace(/data-gps-clock>[^<]*/,`data-gps-clock>${sharedCockpitClock(p,state,ui.now)}`);
- const heading=`<header class="coaching-heading"><span class="eyebrow">COACHING · ${role[p.role]||''}</span><h1>${poseView?'Pose GPS':p.role==='driver'?'Recherche GPS':'Suivi de la session'} · ${e(p.dog)}</h1><p class="remote-phase">${e(poseHandoffStatus(p)||labels[p.phase]||p.phase)}${p.trackingState==='paused'?' · En pause':''}</p><button type="button" class="button button-dark shared-session-menu" data-remote="open-session">Session ▾</button></header>`;
+ const waiting=['PREPARATION','LAYING','TRACK_FINISHED','LAYING_WAIT','SEARCH_READY'].includes(p.phase)&&!poseView;
+ const masked=p.role==='driver'&&p.mode==='simple_blind';
+ if(waiting){
+  const message=masked?'Tracé masqué pendant l’exercice':p.phase==='PREPARATION'?'En attente du début de la pose':p.phase==='LAYING'?'Pose en cours':'En attente du départ du conducteur';
+  html=html.replace('data-gps-map data-gps-context',`data-gps-map data-gps-waiting="${e(message)}" data-gps-context`);
+  html=html.replace('class="card tracer-hud gps-hud"','class="card tracer-hud gps-hud" hidden');
+ }
+ const heading=`<header class="coaching-heading"><span class="eyebrow">COACHING · ${role[p.role]||''}</span><h1>${poseView?'Pose GPS':p.role==='driver'?'Recherche GPS':'Suivi de la session'} · ${e(p.dog)}</h1><p class="remote-phase">${e(poseHandoffStatus(p)||labels[p.phase]||p.phase)}${p.trackingState==='paused'?' · En pause':''}</p>${waiting&&masked?'<p>Tracé masqué pendant l’exercice</p>':''}<button type="button" class="button button-dark shared-session-menu" data-remote="open-session">Session ▾</button></header>`;
  html=html.replace(/<header class="coaching-heading">[\s\S]*?<\/header>/,heading+(entry.reference?`<p class="shared-reference-status" data-shared-reference="${entry.status}">${entry.status==='proposed'?`Tracé proposé · ${e(entry.reference.name)} · à valider`:`Tracé intégré · ${e(entry.reference.name)}`}</p>`:''));
  html=html.replace(/<details class="gps-details">[\s\S]*?<\/details>/,`<details class="gps-details"><summary>Informations GPS</summary><p>${e(state.status||'Données GPS synchronisées avec la session.')}</p></details>`);
  let actions=ui.actions;

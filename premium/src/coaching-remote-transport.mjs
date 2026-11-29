@@ -1,6 +1,8 @@
 import {COACHING_REMOTE as config} from './coaching-remote-config.mjs';
 const photoPreviewHost='piste-community-v2-premium-git-ad8120-mw2f59b8p2-4030s-projects.vercel.app';
 function coachingEndpoint(operation){
+ const preparationPreview=/^piste-community-v2-premium-[a-z0-9-]+-mw2f59b8p2-4030s-projects\.vercel\.app$/.test(globalThis.location?.hostname||'');
+ if(preparationPreview&&['read','command','create','join'].includes(operation))return config.endpoint+'-preparation-preview';
  const usePhotoPreview=globalThis.location?.hostname===photoPreviewHost&&['read','command'].includes(operation);
  return usePhotoPreview?config.endpoint+'-photo-preview':config.endpoint;
 }

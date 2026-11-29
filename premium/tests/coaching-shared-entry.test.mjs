@@ -13,3 +13,14 @@ test('prepared reference exposes a single departure confirmation before the expl
   assert.equal(v.action,'confirm-departure');assert.match(v.label,/au départ/);
  }
 });
+
+test('the waiting map distinguishes a planned route from a masked route',()=>{
+ const coach=SharedCoachingCockpit({...p,role:'coach',mode:'simple_blind'});
+ assert.match(coach,/Parcours organisateur/);
+ assert.match(coach,/data-gps-waiting="En attente du début de la pose"/);
+ assert.match(coach,/gps-hud" hidden/);
+ const driver=SharedCoachingCockpit({...p,role:'driver',mode:'simple_blind',referenceProposal:null,referenceStart:{latitude:48.2,longitude:7.3}});
+ assert.match(driver,/data-gps-waiting="Tracé masqué pendant l’exercice"/);
+ assert.match(driver,/departure-only/);
+ assert.doesNotMatch(driver,/48\.21|Parcours organisateur/);
+});

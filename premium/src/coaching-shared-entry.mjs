@@ -4,7 +4,7 @@ import {preparedReferenceGeometry} from './coaching-geographic-reference.mjs';
 export function sharedCoachingEntry(p){
  const poser=p.role===p.poseRecorder,preparing=poser&&p.phase==='PREPARATION';
  let reference=p.reference||null,status=p.referenceStatus||'none',planned=reference?.geometry||null;
- if(!reference&&preparing&&p.referenceProposal?.reference){
+ if(!reference&&p.phase==='PREPARATION'&&(preparing||p.role==='coach'&&['normal','simple_blind'].includes(p.mode)||p.role==='driver'&&p.mode==='normal')&&p.referenceProposal?.reference){
   const proposal=p.referenceProposal.reference,geometry=preparedReferenceGeometry(proposal.geometry?.points);
   if(geometry){reference={name:proposal.name,geometry};planned=geometry;status='proposed';}
  }
