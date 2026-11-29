@@ -11,8 +11,8 @@ export function videoPilotConfig(env,sessionType='coaching'){
  try{
   const url=new URL(env.LIVEKIT_URL);
   if(url.protocol!=='wss:'||!url.hostname.endsWith('.livekit.cloud')||url.username||url.password||url.search||url.hash||url.pathname!=='/')return null;
-  const additional=env.PISTE_COACHING_VIDEO_ADDITIONAL_PUBLISHER_ID?.trim();
-  const additionalPublisher=sessionType==='coaching'&&uuid.test(additional||'')?additional:null;
+  const additional=(sessionType==='ops'?env.PISTE_OPS_VIDEO_ADDITIONAL_PUBLISHER_ID:env.PISTE_COACHING_VIDEO_ADDITIONAL_PUBLISHER_ID)?.trim();
+  const additionalPublisher=uuid.test(additional||'')?additional:null;
   return {url:url.origin,key,secret,publisher:env.PISTE_VIDEO_PUBLISHER_ID,additionalPublisher};
  }catch{return null;}
 }

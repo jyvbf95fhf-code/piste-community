@@ -132,8 +132,11 @@ test('free sessions show the Premium offer without mounting media controls',()=>
 
 test('the endpoint distinguishes Coaching team roles from read-only Live contacts',async t=>{
  const additionalKey='PISTE_COACHING_VIDEO_ADDITIONAL_PUBLISHER_ID';
- const previousEnv=Object.fromEntries([...Object.keys(env),additionalKey].map(key=>[key,process.env[key]]));
+ const opsKey='PISTE_OPS_VIDEO_ADDITIONAL_PUBLISHER_ID';
+ const serviceKey='SUPABASE_V2_SERVICE_ROLE_KEY';
+ const previousEnv=Object.fromEntries([...Object.keys(env),additionalKey,opsKey,serviceKey].map(key=>[key,process.env[key]]));
  delete process.env[additionalKey];
+ delete process.env[opsKey];
  Object.assign(process.env,env);
  t.after(()=>{
   for(const [key,value] of Object.entries(previousEnv)){
@@ -142,15 +145,25 @@ test('the endpoint distinguishes Coaching team roles from read-only Live contact
   }
  });
  let identity=guest,member=null,liveAllowed=true,cameraBusy=false,premiumActive=true;
+ let opsOwner=guest,opsShared=true,opsClosed=false,opsAllowed=true;
  const calls=[];
  t.mock.method(globalThis,'fetch',async(input,options)=>{
   const url=new URL(input);
   if(url.pathname==='/auth/v1/user')return Response.json({id:identity});
+  if(url.pathname==='/rest/v1/ops_live_publications'){
+   const allowed=url.searchParams.get('owner_id').slice(4,-1).split(',');
+   return Response.json(allowed.includes(opsOwner)&&opsShared?[{id}]:[]);
+  }
   const {operation}=JSON.parse(options.body);
   calls.push(operation||url.pathname);
   if(operation==='authorize-feature'){
    assert.equal(JSON.parse(options.body).feature,'premium');
    return premiumActive?Response.json({authorized:true}):new Response(null,{status:403});
+  }
+  if(url.pathname.endsWith('/ops-live')){
+   if(!opsAllowed)return new Response(null,{status:403});
+   if(operation==='head')return Response.json({result:{id,generation:1,closed:opsClosed,metadata:{state:'En cours'}}});
+   if(operation==='list')return Response.json({result:[{id,isOwner:identity===opsOwner,generation:1,closed:false}]});
   }
   if(operation==='read')return member?Response.json({projection:member}):new Response(null,{status:403});
   if(operation==='community-live-read')return liveAllowed
@@ -210,6 +223,24 @@ test('the endpoint distinguishes Coaching team roles from read-only Live contact
  assert.equal((await request('camera',undefined,'check','ops')).body.code,'publisher-unavailable');
  premiumActive=false;
  assert.equal((await request('camera')).status,403);
+ process.env[opsKey]=guest;
+ process.env[serviceKey]='mock-service-key';
+ premiumActive=true;
+ assert.equal((await request('camera',undefined,'join','ops')).status,200);
+ identity=owner;
+ assert.equal((await request('camera',undefined,'join','ops')).status,403);
+ assert.equal((await request('viewer',undefined,'join','ops')).status,200);
+ identity=guest;
+ assert.equal((await request('viewer',undefined,'join','ops')).status,403);
+ identity=owner;
+ opsClosed=true;
+ assert.equal((await request('viewer',undefined,'join','ops')).status,409);
+ opsClosed=false;
+ opsShared=false;
+ assert.equal((await request('viewer',undefined,'join','ops')).status,403);
+ opsShared=true;
+ opsAllowed=false;
+ assert.notEqual((await request('viewer',undefined,'join','ops')).status,200);
 });
 
 test('a second named pilot can publish in Coaching while OPS remains scoped to the original pilot',()=>{

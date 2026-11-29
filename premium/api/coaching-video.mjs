@@ -34,7 +34,7 @@ export default async function handler(req,res){
    // OPS returns ownership relative to the authenticated caller, never the owner's ID.
    const permitted=active&&(body.kind==='camera'
     ?(await requestOps('list'))?.some(row=>row.id===head.id&&row.isOwner===true&&row.generation===head.generation&&!row.closed)
-    :id!==pilot.publisher&&await isPilotOpsPublication(head,pilot.publisher));
+    :await isPilotOpsPublication(head,pilot,id));
    if(!permitted)return res.status(403).json({error:'Droits du propriétaire de la mission OPS non confirmés.'});
    return res.json(body.action==='check'?{available:true}:{url:pilot.url,token:videoPilotToken(pilot,{...body,identity:id,generation:head.generation})});
   }
@@ -64,11 +64,12 @@ export default async function handler(req,res){
  }
 }
 
-async function isPilotOpsPublication(head,publisher){
+async function isPilotOpsPublication(head,pilot,viewer){
  const secret=process.env.SUPABASE_V2_SERVICE_ROLE_KEY;
- if(!secret)return false;
+ const owners=[...new Set([pilot.publisher,pilot.additionalPublisher])].filter(id=>id&&id!==viewer);
+ if(!secret||!owners.length)return false;
  const url=new URL('/rest/v1/ops_live_publications',COACHING_REMOTE.url);
- url.search=new URLSearchParams({select:'id',id:'eq.'+head.id,owner_id:'eq.'+publisher,
+ url.search=new URLSearchParams({select:'id',id:'eq.'+head.id,owner_id:'in.('+owners.join(',')+')',
   generation:'eq.'+head.generation,sharing:'eq.true',closed_at:'is.null',limit:'1'});
  const response=await fetch(url,{headers:{apikey:secret,Authorization:'Bearer '+secret},signal:AbortSignal.timeout(6000)});
  return response.ok&&(await response.json()).length===1;
