@@ -1,4 +1,3 @@
-import {DepartureNavigation} from './operational-intake.mjs';
 import {fieldMediaControls,fieldMediaPremiumLink} from './field-media.mjs';
 import {coachingVideoSlot} from './coaching-video-pilot.mjs';
 import {poseHandoffStatus} from './coaching-pose-handoff.mjs';
@@ -44,7 +43,7 @@ export function SharedCoachingCockpit(p,state={},ui={}){
   html=html.replace('class="card tracer-hud gps-hud"','class="card tracer-hud gps-hud" hidden');
  }
  const heading=`<header class="coaching-heading"><span class="eyebrow">COACHING · ${role[p.role]||''}</span><h1>${poseView?'Pose GPS':p.role==='driver'?'Recherche GPS':'Suivi de la session'} · ${e(p.dog)}</h1><p class="remote-phase">${e(poseHandoffStatus(p)||labels[p.phase]||p.phase)}${p.trackingState==='paused'?' · En pause':''}</p>${waiting&&masked?'<p>Tracé masqué pendant l’exercice</p>':''}<button type="button" class="button button-dark shared-session-menu" data-remote="open-session">Session ▾</button></header>`;
- html=html.replace(/<header class="coaching-heading">[\s\S]*?<\/header>/,heading+`<div class="shared-departure">${DepartureNavigation(p.departure,p.departure?.kind==='rendezvous'?'Rejoindre le rendez-vous':'Rejoindre le départ')||(waiting?'<small>Point de départ en attente</small>':'')}</div>`+(entry.reference?`<p class="shared-reference-status" data-shared-reference="${entry.status}">${entry.status==='proposed'?`Tracé proposé · ${e(entry.reference.name)} · à valider`:`Tracé intégré · ${e(entry.reference.name)}`}</p>`:''));
+ html=html.replace(/<header class="coaching-heading">[\s\S]*?<\/header>/,heading+(entry.reference?`<p class="shared-reference-status" data-shared-reference="${entry.status}">${entry.status==='proposed'?`Tracé proposé · ${e(entry.reference.name)} · à valider`:`Tracé intégré · ${e(entry.reference.name)}`}</p>`:''));
  html=html.replace(/<details class="gps-details">[\s\S]*?<\/details>/,`<details class="gps-details"><summary>Informations GPS</summary><p>${e(state.status||'Données GPS synchronisées avec la session.')}</p></details>`);
  let actions=ui.actions;
  if(actions===undefined){const button=(id,label)=>GpsButton('remote',id,label);actions=p.phase==='SEARCH_RUNNING'&&['driver','coach'].includes(p.role)?button(p.trackingState==='paused'?'resume-search':'pause-search',p.trackingState==='paused'?'Reprendre':'Pause')+(p.role==='driver'?button('finish-search','Terminer la recherche'):''):'';}

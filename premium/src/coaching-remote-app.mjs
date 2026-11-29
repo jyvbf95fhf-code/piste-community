@@ -54,9 +54,6 @@ function reuseCockpit(previous,next){
  const nextCamera=next.querySelector('.gps-map-controls>[data-coaching-video]');
  if(oldCamera&&!nextCamera)oldCamera.remove();
  if(!oldCamera&&nextCamera)stage.querySelector('.gps-map-controls').append(nextCamera);
- const oldDeparture=previous.querySelector('.shared-departure details');
- const newDeparture=next.querySelector('.shared-departure details');
- if(oldDeparture?.open&&newDeparture)newDeparture.open=true;
  const children=[...next.childNodes].map(node=>node.matches?.('.gps-map-stage')?stage:node.matches?.('.gps-touch-lock-panel')?lock:node);
  previous.className=next.className;
  for(const name of Object.keys(previous.dataset))if(!(name in next.dataset))delete previous.dataset[name];
