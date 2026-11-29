@@ -90,6 +90,9 @@ test('Coaching shows camera and viewer controls for their corresponding roles',(
    assert.match(html,/data-coaching-video="camera"/);
    assert.doesNotMatch(html,/data-field-capture/);
   }
+  const coach=premiumCockpit({...p,mode,role:'coach'});
+  assert.ok(coach.indexOf('data-coaching-video="camera"')<coach.indexOf('class="gps-actions"'));
+  assert.equal((coach.match(/data-coaching-video="camera"/g)||[]).length,1);
   const traceur=premiumCockpit({...p,mode,role:'traceur'});
   assert.match(traceur,/data-coaching-video="viewer".*data-video-surface="session"/);
   assert.ok(traceur.indexOf('data-video-surface="session"')<traceur.indexOf('class="gps-actions"'));
