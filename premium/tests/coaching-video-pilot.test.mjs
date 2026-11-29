@@ -131,7 +131,9 @@ test('free sessions show the Premium offer without mounting media controls',()=>
 });
 
 test('the endpoint distinguishes Coaching team roles from read-only Live contacts',async t=>{
- const previousEnv=Object.fromEntries(Object.keys(env).map(key=>[key,process.env[key]]));
+ const additionalKey='PISTE_COACHING_VIDEO_ADDITIONAL_PUBLISHER_ID';
+ const previousEnv=Object.fromEntries([...Object.keys(env),additionalKey].map(key=>[key,process.env[key]]));
+ delete process.env[additionalKey];
  Object.assign(process.env,env);
  t.after(()=>{
   for(const [key,value] of Object.entries(previousEnv)){
@@ -201,4 +203,23 @@ test('the endpoint distinguishes Coaching team roles from read-only Live contact
  identity=guest;
  member={...member,phase:'LAYING'};
  assert.equal((await request('viewer','session')).status,403);
+ process.env[additionalKey]=guest;
+ member={...base,role:'driver'};
+ cameraBusy=false;
+ assert.equal((await request('camera')).status,200);
+ assert.equal((await request('camera',undefined,'check','ops')).body.code,'publisher-unavailable');
+ premiumActive=false;
+ assert.equal((await request('camera')).status,403);
+});
+
+test('a second named pilot can publish in Coaching while OPS remains scoped to the original pilot',()=>{
+ const secondPilotEnv={...env,VERCEL_ENV:'production',PISTE_COACHING_VIDEO_ADDITIONAL_PUBLISHER_ID:guest};
+ const coaching=videoPilotConfig(secondPilotEnv,'coaching');
+ const ops=videoPilotConfig(secondPilotEnv,'ops');
+ const driver={...base,role:'driver'};
+ assert.equal(videoPilotAccess(coaching,owner,plan('camera',owner,driver)),true);
+ assert.equal(videoPilotAccess(coaching,guest,plan('camera',guest,driver)),true);
+ assert.equal(videoPilotAccess(coaching,guest,plan('camera',guest,{...driver,role:'traceur'})),false);
+ assert.equal(videoPilotAccess(coaching,id,plan('camera',id,driver)),false);
+ assert.equal(videoPilotAccess(ops,guest,plan('camera',guest,driver)),false);
 });

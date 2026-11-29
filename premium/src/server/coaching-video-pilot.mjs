@@ -11,14 +11,20 @@ export function videoPilotConfig(env,sessionType='coaching'){
  try{
   const url=new URL(env.LIVEKIT_URL);
   if(url.protocol!=='wss:'||!url.hostname.endsWith('.livekit.cloud')||url.username||url.password||url.search||url.hash||url.pathname!=='/')return null;
-  return {url:url.origin,key,secret,publisher:env.PISTE_VIDEO_PUBLISHER_ID};
+  const additional=env.PISTE_COACHING_VIDEO_ADDITIONAL_PUBLISHER_ID?.trim();
+  const additionalPublisher=sessionType==='coaching'&&uuid.test(additional||'')?additional:null;
+  return {url:url.origin,key,secret,publisher:env.PISTE_VIDEO_PUBLISHER_ID,additionalPublisher};
  }catch{return null;}
+}
+
+export function isVideoPilotPublisher(config,identity){
+ return uuid.test(identity||'')&&(identity===config?.publisher||identity===config?.additionalPublisher);
 }
 
 export function videoPilotAccess(config,identity,{sessionId,kind,surface='live',projection,member}={}){
  if(!config||!uuid.test(identity||'')||!uuid.test(sessionId||'')||!['camera','viewer'].includes(kind))return false;
  if(projection?.id!==sessionId||!['normal','simple_blind','full_blind'].includes(projection.mode)||projection.phase!=='SEARCH_RUNNING'||projection.liveEnded||projection.ended||projection.status==='ended')return false;
- if(kind==='camera')return identity===config.publisher&&['driver','coach','observer'].includes(projection.role)&&projection.readOnly!==true;
+ if(kind==='camera')return isVideoPilotPublisher(config,identity)&&['driver','coach','observer'].includes(projection.role)&&projection.readOnly!==true;
  if(surface==='session')return projection.role==='traceur'&&projection.readOnly!==true;
  if(member&&member.phase!=='SEARCH_RUNNING')return false;
  if(member?.role==='driver'&&projection.mode!=='normal')return false;
