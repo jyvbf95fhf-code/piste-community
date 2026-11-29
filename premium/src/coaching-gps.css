@@ -343,3 +343,5 @@ body:has([data-shared-review]){overflow:hidden}
  display:grid;place-items:center;text-align:center;padding:40px 80px 40px 22px;box-sizing:border-box;
  color:#c3d8e3;background:#122638;font-size:16px;
 }
+
+[data-shared-corridor-restricted] .gps-corridor-picker{display:none}

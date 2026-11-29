@@ -40,3 +40,15 @@ test('Coach in double blind can see the recorded pose before the search starts',
  assert.match(html,/data-gps-corridor-allowed="false"/);
  assert.doesNotMatch(html,/data-remote="start-search"/);
 });
+
+test('shared Coaching corridor privileges apply independently of reference visibility',()=>{
+ const pose={...createGpsPose('real-session','traceur'),phase:'active',segments:[]};
+ for(const mode of ['normal','simple_blind']){
+  for(const role of ['driver','coach','traceur']){
+   const html=api.SharedCoachingCockpit(projection({mode,role,pose,poseRecorder:'traceur'}));
+   const restricted=mode==='simple_blind'&&role==='driver';
+   assert.ok(html.includes('data-gps-corridor-allowed="'+!restricted+'"'));
+   assert.equal(html.includes('data-shared-corridor-restricted'),restricted);
+  }
+ }
+});

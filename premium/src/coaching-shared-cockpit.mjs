@@ -23,16 +23,19 @@ export function SharedCoachingCockpit(p,state={},ui={}){
  const poseView=p.role===p.poseRecorder&&['PREPARATION','LAYING','TRACK_FINISHED','LAYING_WAIT'].includes(p.phase);
  const primary=(poseView?p.pose:p.search)||empty(p.id);
  const entry=sharedCoachingEntry(p),planned=entry.planned;
+ const simpleDriver=p.mode==='simple_blind'&&p.role==='driver';
+ const scentAllowed=!!p.pose&&(p.mode==='normal'||p.mode==='simple_blind'&&['coach','traceur'].includes(p.role));
  const status={running:state.gpsRunning};
  const camera=ui.mediaPremium&&p.phase==='SEARCH_RUNNING'&&!p.liveEnded&&p.role==='driver'?coachingVideoSlot(p.id,'camera'):'';
  const activeLive=p.phase==='SEARCH_RUNNING'&&!p.liveEnded;
  const canWatch=activeLive&&p.role==='traceur';
  const viewer=ui.mediaPremium&&canWatch?coachingVideoSlot(p.id,'viewer','coaching',p.id,'session'):'';
 
- let html=poseView?TracerGpsScreen({phase:p.phase==='LAYING'?'active':p.phase==='TRACK_FINISHED'?'finished':p.phase==='LAYING_WAIT'?'in_place':'before',gpsPose:primary},status,{plannedReference:planned}):DriverGpsScreen({phase:p.phase,gpsSearch:primary,searchTrackingState:p.trackingState,search_started_at:new Date(0).toISOString(),searchPausedAt:new Date(p.searchActiveMs||0).toISOString(),searchTotalPausedMs:0},status,{now:p.searchActiveMs||0,videoControl:viewer||camera,pose:p.pose,photoMarkers:p.traceurPhotoMarkers,corridorAllowed:!!p.pose,scentAllowed:p.mode==='full_blind'?false:undefined,showTracerMarker:p.role==='coach'&&p.mode==='full_blind'&&!!p.pose,plannedReference:planned});
+ let html=poseView?TracerGpsScreen({phase:p.phase==='LAYING'?'active':p.phase==='TRACK_FINISHED'?'finished':p.phase==='LAYING_WAIT'?'in_place':'before',gpsPose:primary},status,{plannedReference:planned}):DriverGpsScreen({phase:p.phase,gpsSearch:primary,searchTrackingState:p.trackingState,search_started_at:new Date(0).toISOString(),searchPausedAt:new Date(p.searchActiveMs||0).toISOString(),searchTotalPausedMs:0},status,{now:p.searchActiveMs||0,videoControl:viewer||camera,pose:p.pose,photoMarkers:p.traceurPhotoMarkers,corridorAllowed:!!p.pose,scentAllowed,showTracerMarker:p.role==='coach'&&p.mode==='full_blind'&&!!p.pose,plannedReference:planned});
  html=html.replace(/data-gps-clock>[^<]*/,`data-gps-clock>${sharedCockpitClock(p,state,ui.now)}`);
  const waiting=['PREPARATION','LAYING','TRACK_FINISHED','LAYING_WAIT','SEARCH_READY'].includes(p.phase)&&!poseView;
- const masked=p.role==='driver'&&p.mode==='simple_blind';
+ const masked=simpleDriver;
+ if(masked)html=html.replace('data-gps-live','data-gps-live data-shared-corridor-restricted');
  if(waiting){
   const message=masked?'Tracé masqué pendant l’exercice':p.phase==='PREPARATION'?'En attente du début de la pose':p.phase==='LAYING'?'Pose en cours':'En attente du départ du conducteur';
   html=html.replace('data-gps-map data-gps-context',`data-gps-map data-gps-waiting="${e(message)}" data-gps-context`);
