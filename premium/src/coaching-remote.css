@@ -37,7 +37,13 @@
 .shared-message-sheet .remote-message header{display:flex;justify-content:space-between;gap:8px}
 .shared-message-sheet .remote-message p{margin:4px 0 0;white-space:pre-wrap}
 
-.shared-terrain>.shared-session-sheet[data-panel="session"]{padding:0 14px 20px;text-align:left;overscroll-behavior:contain}
+.shared-terrain>.shared-session-sheet[data-panel="session"]{
+ inset:calc(env(safe-area-inset-top,0px) + 16px)
+       max(10px,env(safe-area-inset-right,0px))
+       calc(env(safe-area-inset-bottom,0px) + 12px)
+       max(10px,env(safe-area-inset-left,0px));
+ padding:0 14px 20px;text-align:left;overscroll-behavior:contain
+}
 .shared-session-sheet[data-panel="session"]>.session-panel-heading{
  position:sticky;top:0;z-index:3;display:flex;align-items:center;justify-content:space-between;
  margin:0 -14px 10px;padding:10px 14px;background:#0c2130;border-bottom:1px solid #64798c55
