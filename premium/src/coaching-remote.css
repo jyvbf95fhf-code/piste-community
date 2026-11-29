@@ -36,3 +36,25 @@
 .shared-message-sheet .remote-message-own{margin-inline-start:12%;background:#23445e}
 .shared-message-sheet .remote-message header{display:flex;justify-content:space-between;gap:8px}
 .shared-message-sheet .remote-message p{margin:4px 0 0;white-space:pre-wrap}
+
+.shared-terrain>.shared-session-sheet[data-panel="session"]{padding:0 14px 20px;text-align:left;overscroll-behavior:contain}
+.shared-session-sheet[data-panel="session"]>.session-panel-heading{
+ position:sticky;top:0;z-index:3;display:flex;align-items:center;justify-content:space-between;
+ margin:0 -14px 10px;padding:10px 14px;background:#0c2130;border-bottom:1px solid #64798c55
+}
+.session-panel-heading h2{margin:0;font-size:20px}
+.session-panel-heading button{min-height:44px}
+.shared-session-sheet[data-panel="session"]>.card{padding:12px 14px;margin:10px 0}
+.shared-session-sheet[data-panel="session"]>.card h2{font:600 17px system-ui;margin:0 0 6px}
+.shared-session-sheet[data-panel="session"]>.card p{font-size:13px;margin:4px 0}
+.shared-session-sheet[data-panel="session"]>.remote-grid{display:grid;grid-template-columns:1fr;gap:8px}
+.shared-session-sheet[data-panel="session"]>.remote-grid>div{display:flex;justify-content:space-between;gap:8px;font-size:13px}
+.shared-session-sheet[data-panel="session"]>.remote-grid strong{margin:0;font-size:13px;text-align:right}
+.shared-session-sheet[data-panel="session"]>.departure-navigation{max-width:none;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px 8px;padding:10px}
+.shared-session-sheet[data-panel="session"]>.departure-navigation>:is(strong,nav,output){grid-column:1/-1}
+.shared-session-sheet[data-panel="session"]>.departure-navigation>nav{margin:0;gap:6px}
+.shared-session-sheet[data-panel="session"]>.departure-navigation>nav>a{min-height:44px;display:inline-flex;align-items:center;padding:4px 8px;font-size:12px}
+.shared-session-sheet[data-panel="session"]>.departure-navigation>label{display:block;min-width:0;font-size:11px}
+.shared-session-sheet[data-panel="session"]>.departure-navigation input{width:100%;min-height:44px}
+.shared-session-sheet[data-panel="session"]>.departure-navigation>button{align-self:end;min-height:44px}
+.shared-session-sheet[data-panel="session"]>.departure-navigation>output:empty{display:none}
