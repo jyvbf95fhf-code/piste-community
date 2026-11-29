@@ -1,0 +1,115 @@
+/* Use the existing terrain controls in a side column on wide pointer-driven screens. */
+@media screen and (min-width:1100px) and (hover:hover) and (pointer:fine) {
+  :is(.shared-terrain,[data-gps-kind="ops"])[data-gps-live].tracer-gps {
+    --terrain-rail:clamp(300px,27vw,400px);
+    --terrain-gutter:clamp(16px,2vw,28px);
+    align-items:flex-end;
+    gap:14px;
+    padding:var(--terrain-gutter);
+    background:#0b1c28;
+  }
+
+  :is(.shared-terrain,[data-gps-kind="ops"])[data-gps-live] > .gps-map-stage {
+    inset:var(--terrain-gutter) calc(var(--terrain-rail) + 2 * var(--terrain-gutter)) var(--terrain-gutter) var(--terrain-gutter);
+    border:1px solid #9dbad64d;
+    border-radius:18px;
+  }
+
+  :is(.shared-terrain,[data-gps-kind="ops"])[data-gps-live] > .gps-map-stage::after {
+    content:none;
+  }
+
+  :is(.shared-terrain,[data-gps-kind="ops"])[data-gps-live] .gps-map-controls {
+    top:16px;
+    right:16px;
+    gap:8px;
+  }
+
+  :is(.shared-terrain,[data-gps-kind="ops"])[data-gps-live] .leaflet-bottom {
+    bottom:0;
+  }
+
+  :is(.shared-terrain,[data-gps-kind="ops"])[data-gps-live] >
+    :is(.coaching-heading,.shared-reference-status,.ops-gps-status,[data-ops-storage-warning],.gps-hud,.gps-actions,.gps-tools) {
+    align-self:flex-end;
+    width:var(--terrain-rail);
+    max-width:100%;
+    box-sizing:border-box;
+  }
+
+  :is(.shared-terrain,[data-gps-kind="ops"])[data-gps-live] > .coaching-heading {
+    position:relative;
+    min-height:48px;
+    text-shadow:none;
+  }
+
+  :is(.shared-terrain,[data-gps-kind="ops"])[data-gps-live] > .coaching-heading .eyebrow {
+    font-size:10px;
+  }
+
+  :is(.shared-terrain,[data-gps-kind="ops"])[data-gps-live] > .coaching-heading h1 {
+    font-size:clamp(20px,2vw,28px);
+    overflow-wrap:anywhere;
+  }
+
+  :is(.shared-terrain,[data-gps-kind="ops"])[data-gps-live] > .coaching-heading > p {
+    font-size:12px;
+  }
+
+  .app-shell.app-shell :is(.shared-terrain,[data-gps-kind="ops"])[data-gps-live] > .gps-hud {
+    width:var(--terrain-rail)!important;
+    margin:0!important;
+    padding:14px 16px;
+    border:1px solid #9dbad64d;
+    border-radius:14px;
+    background:#102635;
+    text-shadow:none;
+  }
+
+  .app-shell.app-shell :is(.shared-terrain,[data-gps-kind="ops"])[data-gps-live] > .gps-hud strong {
+    font-size:24px;
+  }
+
+  :is(.shared-terrain,[data-gps-kind="ops"])[data-gps-live] > .gps-actions {
+    justify-content:flex-start;
+    gap:14px 8px;
+    margin-top:0;
+    padding:0 0 18px;
+  }
+
+  :is(.shared-terrain,[data-gps-kind="ops"])[data-gps-live] > .gps-tools {
+    margin-top:0;
+    font-size:12px;
+  }
+
+  :is(.shared-terrain,[data-gps-kind="ops"])[data-gps-live] > .gps-tools > summary {
+    text-align:left;
+    text-shadow:none;
+  }
+
+  .shared-terrain[data-gps-live] > .shared-session-sheet {
+    inset:var(--terrain-gutter) var(--terrain-gutter) var(--terrain-gutter) auto;
+    width:var(--terrain-rail);
+  }
+
+  .app-shell:has(.session-dossier) {
+    --shell-width:1600px;
+  }
+
+  .app-shell:has(.session-dossier) > main {
+    padding-inline:clamp(24px,3vw,48px);
+  }
+
+  .shared-review-content {
+    width:min(100%,1500px);
+  }
+
+  :is(.session-dossier,.shared-review) .real-map-reader > .gps-map-stage {
+    height:min(68dvh,900px);
+  }
+
+  :is(.session-dossier,.shared-review) .real-map-reader > .gps-map-stage > .gps-map {
+    height:100%;
+    max-height:none;
+  }
+}

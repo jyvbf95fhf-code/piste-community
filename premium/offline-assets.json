@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "revision": "157775aed6a821e7",
+  "revision": "b7e1e68d5a48d51c",
   "files": [
     "/index.html",
     "/src/account-analysis-sources.mjs",
@@ -140,6 +140,7 @@
     "/src/consolidated-session-index.mjs",
     "/src/data-exports-client.mjs",
     "/src/data.mjs",
+    "/src/desktop-tracking.css",
     "/src/dog-mileage.mjs",
     "/src/dog-selection.mjs",
     "/src/dogs-screen.mjs",
@@ -369,5 +370,5 @@
     "/src/vendor/supabase-client.mjs",
     "/src/web-push-client.mjs"
   ],
-  "bytes": 7029001
+  "bytes": 7032341
 }
