@@ -21,12 +21,13 @@ export function OperationalNavigation(address) {
   return `<details class="operational-navigation" data-operational-navigation><summary>Ouvrir l’itinéraire</summary><nav aria-label="Choisir une application de navigation">${links.map(link => `<a href="${e(link.href)}" target="_blank" rel="noopener noreferrer">${e(link.label)} ${Icon('arrow')}</a>`).join('')}</nav></details>`;
 }
 
-export function DepartureNavigation(point,label='Rejoindre le départ') {
+export function DepartureNavigation(point,label='Rejoindre le départ',{inline=false}={}) {
   const {latitude,longitude}=point||{};
   if(!Number.isFinite(latitude)||!Number.isFinite(longitude)||Math.abs(latitude)>90||Math.abs(longitude)>180)return '';
   const coordinates=`${latitude.toFixed(6)}, ${longitude.toFixed(6)}`;
   const links=getNavigationLinks(coordinates);
-  return `<details class="operational-navigation departure-navigation"><summary>${e(label)}</summary><nav aria-label="Choisir une application de navigation">${links.map(link=>`<a href="${e(link.href)}" target="_blank" rel="noopener noreferrer">${e(link.label)}</a>`).join('')}</nav><label>Coordonnées GPS <input readonly value="${e(coordinates)}" data-departure-coordinates></label> <button type="button" data-copy-departure>Copier</button><output aria-live="polite"></output></details>`;
+  const content=`<nav aria-label="Choisir une application de navigation">${links.map(link=>`<a href="${e(link.href)}" target="_blank" rel="noopener noreferrer">${e(link.label)}</a>`).join('')}</nav><label>Coordonnées GPS <input readonly value="${e(coordinates)}" data-departure-coordinates></label> <button type="button" data-copy-departure>Copier</button><output aria-live="polite"></output>`;
+  return inline?`<section class="operational-navigation departure-navigation"><strong>${e(label)}</strong>${content}</section>`:`<details class="operational-navigation departure-navigation"><summary>${e(label)}</summary>${content}</details>`;
 }
 
 export const operationalDeparture=view=>view.places?.confirmedTrackStart?.point||view.gpsTrack?.segments?.[0]?.[0]||null;

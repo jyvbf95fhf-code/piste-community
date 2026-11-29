@@ -135,7 +135,7 @@ function renderCockpit(){if(root.querySelector('.gps-touch-lock-panel:not([hidde
   const panel=document.createElement('section');panel.className='tracer-sheet shared-session-sheet remote-shell';panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-label',sharedSheet==='messages'?'Messages de la session':'Options de la session');panel.classList.toggle('shared-message-sheet',sharedSheet==='messages'&&p.role==='traceur');panel.hidden=!sharedSheet;
   panel.innerHTML='<button type="button" class="button button-dark shared-close" data-remote="close-session">Fermer</button>';
   if(sharedSheet==='session'){
-   panel.insertAdjacentHTML('beforeend',DepartureNavigation(p.departure,p.departure?.kind==='rendezvous'?'Rejoindre le rendez-vous':'Rejoindre le départ')||'<p>Point de départ en attente</p>');
+   panel.insertAdjacentHTML('beforeend',DepartureNavigation(p.departure,p.departure?.kind==='rendezvous'?'Rejoindre le rendez-vous':'Rejoindre le départ',{inline:true})||'<p>Point de départ en attente</p>');
    if(p.role==='coach'&&p.phase==='PREPARATION'&&p.traceType==='direct')panel.insertAdjacentHTML('beforeend',`<details><summary>Placer un rendez-vous</summary><form data-remote-form="rendezvous"><label>Latitude<input name="latitude" type="number" step="any" min="-90" max="90" required value="${e(p.departure?.latitude??'')}"></label><label>Longitude<input name="longitude" type="number" step="any" min="-180" max="180" required value="${e(p.departure?.longitude??'')}"></label><button class="button button-dark">Enregistrer le rendez-vous</button></form></details>`);
   }
   if(sharedSheet==='preparation')panel.insertAdjacentHTML('beforeend',TraceurPreparationSheet(p,tracks(true),{busy:busy||state.pending}));
