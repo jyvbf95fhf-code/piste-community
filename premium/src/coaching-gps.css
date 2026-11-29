@@ -350,3 +350,8 @@ body:has([data-shared-review]){overflow:hidden}
 .departure-navigation nav{display:flex;flex-wrap:wrap;gap:10px}
 .departure-navigation summary{cursor:pointer}
 .departure-navigation input{max-width:100%;box-sizing:border-box}
+
+.offline-shell-update :is(strong,ul,p){flex:0 0 100%;margin:0;box-sizing:border-box}
+.offline-shell-update ul{padding-inline-start:20px;font-size:13px;line-height:1.45}
+.offline-shell-update p{font-size:13px}
+.offline-shell-update{box-sizing:border-box;max-height:calc(100dvh - 28px - env(safe-area-inset-top,0px));overflow:auto}

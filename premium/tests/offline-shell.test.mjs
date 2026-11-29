@@ -9,3 +9,14 @@ test('precached photographs remain readable without network while API responses 
  vm.runInNewContext(source,{self,URL,Response,caches:{open:async()=>cache},fetch:async()=>{throw Error('offline');}});
  for(const pathname of [...photos,'/src/assets/test.jpeg']){let response;events.fetch({request:{method:'GET',mode:'cors',url:origin+pathname},respondWith(value){response=value;}});assert.ok(response,'must serve static photo '+pathname);assert.equal(await (await response).text(),'cached photograph');}
 });
+
+test('the waiting worker returns its own release notes without activating',()=>{
+ const handlers={};
+ const self={addEventListener(name,handler){handlers[name]=handler;}};
+ vm.runInNewContext(readFileSync(new URL('../sw.js',import.meta.url),'utf8'),{self});
+ let notes;
+ handlers.message({data:{type:'PISTE_RELEASE_NOTES'},ports:[{postMessage(value){notes=value;}}],waitUntil(){assert.fail('reading notes must not activate the worker');}});
+ assert.ok(notes.id);
+ assert.ok(notes.items.some(item=>item.includes('Coaching')));
+ assert.ok(notes.items.some(item=>item.includes('Waze')));
+});
