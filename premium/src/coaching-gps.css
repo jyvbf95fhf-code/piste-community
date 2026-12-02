@@ -358,5 +358,12 @@ body:has([data-shared-review]){overflow:hidden}
 
 [data-coaching-video^="drone-"]{max-width:min(240px,calc(100vw - 120px));padding:6px;border-radius:12px;background:#102438}
 [data-coaching-video^="drone-"]:empty{display:none}
-[data-coaching-video="drone-setup"] input{box-sizing:border-box;max-width:100%}
 [data-coaching-video^="drone-"] .button{white-space:normal}
+.drone-setup-error{display:block;color:#ffdad5;font-size:.8rem;margin-top:6px}
+.drone-address-dialog{box-sizing:border-box;width:min(420px,calc(100% - 32px));max-height:calc(100dvh - 32px);overflow:auto;padding:16px;border:1px solid #426177;border-radius:16px;background:#102438;color:#eef8ff}
+.drone-address-dialog[open]{display:grid;grid-template-columns:1fr;gap:12px}
+.drone-address-dialog::backdrop{background:#07121bbb}
+.drone-address-dialog header{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.drone-address-dialog h2,.drone-address-dialog p{margin:0}
+.drone-address-dialog textarea{box-sizing:border-box;width:100%;padding:10px;background:#091b2b;color:inherit;border:1px solid #426177;border-radius:8px;font:inherit;font-size:16px}
+.drone-address-dialog small{position:static;color:inherit;width:auto}

@@ -1,5 +1,5 @@
 /* Static shell only. Never cache account API responses, GPS, reports or tokens. */
-const CACHE='piste-v2-static-b4c5f2038e78d77f';
+const CACHE='piste-v2-static-498028ca6de45689';
 const RELEASE={id:'coaching-session-preparation',items:[
  'Carte de préparation en Coaching et affichage du tracé selon le mode et le rôle.',
  'Couloir olfactif estimé pour les rôles autorisés. Caméra du coach accessible aux comptes pilotes.',

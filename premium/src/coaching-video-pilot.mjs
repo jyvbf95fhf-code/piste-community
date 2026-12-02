@@ -103,9 +103,14 @@ function paintDroneSetup(state,slot){
  const button=document.createElement('button');
  button.type='button';
  button.className='button button-dark';
- button.textContent=state.busy?'Préparation du direct drone…':'Préparer le direct drone';
+ button.textContent=state.drone?.address?'Adresse DJI Fly':state.busy?'Préparation du direct drone…':'Préparer le direct drone';
  button.disabled=state.busy;
  button.addEventListener('click',async()=>{
+  if(state.drone?.address){
+   state.droneDialogOpen=true;
+   paint(state);
+   return;
+  }
   state.busy=true;state.message='';paint(state);
   try{
    const response=await request(state,'join');
@@ -113,28 +118,63 @@ function paintDroneSetup(state,slot){
    const drone=await response.json();
    if(!drone.address)throw Error();
    state.drone=drone;
+   state.droneDialogOpen=true;
   }catch{state.message='Impossible de préparer le direct drone. Réessaie dans un instant.';}
   finally{state.busy=false;paint(state);}
  });
- if(!state.drone?.address)slot.append(button);
- if(!state.drone&&!state.message)return;
- const status=document.createElement('small');
- status.setAttribute('role','status');
- status.textContent=state.message||'Colle l’adresse dans DJI Fly → Transmission → RTMP.';
- slot.append(status);
- if(!state.drone?.address)return;
- const field=document.createElement('input');
- field.type='password';
- field.readOnly=true;
- field.value=state.drone.address;
- field.setAttribute('aria-label','Adresse de diffusion DJI Fly');
+ slot.append(button);
+ if(!state.drone?.address){
+  if(state.message){
+   const error=document.createElement('span');
+   error.className='drone-setup-error';
+   error.setAttribute('role','status');
+   error.textContent=state.message;
+   slot.append(error);
+  }
+  return;
+ }
+ if(!state.droneDialogOpen)return;
+ const dialog=document.createElement('dialog');
+ dialog.className='drone-address-dialog';
+ dialog.setAttribute('aria-label','Adresse de diffusion DJI Fly');
+ dialog.innerHTML='<header><h2>Adresse DJI Fly</h2><button type="button" class="button button-dark">Fermer</button></header>'+
+  '<p>Dans DJI Fly, ouvre Transmission → Diffusion en direct → RTMP, puis colle cette adresse.</p>';
+ const hideDialog=()=>{
+  state.droneDialogOpen=false;
+  state.droneAddressVisible=false;
+  dialog.close();
+  dialog.remove();
+  button.focus();
+ };
+ dialog.querySelector('button').addEventListener('click',hideDialog);
+ dialog.addEventListener('cancel',event=>{event.preventDefault();hideDialog();});
  const copy=document.createElement('button');
  copy.type='button';copy.className='button button-dark';copy.textContent='Copier pour DJI Fly';
+ const reveal=document.createElement('button');
+ reveal.type='button';reveal.className='button button-dark';
+ const field=document.createElement('textarea');
+ field.readOnly=true;
+ field.rows=3;
+ field.value=state.drone.address;
+ field.setAttribute('aria-label','Adresse RTMP complète');
+ const setVisibility=visible=>{
+  state.droneAddressVisible=visible;
+  field.hidden=!visible;
+  reveal.textContent=visible?'Masquer l’adresse':'Afficher l’adresse';
+  reveal.setAttribute('aria-expanded',String(visible));
+ };
+ setVisibility(!!state.droneAddressVisible);
+ reveal.addEventListener('click',()=>setVisibility(field.hidden));
+ const status=document.createElement('small');
+ status.setAttribute('role','status');
+ status.textContent='Garde cette adresse privée. Elle contient la clé du direct.';
  copy.addEventListener('click',async()=>{
   try{await navigator.clipboard.writeText(field.value);status.textContent='Adresse copiée pour DJI Fly.';}
-  catch{field.type='text';field.select();status.textContent='Sélectionne et copie l’adresse.';}
+  catch{setVisibility(true);field.focus();field.select();status.textContent='Copie l’adresse sélectionnée.';}
  });
- slot.append(field,copy);
+ dialog.append(copy,reveal,field,status);
+ slot.append(dialog);
+ dialog.showModal();
 }
 
 async function request(state,action){
