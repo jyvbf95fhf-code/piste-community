@@ -1,5 +1,5 @@
 import {COACHING_REMOTE} from '../src/coaching-remote-config.mjs';
-import {coachingCameraInUse,isVideoPilotPublisher,validVideoPilotRequest,videoPilotAccess,videoPilotConfig,videoPilotToken} from '../src/server/coaching-video-pilot.mjs';
+import {coachingCameraInUse,droneIngressDetails,droneVideoAccess,droneViewerToken,isVideoPilotPublisher,validVideoPilotRequest,videoPilotAccess,videoPilotConfig,videoPilotToken} from '../src/server/coaching-video-pilot.mjs';
 
 export default async function handler(req,res){
  res.setHeader('Cache-Control','no-store');
@@ -9,7 +9,10 @@ export default async function handler(req,res){
  if(!pilot)return res.status(503).json({error:'Vidéo de test non configurée.'});
  const token=/^Bearer (.+)$/i.exec(req.headers.authorization||'')?.[1];
  if(!token)return res.status(401).json({error:'Connexion requise.'});
- if(!validVideoPilotRequest(body))return res.status(400).json({error:'Demande vidéo invalide.'});
+ const drone=['drone-setup','drone-viewer'].includes(body?.kind);
+ if(drone&&process.env.VERCEL_ENV!=='preview')return res.status(403).json({error:'Essai drone réservé à l’aperçu.'});
+ const validation=drone&&body.sessionType==='coaching'&&!body.surface?{...body,kind:'viewer'}:body;
+ if(!validVideoPilotRequest(validation))return res.status(400).json({error:'Demande vidéo invalide.'});
  const headers={apikey:COACHING_REMOTE.publishableKey,Authorization:'Bearer '+token,'Content-Type':'application/json'};
  try{
   const identity=await fetch(COACHING_REMOTE.url+'/auth/v1/user',{headers,signal:AbortSignal.timeout(6000)});
@@ -43,6 +46,12 @@ export default async function handler(req,res){
   const session=await readCoaching('read');
   if(!session.ok&&session.status!==403)return res.status(503).json({error:'Accès vidéo indisponible.'});
   const member=session.ok?(await session.json()).projection:null;
+  if(drone){
+   if(!droneVideoAccess(pilot,id,{...body,projection:member}))return res.status(403).json({error:'Accès à l’essai drone non autorisé.'});
+   if(body.action==='check')return res.json({available:true});
+   return res.json(body.kind==='drone-setup'?await droneIngressDetails(pilot,body.sessionId)
+    :{url:pilot.url,token:droneViewerToken(pilot,{identity:id,sessionId:body.sessionId})});
+  }
   let projection=member;
   if(body.kind==='viewer'&&body.surface!=='session'){
    const live=await readCoaching('community-live-read');

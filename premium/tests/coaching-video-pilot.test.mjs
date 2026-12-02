@@ -257,3 +257,33 @@ test('a second named pilot can publish in Coaching while OPS remains scoped to t
  assert.equal(videoPilotAccess(coaching,id,plan('camera',id,driver)),false);
  assert.equal(videoPilotAccess(ops,guest,plan('camera',guest,driver)),false);
 });
+
+test('the drone preview gives the coach setup access and participants a read-only room token',async()=>{
+ const {droneVideoAccess,droneIngressDetails,droneRoom,droneViewerToken}=await import('../src/server/coaching-video-pilot.mjs');
+ const ready={...base,phase:'SEARCH_READY',role:'coach'};
+ const setup={sessionId:id,kind:'drone-setup',projection:ready};
+ assert.equal(droneVideoAccess(config,owner,setup),true);
+ assert.equal(droneVideoAccess(config,guest,setup),false);
+ assert.equal(droneVideoAccess(config,owner,{...setup,projection:{...ready,mode:'full_blind'}}),false);
+ for(const role of ['traceur','observer','coach','driver']){
+  assert.equal(droneVideoAccess(config,guest,{...setup,kind:'drone-viewer',projection:{...ready,role}}),role!=='driver');
+ }
+ assert.equal(droneVideoAccess(config,owner,{...setup,projection:{...ready,phase:'DEBRIEF'}}),false);
+ const jwt=droneViewerToken(config,{identity:guest,sessionId:id});
+ const {video}=JSON.parse(Buffer.from(jwt.split('.')[1],'base64url'));
+ assert.equal(video.room,droneRoom(id));
+ assert.equal(video.canPublish,false);
+ const {room,address}=await droneIngressDetails(config,id,{request:async(url,request)=>{
+  assert.equal(url.pathname,'/twirp/livekit.Ingress/ListIngress');
+  assert.equal(JSON.parse(request.body).room_name,droneRoom(id));
+  return Response.json({items:[
+   {room_name:'other-room',url:'rtmp://other.example/live',stream_key:'other-key'},
+   {room_name:droneRoom(id),url:'rtmp://example.test/live/',stream_key:'test-key'}
+  ]});
+ }});
+ assert.equal(room,droneRoom(id));
+ assert.equal(address,'rtmp://example.test/live/test-key');
+ const html=SharedCoachingCockpit({...ready,dog:'QA'}, {},{mediaPremium:true,droneTrial:true});
+ assert.match(html,/data-coaching-video="drone-setup"/);
+ assert.doesNotMatch(SharedCoachingCockpit({...ready,dog:'QA'}, {},{mediaPremium:true}),/drone-setup/);
+});

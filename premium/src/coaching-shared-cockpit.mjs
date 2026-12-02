@@ -26,13 +26,16 @@ export function SharedCoachingCockpit(p,state={},ui={}){
  const simpleDriver=p.mode==='simple_blind'&&p.role==='driver';
  const scentAllowed=!!p.pose&&(p.mode==='normal'||p.mode==='simple_blind'&&['coach','traceur'].includes(p.role));
  const status={running:state.gpsRunning};
+ const droneTrial=ui.droneTrial&&p.mode==='normal'&&!p.liveEnded&&['SEARCH_READY','SEARCH_RUNNING'].includes(p.phase)&&ui.mediaPremium;
+ const drone=droneTrial&&['coach','traceur','observer'].includes(p.role)
+  ?coachingVideoSlot(p.id,p.role==='coach'?'drone-setup':'drone-viewer'):'';
  const cameraInMap=['driver','coach'].includes(p.role);
  const camera=ui.mediaPremium&&p.phase==='SEARCH_RUNNING'&&!p.liveEnded&&cameraInMap?coachingVideoSlot(p.id,'camera'):'';
  const activeLive=p.phase==='SEARCH_RUNNING'&&!p.liveEnded;
  const canWatch=activeLive&&p.role==='traceur';
  const viewer=ui.mediaPremium&&canWatch?coachingVideoSlot(p.id,'viewer','coaching',p.id,'session'):'';
 
- let html=poseView?TracerGpsScreen({phase:p.phase==='LAYING'?'active':p.phase==='TRACK_FINISHED'?'finished':p.phase==='LAYING_WAIT'?'in_place':'before',gpsPose:primary},status,{plannedReference:planned}):DriverGpsScreen({phase:p.phase,gpsSearch:primary,searchTrackingState:p.trackingState,search_started_at:new Date(0).toISOString(),searchPausedAt:new Date(p.searchActiveMs||0).toISOString(),searchTotalPausedMs:0},status,{now:p.searchActiveMs||0,videoControl:viewer||camera,pose:p.pose,photoMarkers:p.traceurPhotoMarkers,corridorAllowed:!!p.pose,scentAllowed,showTracerMarker:p.role==='coach'&&p.mode==='full_blind'&&!!p.pose,plannedReference:planned});
+ let html=poseView?TracerGpsScreen({phase:p.phase==='LAYING'?'active':p.phase==='TRACK_FINISHED'?'finished':p.phase==='LAYING_WAIT'?'in_place':'before',gpsPose:primary},status,{plannedReference:planned}):DriverGpsScreen({phase:p.phase,gpsSearch:primary,searchTrackingState:p.trackingState,search_started_at:new Date(0).toISOString(),searchPausedAt:new Date(p.searchActiveMs||0).toISOString(),searchTotalPausedMs:0},status,{now:p.searchActiveMs||0,videoControl:drone||viewer||camera,pose:p.pose,photoMarkers:p.traceurPhotoMarkers,corridorAllowed:!!p.pose,scentAllowed,showTracerMarker:p.role==='coach'&&p.mode==='full_blind'&&!!p.pose,plannedReference:planned});
  html=html.replace(/data-gps-clock>[^<]*/,`data-gps-clock>${sharedCockpitClock(p,state,ui.now)}`);
  const waiting=['PREPARATION','LAYING','TRACK_FINISHED','LAYING_WAIT','SEARCH_READY'].includes(p.phase)&&!poseView;
  const masked=simpleDriver;
@@ -55,6 +58,6 @@ export function SharedCoachingCockpit(p,state={},ui={}){
 
  const premiumLink=!ui.mediaPremium&&(driverSearching||tracerLaying||canPublish||canWatch)?fieldMediaPremiumLink():'';
  const start=html.indexOf('<div class="gps-actions">');
- html=html.slice(0,start)+`<div class="gps-actions">${actions}${ui.mediaPremium&&canPublish&&!cameraInMap?coachingVideoSlot(p.id,'camera'):''}${capture}${premiumLink}${(state.pending||!state.gpsRunning)&&state.status?`<p class="gps-start-status" role="status">${e(state.status)}</p>`:''}</div><details class="gps-tools"><summary>Options terrain</summary>${poseView&&p.phase==='PREPARATION'&&p.canProposeReference?`<button type="button" class="button button-dark" data-remote="open-session">${entry.reference?'Modifier le tracé':'Choisir un tracé'}</button>`:''}<p role="status" data-remote-status>${e(ui.notice||state.status||'Session partagée · GPS réel')}</p><button type="button" class="button button-dark" data-remote="open-session">Équipe et options de session</button></details>${GpsTouchLockMarkup()}</section>`;
+ html=html.slice(0,start)+`<div class="gps-actions">${actions}${ui.mediaPremium&&canPublish&&!cameraInMap&&!drone?coachingVideoSlot(p.id,'camera'):''}${capture}${premiumLink}${(state.pending||!state.gpsRunning)&&state.status?`<p class="gps-start-status" role="status">${e(state.status)}</p>`:''}</div><details class="gps-tools"><summary>Options terrain</summary>${poseView&&p.phase==='PREPARATION'&&p.canProposeReference?`<button type="button" class="button button-dark" data-remote="open-session">${entry.reference?'Modifier le tracé':'Choisir un tracé'}</button>`:''}<p role="status" data-remote-status>${e(ui.notice||state.status||'Session partagée · GPS réel')}</p><button type="button" class="button button-dark" data-remote="open-session">Équipe et options de session</button></details>${GpsTouchLockMarkup()}</section>`;
  return html;
 }

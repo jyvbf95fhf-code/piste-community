@@ -46,6 +46,38 @@ export function videoPilotToken(config,{identity,sessionId,kind,sessionType='coa
  return signedToken(config,{iss:config.key,sub:participant,nbf:timestamp-5,exp:timestamp+60,video:grants});
 }
 
+export const droneRoom=sessionId=>'piste-drone-test-'+sessionId;
+
+export function droneVideoAccess(config,identity,{sessionId,kind,projection}){
+ if(!config||!uuid.test(identity||'')||!uuid.test(sessionId||'')||projection?.id!==sessionId||
+    projection.mode!=='normal'||projection.readOnly===true||projection.liveEnded||
+    !['SEARCH_READY','SEARCH_RUNNING'].includes(projection.phase))return false;
+ if(kind==='drone-setup')return projection.role==='coach'&&isVideoPilotPublisher(config,identity);
+ return kind==='drone-viewer'&&['traceur','coach','observer'].includes(projection.role);
+}
+
+export function droneViewerToken(config,{identity,sessionId,now=Date.now()}){
+ const timestamp=Math.floor(now/1000);
+ return signedToken(config,{iss:config.key,sub:identity,nbf:timestamp-5,exp:timestamp+60,video:{
+  room:droneRoom(sessionId),roomJoin:true,canPublish:false,canSubscribe:true,canPublishData:false,hidden:true}});
+}
+
+export async function droneIngressDetails(config,sessionId,{request=fetch,now=Date.now()}={}){
+ const room=droneRoom(sessionId),timestamp=Math.floor(now/1000);
+ const token=signedToken(config,{iss:config.key,nbf:timestamp-5,exp:timestamp+30,video:{ingressAdmin:true}});
+ const url=new URL('/twirp/livekit.Ingress/ListIngress',config.url);
+ url.protocol='https:';
+ const response=await request(url,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+  body:JSON.stringify({room_name:room}),signal:AbortSignal.timeout(6000)});
+ if(!response.ok)throw Error('Entrée vidéo drone indisponible.');
+ const {items=[]}=await response.json();
+ const ingress=items.find(item=>(item.room_name??item.roomName)===room&&[0,'RTMP_INPUT'].includes(item.input_type??item.inputType??0));
+ const key=ingress?.stream_key??ingress?.streamKey;
+ const address=ingress?.url;
+ return {room,address:typeof key==='string'&&key&&typeof address==='string'&&/^rtmps?:\/\//i.test(address)
+  ?address.replace(/\/+$/,'')+'/'+key:null};
+}
+
 export async function coachingCameraInUse(config,sessionId,{request=fetch,now=Date.now(),publishedOnly=false}={}){
  const room=coachingRoom(sessionId);
  const timestamp=Math.floor(now/1000);

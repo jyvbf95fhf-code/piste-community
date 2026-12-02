@@ -34,6 +34,10 @@ function paint(state){
   }
   return;
  }
+ if(state.kind==='drone-setup'){
+  paintDroneSetup(state,slot);
+  return;
+ }
  const button=document.createElement('button');
  button.type='button';
  button.className='button button-dark';
@@ -46,7 +50,7 @@ function paint(state){
   const stopIcon=camera&&state.media?'<path d="m3 3 18 18" stroke-width="2.5"/>':'';
   button.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="12" height="12" rx="2"/><path d="m15 10 5-3v10l-5-3"/>'+stopIcon+'</svg>';
   if(state.surface==='session'&&state.broadcasting)button.insertAdjacentHTML('beforeend','<span class="coaching-unread-dot" aria-hidden="true"></span>');
- }else button.textContent=label;
+ }else button.textContent=state.kind==='drone-viewer'&&!state.room&&!state.busy?'Ouvrir la vue drone':label;
  button.disabled=state.busy;
  button.addEventListener('click',()=>{
   if(placeholder){
@@ -93,6 +97,43 @@ function paint(state){
   slot.append(dialog);
   dialog.showModal();
  }else slot.append(state.media,resize);
+}
+
+function paintDroneSetup(state,slot){
+ const button=document.createElement('button');
+ button.type='button';
+ button.className='button button-dark';
+ button.textContent='Préparer le direct drone';
+ button.disabled=state.busy;
+ button.addEventListener('click',async()=>{
+  state.busy=true;paint(state);
+  try{
+   const response=await request(state,'join');
+   if(!response.ok)throw Error();
+   state.drone=await response.json();
+   state.message='';
+  }catch{state.message='Impossible de préparer le direct drone.';}
+  finally{state.busy=false;paint(state);}
+ });
+ slot.append(button);
+ if(!state.drone&&!state.message)return;
+ const status=document.createElement('small');
+ status.setAttribute('role','status');
+ status.textContent=state.message||(state.drone.address?'Colle l’adresse dans DJI Fly → Transmission → RTMP.':'Crée une entrée RTMP dans LiveKit pour la salle '+state.drone.room+', puis réessaie.');
+ slot.append(status);
+ if(!state.drone?.address)return;
+ const field=document.createElement('input');
+ field.type='password';
+ field.readOnly=true;
+ field.value=state.drone.address;
+ field.setAttribute('aria-label','Adresse de diffusion DJI Fly');
+ const copy=document.createElement('button');
+ copy.type='button';copy.className='button button-dark';copy.textContent='Copier pour DJI Fly';
+ copy.addEventListener('click',async()=>{
+  try{await navigator.clipboard.writeText(field.value);status.textContent='Adresse copiée pour DJI Fly.';}
+  catch{field.type='text';field.select();status.textContent='Sélectionne et copie l’adresse.';}
+ });
+ slot.append(field,copy);
 }
 
 async function request(state,action){

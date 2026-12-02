@@ -355,3 +355,8 @@ body:has([data-shared-review]){overflow:hidden}
 .offline-shell-update ul{padding-inline-start:20px;font-size:13px;line-height:1.45}
 .offline-shell-update p{font-size:13px}
 .offline-shell-update{box-sizing:border-box;max-height:calc(100dvh - 28px - env(safe-area-inset-top,0px));overflow:auto}
+
+[data-coaching-video^="drone-"]{max-width:min(240px,calc(100vw - 120px));padding:6px;border-radius:12px;background:#102438}
+[data-coaching-video^="drone-"]:empty{display:none}
+[data-coaching-video="drone-setup"] input{box-sizing:border-box;max-width:100%}
+[data-coaching-video^="drone-"] .button{white-space:normal}

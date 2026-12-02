@@ -52,8 +52,10 @@ function reuseCockpit(previous,next){
  const stage=previous.querySelector('.gps-map-stage'),lock=previous.querySelector('.gps-touch-lock-panel');
  const oldCamera=stage.querySelector('.gps-map-controls>[data-coaching-video]');
  const nextCamera=next.querySelector('.gps-map-controls>[data-coaching-video]');
- if(oldCamera&&!nextCamera)oldCamera.remove();
- if(!oldCamera&&nextCamera)stage.querySelector('.gps-map-controls').append(nextCamera);
+ if(oldCamera?.dataset.coachingVideo!==nextCamera?.dataset.coachingVideo){
+  oldCamera?.remove();
+  if(nextCamera)stage.querySelector('.gps-map-controls').append(nextCamera);
+ }
  const children=[...next.childNodes].map(node=>node.matches?.('.gps-map-stage')?stage:node.matches?.('.gps-touch-lock-panel')?lock:node);
  previous.className=next.className;
  for(const name of Object.keys(previous.dataset))if(!(name in next.dataset))delete previous.dataset[name];
@@ -122,7 +124,8 @@ function renderCockpit(){if(root.querySelector('.gps-touch-lock-panel:not([hidde
   const mediaPremium=profile.permissions?.premium===true&&resolvePremiumAccess({
    adminRole:profile.admin_role,premiumEntitlement:profile.premium_entitlement
   }).premium;
-  const wrapper=document.createElement('div');wrapper.innerHTML=SharedCoachingCockpit(p,state,{actions,notice,mediaPremium});
+  const droneTrial=location.hostname.endsWith('-mw2f59b8p2-4030s-projects.vercel.app');
+  const wrapper=document.createElement('div');wrapper.innerHTML=SharedCoachingCockpit(p,state,{actions,notice,mediaPremium,droneTrial});
   let cockpit=wrapper.firstElementChild;cockpit.classList.add('shared-terrain');cockpit.dataset.remoteViewKey=cockpitKey(p);
   if(p.role==='driver'||p.role==='traceur'&&p.role===poseRecorder){
    const active=p.phase==='LAYING'&&p.role===poseRecorder||p.phase==='SEARCH_RUNNING'&&p.role==='driver';
