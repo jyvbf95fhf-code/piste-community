@@ -103,23 +103,24 @@ function paintDroneSetup(state,slot){
  const button=document.createElement('button');
  button.type='button';
  button.className='button button-dark';
- button.textContent='Préparer le direct drone';
+ button.textContent=state.busy?'Préparation du direct drone…':'Préparer le direct drone';
  button.disabled=state.busy;
  button.addEventListener('click',async()=>{
-  state.busy=true;paint(state);
+  state.busy=true;state.message='';paint(state);
   try{
    const response=await request(state,'join');
    if(!response.ok)throw Error();
-   state.drone=await response.json();
-   state.message='';
-  }catch{state.message='Impossible de préparer le direct drone.';}
+   const drone=await response.json();
+   if(!drone.address)throw Error();
+   state.drone=drone;
+  }catch{state.message='Impossible de préparer le direct drone. Réessaie dans un instant.';}
   finally{state.busy=false;paint(state);}
  });
- slot.append(button);
+ if(!state.drone?.address)slot.append(button);
  if(!state.drone&&!state.message)return;
  const status=document.createElement('small');
  status.setAttribute('role','status');
- status.textContent=state.message||(state.drone.address?'Colle l’adresse dans DJI Fly → Transmission → RTMP.':'Crée une entrée RTMP dans LiveKit pour la salle '+state.drone.room+', puis réessaie.');
+ status.textContent=state.message||'Colle l’adresse dans DJI Fly → Transmission → RTMP.';
  slot.append(status);
  if(!state.drone?.address)return;
  const field=document.createElement('input');
@@ -140,7 +141,8 @@ async function request(state,action){
  const accessToken=await state.getAccessToken();
  if(!accessToken)throw Error('Connexion requise.');
  return fetch('/api/coaching-video',{method:'POST',headers:{Authorization:'Bearer '+accessToken,'Content-Type':'application/json'},
-  body:JSON.stringify({sessionId:state.sessionId,kind:state.kind,sessionType:state.sessionType,surface:state.surface,action}),signal:AbortSignal.timeout(18000)});
+  body:JSON.stringify({sessionId:state.sessionId,kind:state.kind,sessionType:state.sessionType,surface:state.surface,action}),
+  signal:AbortSignal.timeout(state.kind==='drone-setup'&&action==='join'?33000:18000)});
 }
 
 async function close(state,message=''){

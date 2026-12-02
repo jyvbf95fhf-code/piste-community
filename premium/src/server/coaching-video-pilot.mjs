@@ -62,20 +62,38 @@ export function droneViewerToken(config,{identity,sessionId,now=Date.now()}){
   room:droneRoom(sessionId),roomJoin:true,canPublish:false,canSubscribe:true,canPublishData:false,hidden:true}});
 }
 
+const droneIngressPending=new Map();
+
 export async function droneIngressDetails(config,sessionId,{request=fetch,now=Date.now()}={}){
- const room=droneRoom(sessionId),timestamp=Math.floor(now/1000);
+ const room=droneRoom(sessionId);
+ const scope=config.url+'/'+config.key+'/'+room;
+ if(droneIngressPending.has(scope))return droneIngressPending.get(scope);
+ const pending=prepareDroneIngress(config,room,{request,now});
+ droneIngressPending.set(scope,pending);
+ try{return await pending;}
+ finally{droneIngressPending.delete(scope);}
+}
+
+async function prepareDroneIngress(config,room,{request,now}){
+ const timestamp=Math.floor(now/1000);
  const token=signedToken(config,{iss:config.key,nbf:timestamp-5,exp:timestamp+30,video:{ingressAdmin:true}});
- const url=new URL('/twirp/livekit.Ingress/ListIngress',config.url);
- url.protocol='https:';
- const response=await request(url,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
-  body:JSON.stringify({room_name:room}),signal:AbortSignal.timeout(6000)});
- if(!response.ok)throw Error('Entrée vidéo drone indisponible.');
- const {items=[]}=await response.json();
- const ingress=items.find(item=>(item.room_name??item.roomName)===room&&[0,'RTMP_INPUT'].includes(item.input_type??item.inputType??0));
- const key=ingress?.stream_key??ingress?.streamKey;
- const address=ingress?.url;
- return {room,address:typeof key==='string'&&key&&typeof address==='string'&&/^rtmps?:\/\//i.test(address)
-  ?address.replace(/\/+$/,'')+'/'+key:null};
+ const callIngress=async(method,body)=>{
+  const url=new URL('/twirp/livekit.Ingress/'+method,config.url);
+  url.protocol='https:';
+  const response=await request(url,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+   body:JSON.stringify(body),signal:AbortSignal.timeout(6000)});
+  if(!response.ok)throw Error('Entrée vidéo drone indisponible.');
+  return response.json();
+ };
+ const {items=[]}=await callIngress('ListIngress',{room_name:room});
+ const existing=items.find(item=>(item.room_name??item.roomName)===room&&[0,'RTMP_INPUT'].includes(item.input_type??item.inputType??0));
+ const ingress=existing??await callIngress('CreateIngress',{
+  input_type:'RTMP_INPUT',name:room,room_name:room,participant_identity:'drone-dji',participant_name:'Drone DJI'
+ });
+ const key=ingress.stream_key??ingress.streamKey;
+ const address=ingress.url;
+ if(typeof key!=='string'||!key||typeof address!=='string'||!/^rtmps?:\/\//i.test(address))throw Error('Adresse DJI Fly indisponible.');
+ return {room,address:address.replace(/\/+$/,'')+'/'+key};
 }
 
 export async function coachingCameraInUse(config,sessionId,{request=fetch,now=Date.now(),publishedOnly=false}={}){

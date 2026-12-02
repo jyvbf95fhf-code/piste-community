@@ -287,3 +287,29 @@ test('the drone preview gives the coach setup access and participants a read-onl
  assert.match(html,/data-coaching-video="drone-setup"/);
  assert.doesNotMatch(SharedCoachingCockpit({...ready,dog:'QA'}, {},{mediaPremium:true}),/drone-setup/);
 });
+
+test('drone setup creates an RTMP input once and reuses its address for the same session',async()=>{
+ const {droneIngressDetails,droneRoom}=await import('../src/server/coaching-video-pilot.mjs');
+ const room=droneRoom(id);
+ let ingress;
+ const calls=[];
+ const request=async(url,{body})=>{
+  calls.push(url.pathname.split('/').at(-1));
+  const parameters=JSON.parse(body);
+  assert.equal(parameters.room_name,room);
+  if(calls.at(-1)==='ListIngress')return Response.json({items:[
+   {room_name:room,input_type:'WHIP_INPUT',url:'https://example.test/whip'},
+   ...(ingress?[ingress]:[])
+  ]});
+  assert.equal(calls.at(-1),'CreateIngress');
+  assert.equal(parameters.input_type,'RTMP_INPUT');
+  assert.equal(parameters.participant_identity,'drone-dji');
+  ingress={room_name:room,input_type:'RTMP_INPUT',url:'rtmps://example.test/live/',stream_key:'test-key'};
+  return Response.json(ingress);
+ };
+ const expected={room,address:'rtmps://example.test/live/test-key'};
+ const prepare=()=>droneIngressDetails(config,id,{request});
+ assert.deepEqual(await Promise.all([prepare(),prepare()]),[expected,expected]);
+ assert.deepEqual(await prepare(),expected);
+ assert.deepEqual(calls,['ListIngress','CreateIngress','ListIngress']);
+});
