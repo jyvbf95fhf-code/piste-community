@@ -224,3 +224,5 @@
 /* Terrain controls keep their geometry while background sync changes state.
    Full sync status remains available on normal pages and in Profile. */
 .app-shell:has(:is([data-track-cockpit],[data-gps-live],[data-shared-review]))>.account-sync-status{display:none}
+
+[data-web-push][hidden]{display:none!important}
