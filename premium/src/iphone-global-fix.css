@@ -226,3 +226,6 @@
 .app-shell:has(:is([data-track-cockpit],[data-gps-live],[data-shared-review]))>.account-sync-status{display:none}
 
 [data-web-push][hidden]{display:none!important}
+
+/* Unread counts on the Live tab and the notification bell. */
+.bottom-nav .live-nav-badge,.screen-header .notification-count,.screen-header .notification-dot{background:#c5263e;color:#fff}
