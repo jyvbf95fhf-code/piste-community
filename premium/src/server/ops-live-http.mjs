@@ -1,3 +1,5 @@
+import {createLiveStartPush} from './live-start-push.mjs';
+
 // Authenticated OPS API. Dependencies and target project are supplied by the Edge entrypoint.
 const uuid=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 const hash=async value=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))),x=>x.toString(16).padStart(2,'0')).join('');
@@ -7,8 +9,9 @@ const sign=async(keyText,value)=>{
  return Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(value))),x=>x.toString(16).padStart(2,'0')).join('');
 };
 const equal=(a,b)=>{if(typeof a!=='string'||a.length!==b.length)return false;let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);return diff===0;};
-export function createOpsLiveProposedHandler({authClient,admin,isAccountEnabled,isSessionActive=null,enabled=false,allowedOrigins=[],invitationKey=null,clock=Date.now,emitSignal=null}={}){
+export function createOpsLiveProposedHandler({authClient,admin,isAccountEnabled,isSessionActive=null,enabled=false,allowedOrigins=[],invitationKey=null,clock=Date.now,emitSignal=null,pushDelivery=null,liveStartPushEnabled=false,background=work=>{void work.catch(()=>{});}}={}){
  if(!authClient||!admin||typeof isAccountEnabled!=='function')throw Error('Explicit server dependencies required.');
+ const liveStartPush=createLiveStartPush({admin,delivery:pushDelivery,enabled:liveStartPushEnabled});
  return async request=>{
   const origin=request.headers.get('origin'),allowed=!origin||allowedOrigins.includes(origin);
   const headers={'Content-Type':'application/json','Cache-Control':'no-store','Vary':'Origin',...(allowed&&origin?{'Access-Control-Allow-Origin':origin}:{}),'Access-Control-Allow-Headers':'authorization,content-type,apikey','Access-Control-Allow-Methods':'POST,OPTIONS'};
@@ -77,6 +80,7 @@ export function createOpsLiveProposedHandler({authClient,admin,isAccountEnabled,
       payload={tokenHash:await hash(payload.token)};
      }
      result=await call('ops_live_commit',{p_id:body.id,p_actor:actor,p_command:body.commandId,p_expected:body.expectedVersion,p_type:body.type,p_payload:payload});
+     if(liveStartPush&&body.type==='publish')background(liveStartPush({kind:'ops',id:body.id,actor,commandId:body.commandId}));
      if(invitationToken)result={...result,invitationToken};
      if(typeof emitSignal==='function'&&body.type!=='join'&&body.type!=='mark-notification-read'){
       try{const targets=await call('ops_live_signal_targets',{p_id:body.id,p_actor:actor});

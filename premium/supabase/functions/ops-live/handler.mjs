@@ -1,3 +1,90 @@
+// src/server/web-push-service.mjs
+var allowedEndpoint = (value) => {
+  try {
+    const u = new URL(value);
+    return u.protocol === "https:" && !u.username && !u.password && !u.port && ["fcm.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com"].includes(u.hostname) && u.href.length < 2e3;
+  } catch {
+    return false;
+  }
+};
+var fail = (message, status = 400) => {
+  throw Object.assign(Error(message), { status });
+};
+var unwrap = (r) => {
+  if (r.error) fail("Notifications Push indisponibles.", 503);
+  return r.data;
+};
+function cleanPushSubscription(input) {
+  if (!allowedEndpoint(input?.endpoint) || !input.keys || !["p256dh", "auth"].every((k) => typeof input.keys[k] === "string" && /^[A-Za-z0-9_-]{16,180}={0,2}$/.test(input.keys[k]))) fail("Abonnement Push invalide.");
+  return { endpoint: input.endpoint, keys: { p256dh: input.keys.p256dh, auth: input.keys.auth } };
+}
+function createWebPushService(admin, delivery) {
+  async function keys() {
+    if (!delivery) fail("Canal Push non configur\xE9.", 503);
+    let key = unwrap(await admin.from("v2_push_keys").select("public_key,private_key").eq("id", true).maybeSingle());
+    if (!key) {
+      const pair = delivery.generateVAPIDKeys();
+      unwrap(await admin.from("v2_push_keys").upsert({ id: true, public_key: pair.publicKey, private_key: pair.privateKey }, { onConflict: "id", ignoreDuplicates: true }));
+      key = unwrap(await admin.from("v2_push_keys").select("public_key,private_key").eq("id", true).single());
+    }
+    return key;
+  }
+  return {
+    async publicKey() {
+      return { publicKey: (await keys()).public_key };
+    },
+    async subscribe(ownerId, input) {
+      const subscription = cleanPushSubscription(input);
+      const rows = unwrap(await admin.from("v2_push_subscriptions").select("endpoint").eq("owner_id", ownerId));
+      if (rows.length >= 5 && !rows.some((r) => r.endpoint === subscription.endpoint)) fail("Cinq appareils maximum.");
+      unwrap(await admin.from("v2_push_subscriptions").upsert({ owner_id: ownerId, endpoint: subscription.endpoint, subscription }, { onConflict: "owner_id,endpoint" }));
+      return { subscribed: true };
+    },
+    async unsubscribe(ownerId, endpoint) {
+      if (!allowedEndpoint(endpoint)) fail("Abonnement invalide.");
+      unwrap(await admin.from("v2_push_subscriptions").delete().eq("owner_id", ownerId).eq("endpoint", endpoint));
+      return { subscribed: false };
+    },
+    async notify(ownerId, { title = "PISTE COMMUNITY", body = "Une nouvelle notification vous attend.", tag = "piste-notification", ttl = 3600 } = {}) {
+      if (!delivery || !ownerId) return;
+      const rows = unwrap(await admin.from("v2_push_subscriptions").select("endpoint,subscription").eq("owner_id", ownerId));
+      if (!rows.length) return;
+      const pair = await keys();
+      await Promise.allSettled(rows.map(async (row) => {
+        try {
+          cleanPushSubscription(row.subscription);
+          await delivery.sendNotification(row.subscription, JSON.stringify({ title, body, tag, url: "/notifications" }), { TTL: ttl, vapidDetails: { subject: "https://piste-community-v2-premium.vercel.app", publicKey: pair.public_key, privateKey: pair.private_key } });
+        } catch (error) {
+          if ([404, 410].includes(error.statusCode)) await admin.from("v2_push_subscriptions").delete().eq("owner_id", ownerId).eq("endpoint", row.endpoint);
+        }
+      }));
+    }
+  };
+}
+
+// src/server/live-start-push.mjs
+function createLiveStartPush({ admin, delivery, enabled = false }) {
+  if (!enabled || !delivery) return null;
+  const push = createWebPushService(admin, delivery);
+  return async ({ kind, id, actor, commandId }) => {
+    const { data: recipients, error } = await admin.rpc("claim_live_start_push", {
+      p_kind: kind,
+      p_id: id,
+      p_actor: actor,
+      p_command: commandId
+    });
+    if (error) throw Error("Notifications Live indisponibles.");
+    const payload = {
+      body: kind === "ops" ? "Un Live OPS vient de d\xE9marrer." : "Un Live Coaching vient de d\xE9marrer.",
+      tag: kind === "ops" ? "piste-live-ops" : "piste-live-coaching",
+      ttl: 300
+    };
+    for (let offset = 0; offset < (recipients || []).length; offset += 10) {
+      await Promise.allSettled(recipients.slice(offset, offset + 10).map((recipient) => push.notify(recipient, payload)));
+    }
+  };
+}
+
 // src/server/ops-live-http.mjs
 var uuid = (value) => typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 var hash = async (value) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value))), (x) => x.toString(16).padStart(2, "0")).join("");
@@ -12,8 +99,12 @@ var equal = (a, b) => {
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return diff === 0;
 };
-function createOpsLiveProposedHandler({ authClient, admin, isAccountEnabled, isSessionActive = null, enabled = false, allowedOrigins = [], invitationKey = null, clock = Date.now, emitSignal = null } = {}) {
+function createOpsLiveProposedHandler({ authClient, admin, isAccountEnabled, isSessionActive = null, enabled = false, allowedOrigins = [], invitationKey = null, clock = Date.now, emitSignal = null, pushDelivery = null, liveStartPushEnabled = false, background = (work) => {
+  void work.catch(() => {
+  });
+} } = {}) {
   if (!authClient || !admin || typeof isAccountEnabled !== "function") throw Error("Explicit server dependencies required.");
+  const liveStartPush = createLiveStartPush({ admin, delivery: pushDelivery, enabled: liveStartPushEnabled });
   return async (request) => {
     const origin = request.headers.get("origin"), allowed = !origin || allowedOrigins.includes(origin);
     const headers = { "Content-Type": "application/json", "Cache-Control": "no-store", "Vary": "Origin", ...allowed && origin ? { "Access-Control-Allow-Origin": origin } : {}, "Access-Control-Allow-Headers": "authorization,content-type,apikey", "Access-Control-Allow-Methods": "POST,OPTIONS" };
@@ -109,6 +200,7 @@ function createOpsLiveProposedHandler({ authClient, admin, isAccountEnabled, isS
             payload = { tokenHash: await hash(payload.token) };
           }
           result = await call("ops_live_commit", { p_id: body.id, p_actor: actor, p_command: body.commandId, p_expected: body.expectedVersion, p_type: body.type, p_payload: payload });
+          if (liveStartPush && body.type === "publish") background(liveStartPush({ kind: "ops", id: body.id, actor, commandId: body.commandId }));
           if (invitationToken) result = { ...result, invitationToken };
           if (typeof emitSignal === "function" && body.type !== "join" && body.type !== "mark-notification-read") {
             try {
