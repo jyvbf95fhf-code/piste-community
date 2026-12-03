@@ -7,7 +7,7 @@ import {Icon} from '../src/icons.mjs';
 const previous=execFileSync('git',['show','13ff8d3dde08b6a5b872cb197f5e381f3372b334:premium/src/components.mjs'],{encoding:'utf8'}).replace("from './icons.mjs'",`from '${new URL('../src/icons.mjs',import.meta.url).href}'`);
 const old=await import('data:text/javascript;base64,'+Buffer.from(previous).toString('base64'));
 function withNewSessionsNav(html,route){
- const expected=html.replace(Icon('navSessions','navigation-icon'),Icon('navSessionJournal','navigation-icon'));
+ const expected=html.replace(Icon('navLive','navigation-icon'),Icon('navVideo','navigation-icon')).replace(Icon('navSessions','navigation-icon'),Icon('navSessionJournal','navigation-icon'));
  return route==='/tracks'||route.startsWith('/tracks/')?expected.replace('href="/sessions" aria-current="page"','href="/sessions" '):expected;
 }
 const routes=['/jumolf','/jumolf/dashboard','/jumolf/session/id','/jumolf/settings','/jumolf/learning','/olfactory-twin','/sessions','/sessions/session-id/debrief','/operational','/operational/mission-id/replay','/live','/live/ops/mission-id','/new-session','/coaching/session','/dogs','/dogs/dog-id','/profile','/profile/access','/scientific','/scientific/sessions/id','/track-builder','/tracks/id','/statistics','/community','/notifications','/admin','/admin/member/id'];
