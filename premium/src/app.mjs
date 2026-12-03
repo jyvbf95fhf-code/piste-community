@@ -203,7 +203,7 @@ function renderCoachingUpdates(){
  if(document.querySelector('dialog[open][data-piste-owner],[data-search-outcome-form][data-sync-dirty="true"]'))return;
  if(location.pathname!=='/jumolf/rex'&&(['/','/sessions','/tracks','/notifications','/statistics','/dogs'].includes(location.pathname)||location.pathname.startsWith('/sessions/')||location.pathname.startsWith('/jumolf')||location.pathname.startsWith('/scientific'))&&!document.activeElement?.matches('input,textarea,select,[contenteditable="true"]'))render();
 }
-function coachingInvitationCards(){return coachingInvitations?CoachingInvitations(coachingInvitations.view()):'';}
+function coachingInvitationCards(options){return coachingInvitations?CoachingInvitations(coachingInvitations.view(),options):'';}
 let sharedIndex=dogsOwnerId?createSharedSessionIndex({ownerId:dogsOwnerId,storage}):null,sharedAttempt=0;
 function reconcileSharedIdentity(){const ownerId=currentUser?.user_id||null;void reconcileWebPushOwner(ownerId);if(ownerId===dogsOwnerId)return;sharedIndex?.dispose();dogsOwnerId=ownerId;sharedIndex=ownerId?createSharedSessionIndex({ownerId,storage}):null;sharedAttempt=0;pisteReadyOwner=null;pisteHistoryReadAt=0;pisteHistoryGeneration++;pisteCanonical.clear();pisteHidden.clear();pisteCloudRecords=[];dogsStore=createDogsStore({ownerId,storage});}
 function sharedOptions(){const sharedSessions=sharedIndex?.list()||[],dogIds=Object.fromEntries(sharedSessions.map(p=>[p.id,sharedIndex.dogId(p.id)]));return {sharedSessions,dogIds,demoRows:auth.assurance!=='supabase-auth'};}
@@ -1186,7 +1186,7 @@ function renderSessions(){
  const query=new URLSearchParams(location.search).get('q')||'';
  const rows=sessionListView(sessionCatalog,{filter:segment,query,dogId,currentSessionId:coachingDraft.session?.id,operationalMissions:operationalStore.list(),...sharedOptions()}).map(row=>({...outcomeForRow(row),removal:sessionPolicy(row.id)}));
  return SessionListScreen(rows,{filter:segment,query,dogId,dogName:dog?.name||'',
-  invitationsMarkup:coachingInvitationCards(),loadError:sharedIndex?.error()});
+  invitationsMarkup:coachingInvitationCards({compact:true}),loadError:sharedIndex?.error()});
 }
 
 function outcomeContext(domain,id){

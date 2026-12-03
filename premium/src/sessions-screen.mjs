@@ -5,13 +5,31 @@ import {escapeHTML as e,StatusBadge,EmptyState} from './components.mjs';
 import {Icon} from './icons.mjs';
 
 const filters=['Toutes','En cours','Terminées','Archivées'];
-const card=row=>`<a class="card session-history-card ${row.kind==='operational'?'operational-session-row':''}" href="${e(row.href)}" data-session-id="${e(row.id)}" data-session-kind="${e(row.kind)}"${row.provenance?` data-session-provenance="${e(row.provenance)}"`:''}><span class="session-history-mark" aria-hidden="true">${Icon(row.kind==='operational'?'navLive':'navSessions')}</span><span class="session-history-copy"><span class="session-history-badges">${StatusBadge(row.status,row.status==='En cours'?'cyan':row.status==='Archivée'?'neutral':'gold')}<small>${e(row.provenance||row.modeLabel)}</small></span><strong>${e(row.title)}</strong>${!row.canResume?OutcomeBadge(row.searchOutcome):''}<span>${e(row.dogName)} · ${e(row.roleLabel)}</span>${row.trackingLabel?`<small class="operational-tracking-substate">${e(row.trackingLabel)}</small>`:''}<small>${e(row.date)}</small>${row.kind==='operational'?`<small>Âge de piste au départ · ${e(row.trackAge||'non renseigné')}</small>`:row.trackAgeLabel?`<small>Âge de piste au départ · ${e(row.trackAgeLabel)}</small>`:''}<small><span class="session-metric">${e(row.distance||'Distance indisponible')}</span><span class="session-metric">${e(row.duration||'Durée indisponible')}</span></small></span><span class="session-history-arrow" aria-hidden="true">${row.canResume?'Reprendre':'Consulter'} ${Icon('arrow')}</span></a>`;
+const missingMetric=/^(?:indisponible|aucune donnée disponible|distance indisponible|durée indisponible)$/i;
+
+function card(row){
+ const operational=row.kind==='operational';
+ const metrics=[row.distance,row.duration].filter(value=>value&&!missingMetric.test(value));
+ return `<a class="card session-history-card ${operational?'operational-session-row':''}" href="${e(row.href)}" data-session-id="${e(row.id)}" data-session-kind="${e(row.kind)}"${row.provenance?` data-session-provenance="${e(row.provenance)}"`:''}>
+  <span class="session-history-mark" aria-hidden="true">${Icon(operational?'navLive':'navSessions')}</span>
+  <span class="session-history-copy">
+   <span class="session-history-badges">${StatusBadge(row.status,row.status==='En cours'?'cyan':row.status==='Archivée'?'neutral':'gold')}<small>${e(row.provenance||row.modeLabel)}</small></span>
+   <strong>${e(row.title)}</strong>
+   <span class="session-history-meta"><span>${e(row.dogName)} · ${e(row.roleLabel)}</span><span>${e(row.date)}</span></span>
+   ${row.trackingLabel?`<small class="operational-tracking-substate">${e(row.trackingLabel)}</small>`:''}
+   ${operational||row.trackAgeLabel?`<small>Âge de piste au départ · ${e((operational?row.trackAge:row.trackAgeLabel)||'non renseigné')}</small>`:''}
+   ${metrics.length?`<span class="session-history-metrics">${metrics.map(value=>`<span class="session-metric">${e(value)}</span>`).join('')}</span>`:''}
+   ${!row.canResume?OutcomeBadge(row.searchOutcome):''}
+  </span>
+  <span class="session-history-arrow" aria-hidden="true">${row.canResume?'Reprendre':'Consulter'} ${Icon('arrow')}</span>
+ </a>`;
+}
 
 const item=row=>row.removal?`<div class="session-history-item">${card(row)}${SessionRemovalMenu(row.removal)}</div>`:card(row);
 
 export function SessionListResults(rows){
  if(!rows.length)return EmptyState('Aucune session','Aucune session ne correspond à ces filtres.','route');
- return [{id:'coaching',title:'Coaching',subtitle:'Vos entraînements et vos progrès',icon:'navSessions',rows:rows.filter(r=>r.kind!=='operational')},{id:'ops',title:'Opérationnel',subtitle:'Vos missions sur le terrain',icon:'navLive',rows:rows.filter(r=>r.kind==='operational')}].filter(g=>g.rows.length).map(g=>`<section class="sessions-collection" data-session-collection="${g.id}" aria-label="${g.title}"><header class="sessions-collection-heading"><span class="sessions-collection-icon" aria-hidden="true">${Icon(g.icon)}</span><span><h2>${g.title}</h2><p>${g.subtitle}</p></span><span class="sessions-collection-count" aria-label="${g.rows.length} session(s) affichée(s)">${g.rows.length}</span></header><div class="sessions-collection-list">${g.rows.map(item).join('')}</div></section>`).join('');
+ return [{id:'coaching',title:'Coaching',icon:'navSessions',rows:rows.filter(r=>r.kind!=='operational')},{id:'ops',title:'Opérationnel',icon:'navLive',rows:rows.filter(r=>r.kind==='operational')}].filter(g=>g.rows.length).map(g=>`<section class="sessions-collection" data-session-collection="${g.id}" aria-label="${g.title}"><header class="sessions-collection-heading"><span class="sessions-collection-icon" aria-hidden="true">${Icon(g.icon)}</span><h2>${g.title}</h2><span class="sessions-collection-count" aria-label="${g.rows.length} session(s) affichée(s)">${g.rows.length}</span></header><div class="sessions-collection-list">${g.rows.map(item).join('')}</div></section>`).join('');
 }
 
 export function SessionListScreen(rows,{filter='Toutes',query='',dogId='',dogName='',invitationsMarkup='',loadError=''}={}){
