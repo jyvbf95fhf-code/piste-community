@@ -1185,7 +1185,8 @@ function renderSessions(){
  const dog=dogId?dogsStore.get(dogId):null;
  const query=new URLSearchParams(location.search).get('q')||'';
  const rows=sessionListView(sessionCatalog,{filter:segment,query,dogId,currentSessionId:coachingDraft.session?.id,operationalMissions:operationalStore.list(),...sharedOptions()}).map(row=>({...outcomeForRow(row),removal:sessionPolicy(row.id)}));
- return coachingInvitationCards()+`<p role="status">${escapeHTML(sharedIndex?.error()||'')}</p><button type="button" class="button button-dark" data-refresh-shared-sessions>Actualiser les sessions</button><a class="button button-gold" href="/coaching/session?join=1">Rejoindre ou retrouver une session Coaching</a>`+SessionListScreen(rows,{filter:segment,query,dogId,dogName:dog?.name||'',consolidated:auth.assurance==='supabase-auth'});
+ return SessionListScreen(rows,{filter:segment,query,dogId,dogName:dog?.name||'',
+  invitationsMarkup:coachingInvitationCards(),loadError:sharedIndex?.error()});
 }
 
 function outcomeContext(domain,id){
@@ -1435,7 +1436,7 @@ function renderPreparationContent(){
  return PreparationScreen(preparationState,{...preparationUI,referenceResponse:coachingReferenceResponseView(),referenceChoices:preparation.sessionReferenceChoices(preparationState,preparationState.session.traceType==='gpx'?gpxReferenceChoices(trackLibrary.list()):trackLibrary.list(),{knownPeople:qaInitialized?[]:coachingDraft.knownPeople||[]}),referenceResponseTest:!qaInitialized&&coachingReferenceAssignment?.state.sessionId===preparationState.session.id&&v?.role==='traceur'&&preparationState.viewerId===coachingDraft.session?.roles.traceur&&preparationState.scenario==='session'})+(v?.role==='driver'&&searchUI.showPreparation?'<button class="button button-dark" data-search="return">Ouvrir le cockpit Conducteur (DEV)</button>':'');
 }
 function filterSessions() {
- const query=(document.querySelector('input[type=search]')?.value || '').toLocaleLowerCase('fr');
+ const query=(document.querySelector('[data-session-query]')?.value || '').toLocaleLowerCase('fr');
  const dogId=new URLSearchParams(location.search).get('dog')||'';
  const rows=sessionListView(sessionCatalog,{filter:segment,query,dogId,currentSessionId:coachingDraft.session?.id,operationalMissions:operationalStore.list(),...sharedOptions()}).map(row=>({...outcomeForRow(row),removal:sessionPolicy(row.id)}));
  document.querySelector('#session-results').innerHTML=SessionListResults(rows);

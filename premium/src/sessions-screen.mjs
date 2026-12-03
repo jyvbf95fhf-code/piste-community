@@ -14,8 +14,21 @@ export function SessionListResults(rows){
  return [{id:'coaching',title:'Coaching',subtitle:'Vos entraînements et vos progrès',icon:'navSessions',rows:rows.filter(r=>r.kind!=='operational')},{id:'ops',title:'Opérationnel',subtitle:'Vos missions sur le terrain',icon:'navLive',rows:rows.filter(r=>r.kind==='operational')}].filter(g=>g.rows.length).map(g=>`<section class="sessions-collection" data-session-collection="${g.id}" aria-label="${g.title}"><header class="sessions-collection-heading"><span class="sessions-collection-icon" aria-hidden="true">${Icon(g.icon)}</span><span><h2>${g.title}</h2><p>${g.subtitle}</p></span><span class="sessions-collection-count" aria-label="${g.rows.length} session(s) affichée(s)">${g.rows.length}</span></header><div class="sessions-collection-list">${g.rows.map(item).join('')}</div></section>`).join('');
 }
 
-export function SessionListScreen(rows,{filter='Toutes',query='',dogId='',dogName='',consolidated=false}={}){
- return `<section class="sessions-page" data-consultation-view="sessions"><a class="back-link" href="/">← Accueil</a><header class="sessions-heading"><span class="eyebrow">${consolidated?'VOTRE CARNET DE TERRAIN':'HISTORIQUE · MOCK EN MÉMOIRE'}</span><h1>Sessions</h1><p>Chaque piste raconte une progression. Retrouvez vos séances, vos missions et leurs débriefs.</p></header>${dogId?`<p class="sessions-dog-filter" data-filter-dog="${e(dogId)}">Filtre chien · ${e(dogName||'Chien sélectionné')} <a href="/sessions">Effacer</a></p>`:''}<label class="sessions-search"><span class="sr-only">Rechercher dans les sessions</span><input type="search" data-session-query value="${e(query)}" placeholder="Un chien, une date, une session…" aria-label="Rechercher une session"></label><div class="sessions-filters" role="group" aria-label="Filtrer les sessions">${filters.map(value=>`<button type="button" data-session-filter="${value}" aria-pressed="${value===filter}">${value}</button>`).join('')}</div><div class="sessions-results" id="session-results" aria-live="polite">${SessionListResults(rows)}</div></section>`;
+export function SessionListScreen(rows,{filter='Toutes',query='',dogId='',dogName='',invitationsMarkup='',loadError=''}={}){
+ return `<section class="sessions-page" data-consultation-view="sessions">
+  <header class="sessions-heading"><h1>Sessions</h1><button type="button" class="button button-dark sessions-refresh" aria-label="Actualiser les sessions" data-refresh-shared-sessions>Actualiser</button></header>
+  <div class="sessions-controls">
+   <label class="sessions-search">${Icon('search')}<input type="search" data-session-query value="${e(query)}" placeholder="Chien, date ou session" aria-label="Rechercher une session"></label>
+   <div class="sessions-filters" role="group" aria-label="Filtrer les sessions">${filters.map(value=>`<button type="button" data-session-filter="${value}" aria-controls="session-results" aria-pressed="${value===filter}">${value}</button>`).join('')}</div>
+   ${dogId?`<p class="sessions-dog-filter" data-filter-dog="${e(dogId)}">Filtre chien · ${e(dogName||'Chien sélectionné')} <a href="/sessions">Effacer</a></p>`:''}
+   ${loadError?`<p class="sessions-load-error" role="status">${e(loadError)}</p>`:''}
+  </div>
+  <div class="sessions-coaching-tools">
+   <a class="sessions-join" href="/coaching/session?join=1" aria-label="Rejoindre ou retrouver une session Coaching">${Icon('users')}<span>Rejoindre un Coaching</span>${Icon('arrow')}</a>
+   ${invitationsMarkup}
+  </div>
+  <div class="sessions-results" id="session-results" aria-live="polite">${SessionListResults(rows)}</div>
+ </section>`;
 }
 
 export function SessionDetailScreen(view){
