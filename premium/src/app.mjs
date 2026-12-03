@@ -18,7 +18,7 @@ import {createNotificationReadSync} from './notification-read-sync.mjs';
 import {createNotificationReceipts} from './notification-receipts.mjs';
 import {flushCoachingLiveEnds} from './coaching-live-exit.mjs';
 import {createFriendLiveClient} from './friend-live-client.mjs';
-import {configureWebPush,reconcileWebPushOwner} from './web-push-client.mjs';
+import {configureWebPush,reconcileWebPushOwner,hasWebPushSubscription} from './web-push-client.mjs';
 import {openPreparedTrackShare} from './prepared-track-share-ui.mjs';
 import {registerOfflineShell} from './offline-shell.mjs';
 registerOfflineShell();
@@ -205,7 +205,7 @@ function renderCoachingUpdates(){
 }
 function coachingInvitationCards(options){return coachingInvitations?CoachingInvitations(coachingInvitations.view(),options):'';}
 let sharedIndex=dogsOwnerId?createSharedSessionIndex({ownerId:dogsOwnerId,storage}):null,sharedAttempt=0;
-function reconcileSharedIdentity(){const ownerId=currentUser?.user_id||null;void reconcileWebPushOwner(ownerId);if(ownerId===dogsOwnerId)return;sharedIndex?.dispose();dogsOwnerId=ownerId;sharedIndex=ownerId?createSharedSessionIndex({ownerId,storage}):null;sharedAttempt=0;pisteReadyOwner=null;pisteHistoryReadAt=0;pisteHistoryGeneration++;pisteCanonical.clear();pisteHidden.clear();pisteCloudRecords=[];dogsStore=createDogsStore({ownerId,storage});}
+function reconcileSharedIdentity(){const ownerId=currentUser?.user_id||null;if(auth.assurance==='supabase-auth')void reconcileWebPushOwner(ownerId);if(ownerId===dogsOwnerId)return;sharedIndex?.dispose();dogsOwnerId=ownerId;sharedIndex=ownerId?createSharedSessionIndex({ownerId,storage}):null;sharedAttempt=0;pisteReadyOwner=null;pisteHistoryReadAt=0;pisteHistoryGeneration++;pisteCanonical.clear();pisteHidden.clear();pisteCloudRecords=[];dogsStore=createDogsStore({ownerId,storage});}
 function sharedOptions(){const sharedSessions=sharedIndex?.list()||[],dogIds=Object.fromEntries(sharedSessions.map(p=>[p.id,sharedIndex.dogId(p.id)]));return {sharedSessions,dogIds,demoRows:auth.assurance!=='supabase-auth'};}
 function refreshSharedCatalog(force=false){
  if(auth.assurance!=='supabase-auth'||!sharedIndex||pisteBusy)return;
@@ -1090,6 +1090,7 @@ function render(focus=false) {
  const oldMaps=sameCommunity?[...oldCommunity.querySelectorAll('[data-community-map]')]:[];
  const oldForms=sameCommunity?[...oldCommunity.querySelectorAll('[data-community-form]')].map(form=>({sourceType:form.dataset.sourceType,sourceId:form.dataset.sourceId,kind:form.dataset.communityForm,postId:form.dataset.postId,form,values:[...form.elements].filter(f=>f.name).map(f=>({name:f.name,value:f.value,checked:f.checked}))})):[];
  document.querySelector('#app').innerHTML=shellMarkup;
+ syncPushDeviceStatus();
  const newCommunity=document.querySelector('[data-community-route]');if(newCommunity){newCommunity.dataset.communityPath=location.pathname;newCommunity.dataset.communityOwner=communityOwnerId||'demo';for(const old of oldMaps){const next=[...newCommunity.querySelectorAll('[data-community-map]')].find(el=>el.dataset.communityMap===old.dataset.communityMap);if(next)next.replaceWith(old);}for(const row of oldForms){const next=[...newCommunity.querySelectorAll('[data-community-form]')].find(f=>f.dataset.communityForm===row.kind&&f.dataset.postId===row.postId);if(!next)continue;if(row.kind==='post-create'&&(row.sourceType!==next.dataset.sourceType||row.sourceId!==next.dataset.sourceId))communityController.dispatch('cancel-post');for(const field of next.elements){if(field.name==='shareFields'&&(row.sourceType!==next.dataset.sourceType||row.sourceId!==next.dataset.sourceId))continue;const value=row.values.find(v=>v.name===field.name&&(!['checkbox','radio'].includes(field.type)||v.value===field.value));if(value){field.value=value.value;if(['checkbox','radio'].includes(field.type))field.checked=value.checked;}}const oldDialog=row.form.querySelector('dialog[open]');if(oldDialog&&row.sourceType===next.dataset.sourceType&&row.sourceId===next.dataset.sourceId){const nextDialog=next.querySelector('dialog');oldDialog.close();nextDialog?.replaceWith(oldDialog);oldDialog.showModal();}}}mountCommunityMaps();
  retainArchiveRender({...archiveIdentity,root:document.querySelector('.tracks-page')});
  mountArchiveMaps({document,getOwnerId:()=>auth.getSession().user?.user_id});
@@ -1448,8 +1449,20 @@ function endLiveOnNavigation(destination){
  const next=new URL(destination,location.origin),current=resolveOperationalRoute(location.pathname),target=resolveOperationalRoute(next.pathname);
  if(current?.type==='mission'&&!(target?.type==='mission'&&target.missionId===current.missionId)){const mission=operationalStore.get(current.missionId);if(mission?.ownerUserId===currentUser?.user_id)void opsLiveRemote?.endBroadcast(mission.id).then(()=>opsLiveRemote?.refresh()).catch(()=>Toast('Arrêt du Live en attente de reconnexion.'));}
 }
+async function syncPushDeviceStatus(){
+ const status=document.querySelector('[data-web-push-status]');
+ if(!status)return;
+ const ownerId=auth.assurance==='supabase-auth'?currentUser?.user_id:null;
+ const enabled=await hasWebPushSubscription(ownerId);
+ if(!status.isConnected||status.textContent||ownerId!==currentUser?.user_id)return;
+ status.textContent=enabled?'Notifications activées sur cet appareil.':'Notifications inactives sur cet appareil.';
+ const panel=status.parentElement;
+ panel.querySelector('[data-web-push="enable"]').hidden=enabled;
+ panel.querySelector('[data-web-push="disable"]').hidden=!enabled;
+}
+
 document.addEventListener('click',async event=>{
- if(event.target.closest('[data-web-push]')){const button=event.target.closest('[data-web-push]'),target=document.querySelector('[data-web-push-status]');button.disabled=true;void configureWebPush({call:body=>accountApi.call(body),enable:button.dataset.webPush==='enable',ownerId:currentUser?.user_id,getOwnerId:()=>auth.getSession().user?.user_id}).then(message=>{if(target)target.textContent=message;}).catch(error=>{if(target)target.textContent=error.message;}).finally(()=>{button.disabled=false;});return;}
+ if(event.target.closest('[data-web-push]')){const button=event.target.closest('[data-web-push]'),target=document.querySelector('[data-web-push-status]');button.disabled=true;void configureWebPush({call:body=>accountApi.call(body),enable:button.dataset.webPush==='enable',ownerId:currentUser?.user_id,getOwnerId:()=>auth.getSession().user?.user_id}).then(message=>{if(target?.isConnected){target.textContent='';void syncPushDeviceStatus();}}).catch(error=>{if(target)target.textContent=error.message;}).finally(()=>{button.disabled=false;});return;}
  if(event.target.closest('[data-dossier-edit]')){const dossier=event.target.closest('[data-session-dossier]');openReportEditor({article:dossier?.querySelector('.dossier-report'),ownerId:currentUser?.user_id,sessionId:dossier?.dataset.sessionDossier,getOwnerId:()=>auth.getSession().user?.user_id,storage});return;}
  if(event.target.closest('[data-dossier-print]')){const button=event.target.closest('[data-dossier-print]'),ownerId=currentUser?.user_id;button.disabled=true;try{await printPersonalReport({article:button.closest('[data-session-dossier]')?.querySelector('.dossier-report'),ownerId,getOwnerId:()=>auth.getSession().user?.user_id});}catch(error){Toast(error.message);}finally{button.disabled=false;}return;}
  const loboAction=event.target.closest('[data-lobo-action]');if(loboAction){event.preventDefault();await loboAccount.action(loboAction.dataset.loboAction,{backupVerified:document.querySelector('[data-lobo-backup-verified]')?.checked===true,discardConfirmed:document.querySelector('[data-lobo-discard-confirmed]')?.checked===true,download:raw=>{const url=URL.createObjectURL(new Blob([raw],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='piste-lobo-safari-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);}});return;}
