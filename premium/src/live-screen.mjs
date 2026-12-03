@@ -12,7 +12,19 @@ const coachingModeBadge=session=>{
  return label?`<span data-live-coaching-mode>${StatusBadge(label,'neutral')}</span>`:'';
 };
 const typeLabel=session=>session.sessionType==='ops'?'OPS · Observateur de trace':'Coaching · Observateur';
-function sessionCard(session){return `<article class="card live-session-card" data-live-session-type="${e(session.sessionType)}"><div>${StatusBadge(session.sessionType==='ops'?'OPS LIVE':'COACHING LIVE',session.sessionType==='ops'?'terrain':'cyan')}${coachingModeBadge(session)}<span class="live-role-label">${e(typeLabel(session))}</span></div><h3>${e(session.title||session.dogName||'Session en cours')}</h3><p>${e(session.ownerDisplayName||'Session partagée')}${session.state?` · ${e(stateLabel(session.state))}`:''}${session.activity?` · ${e(session.activity.label)}`:''}${session.startedAt?` · ${e(session.startedAt)}`:''}</p><a class="button button-gold" href="${e(hrefFor(session))}">Voir le Live</a></article>`;}
+function sessionCard(session){
+ const ops=session.sessionType==='ops';
+ const organizer=session.mode==='full_blind'?'Identité masquée · double aveugle':
+  session.ownerDisplayName?`Organisé par ${session.ownerDisplayName}`:'Organisateur non affiché';
+ const canHide=!ops&&session.canHide&&session.activity?.state==='disconnected';
+ return `<article class="card live-session-card" data-live-session-type="${e(session.sessionType)}">
+  <div>${StatusBadge(ops?'OPS LIVE':'COACHING LIVE',ops?'terrain':'cyan')}${coachingModeBadge(session)}<span class="live-role-label">${e(typeLabel(session))}</span></div>
+  <h3>${e(session.title||session.dogName||'Session en cours')}</h3>
+  <p><strong>${e(organizer)}</strong></p>
+  <p>${e([session.state&&stateLabel(session.state),session.activity?.label,session.startedAt].filter(Boolean).join(' · '))}</p>
+  ${canHide?`<p>Aucun tracé GPS enregistré.</p><button type="button" class="button button-dark" data-hide-coaching-live="${e(session.sessionId)}">Masquer de ma liste</button>`:`<a class="button button-gold" href="${e(hrefFor(session))}">Voir le Live</a>`}
+ </article>`;
+}
 function group(title,items,empty){return `<section class="live-list-group"><h2>${title}</h2>${items.length?`<div class="live-session-list">${items.map(sessionCard).join('')}</div>`:`<p class="live-empty">${empty} · Les sessions autorisées apparaîtront ici.</p>`}</section>`;}
 export function LiveScreen({ownSessions=[],contactSessions=[],invitations=[],refreshing=false,error=''}={}){
  const unique=items=>[...new Map(items.filter(s=>!s.isOwner&&!s.ended).map(s=>[s.sessionType+':'+s.sessionId,s])).values()];const contacts=unique(contactSessions),pending=unique(invitations),active=contacts.filter(s=>s.activity?.state!=='disconnected'),offline=contacts.filter(s=>s.activity?.state==='disconnected');
@@ -53,7 +65,7 @@ export function LiveDetailScreen(projection,{wide=false,now=Date.now()}={}){
   ['Durée',Number.isFinite(seconds)?`${Math.floor(seconds/60)} min ${seconds%60} s`:null],
   ['Âge de piste',ops?projection.trackAge:null]
  ].filter(([,value])=>value!==null&&value!==undefined&&value!=='Non renseigné');
- const details=ops?projection.handlerName:null;
+ const details=ops?projection.handlerName:projection.mode!=='full_blind'&&projection.ownerDisplayName;
  return `<section class="live-page live-detail live-observer-view${expanded?' live-observer-wide live-observer-map-fullscreen':''}" data-live-role="${ops?'ops_trace_observer':'observer'}">
   <header class="live-observer-header">
    <div class="live-observer-navigation">
@@ -61,7 +73,7 @@ export function LiveDetailScreen(projection,{wide=false,now=Date.now()}={}){
     ${ops?`<a class="button button-dark" href="${expanded?'?ecran=0':'?ecran=1'}">${expanded?'Fermer la carte':'Grand écran'}</a><button type="button" class="button button-dark" data-copy-ops-screen>Copier le lien grand écran</button>`:''}
    </div>
    <div class="live-observer-title"><h1>${e(dog||`Live ${type}`)}</h1>${dog?StatusBadge(type,ops?'terrain':'cyan'):''}${coachingModeBadge(projection)}</div>
-   ${details?`<p>${e(details)}</p>`:''}
+   ${details?`<p>Organisé par ${e(details)}</p>`:''}
    ${ops&&!expanded?DepartureNavigation(operationalDeparture(projection)):''}
   </header>
   ${resultScreen?`<div class="live-observer-result" role="status"><span>Mission terminée</span><strong>${e(outcome||'Résultat en attente')}</strong></div>`:''}

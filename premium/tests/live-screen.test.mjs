@@ -48,3 +48,17 @@ test('Coaching mode badges are explicit in the Live directory and detail, with n
  }
  assert.doesNotMatch(LiveDetailScreen({sessionType:'ops',mode:'normal'}),/data-live-coaching-mode/);
 });
+
+test('Live cards show a shared organizer and replace the empty inactive Coaching link with personal hide',()=>{
+ const html=LiveScreen({contactSessions:[
+  {sessionId:'empty',sessionType:'coaching',mode:'normal',canHide:true,activity:{state:'disconnected'},ownerDisplayName:'Raphaël <Gully>'},
+  {sessionId:'ops',sessionType:'ops',ownerDisplayName:'Conducteur OPS'},
+  {sessionId:'blind',sessionType:'coaching',mode:'full_blind',ownerDisplayName:'Nom confidentiel'}
+ ]});
+ assert.match(html,/Organisé par Raphaël &lt;Gully&gt;/);
+ assert.match(html,/Organisé par Conducteur OPS/);
+ assert.match(html,/Identité masquée · double aveugle/);
+ assert.doesNotMatch(html,/Nom confidentiel|href="\/live\/coaching\/empty"/);
+ assert.match(html,/data-hide-coaching-live="empty">Masquer de ma liste/);
+ assert.match(html,/href="\/live\/ops\/ops"/);
+});
