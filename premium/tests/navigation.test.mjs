@@ -29,8 +29,6 @@ test('bottom navigation keeps the parent tab active on supported module subroute
   ['/profile/research/data','/profile'],
   ['/live/coaching/session-1','/live'],
   ['/sessions/session-1/replay','/sessions'],
-  ['/tracks','/sessions'],
-  ['/tracks/prepared:track-1','/sessions'],
   ['/track-builder','/sessions'],
  ]){
   const html=BottomNavigation(route);
@@ -42,5 +40,10 @@ test('Home Mes pistes opens the track library while Sessions navigation stays se
  const home=HomeScreen();
  assert.match(home,/<a class="feature-tile card gold" href="\/tracks"/);
  assert.match(home,/href="\/sessions">Voir tout/);
+ for(const route of ['/tracks','/tracks/prepared:track-1']){
+  const nav=BottomNavigation(route);
+  assert.doesNotMatch(nav,/aria-current=/);
+  assert.match(nav,/href="\/sessions"/);
+ }
  assert.match(BottomNavigation('/sessions'),/href="\/sessions" aria-current="page"/);
 });
