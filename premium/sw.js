@@ -1,10 +1,8 @@
 /* Static shell only. Never cache account API responses, GPS, reports or tokens. */
-const CACHE='piste-v2-static-5b16f00aac1a9c67';
-const RELEASE={id:'coaching-session-preparation',items:[
- 'Carte de préparation en Coaching et affichage du tracé selon le mode et le rôle.',
- 'Couloir olfactif estimé pour les rôles autorisés. Caméra du coach accessible aux comptes pilotes.',
- 'Itinéraire vers le départ dans Session et Mission, avec Plans, Google Maps ou Waze.',
- 'Menu Session plus compact, invitations dans L’équipe et bouton Fermer mieux placé sur iPhone.'
+const CACHE='piste-v2-static-2ecce8e7c626d999';
+const RELEASE={id:'live-push-notifications',action:'notifications',items:[
+ 'Recevoir les alertes Live : soyez averti quand un Live Coaching ou OPS auquel vous avez accès démarre, même quand PISTE est fermée.',
+ 'Activez ou désactivez les alertes à tout moment dans Profil → Notifications.'
 ]};
 self.addEventListener('install',event=>event.waitUntil((async()=>{const response=await fetch('/offline-assets.json',{cache:'no-store'});if(!response.ok)throw Error('Offline asset list unavailable.');const manifest=await response.json();if(manifest.version!==1||!Array.isArray(manifest.files)||manifest.files.some(url=>typeof url!=='string'||!url.startsWith('/')||url.startsWith('//')||url.includes('?')||url.includes('/api/')))throw Error('Invalid static asset list.');const cache=await caches.open(CACHE);await cache.addAll(manifest.files);})()));
 // An open terrain session keeps its worker until the user requests the update.

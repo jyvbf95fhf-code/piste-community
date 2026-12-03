@@ -18,5 +18,6 @@ test('the waiting worker returns its own release notes without activating',()=>{
  handlers.message({data:{type:'PISTE_RELEASE_NOTES'},ports:[{postMessage(value){notes=value;}}],waitUntil(){assert.fail('reading notes must not activate the worker');}});
  assert.ok(notes.id);
  assert.ok(notes.items.some(item=>item.includes('Coaching')));
- assert.ok(notes.items.some(item=>item.includes('Waze')));
+ assert.equal(notes.action,'notifications');
+ assert.ok(notes.items.some(item=>item.includes('Profil → Notifications')));
 });

@@ -46,6 +46,13 @@ export function registerOfflineShell({navigator=globalThis.navigator,window=glob
    });
    notice.append(hint,reload);
   }
+  if(!waiting&&notes?.action==='notifications'){
+   const settings=doc.createElement('a');
+   settings.className='button button-gold';
+   settings.href='/profile/notifications';
+   settings.textContent='Ouvrir les réglages';
+   notice.append(settings);
+  }
   const close=doc.createElement('button');
   close.type='button';
   close.className='button button-dark';
