@@ -28,10 +28,14 @@ try{
  await page.getByText('En attente du début de la séance.',{exact:false}).waitFor();
  assert.equal(await page.locator('[data-demo-map-panel]').isVisible(),false);
  const first=[48.2,7.7],second=[48.201,7.701],third=[48.202,7.702];
+ frame={status:'live',phase:'PREPARATION',referenceProposed:true,reference:[[first,third]],pose:[],search:[]};
+ await page.clock.fastForward(5100);
+ await page.getByText('Parcours proposé · en attente de validation du traceur',{exact:true}).waitFor();
+ assert.equal(await page.locator('[data-demo-map-panel]').isVisible(),true);
+ const map=await page.locator('[data-demo-map]').elementHandle();
  frame={status:'live',phase:'LAYING',reference:[[first,third]],pose:[[first,second]],search:[]};
  await page.clock.fastForward(5100);
  await page.getByText('Pose de la piste en cours',{exact:true}).waitFor();
- const map=await page.locator('[data-demo-map]').elementHandle();
  assert.ok(await page.locator('.leaflet-overlay-pane path').count()>=3);
  frame={...frame,phase:'SEARCH_RUNNING',search:[[first,second]]};
  await page.clock.fastForward(5100);
@@ -45,7 +49,32 @@ try{
  const requestsAtEnd=watches;
  await page.clock.fastForward(18000);
  assert.equal(watches,requestsAtEnd);
- console.log('The guest follows the exercise with no account, and the map closes at the end.');
+
+ const owner=await browser.newPage();
+ const actions=[];
+ await owner.route(`${origin}/**`,async route=>{
+  const {pathname}=new URL(route.request().url());
+  if(pathname==='/api/coaching-guest-demo'){
+   const body=route.request().postDataJSON();
+   assert.equal(route.request().headers().authorization,'Bearer owner-fixture');
+   actions.push(body);
+   return route.fulfill({json:{status:body.action==='attach'?'attached':'waiting'}});
+  }
+  if(pathname==='/src/coaching-guest-demo-controls.mjs')return route.fulfill({contentType:'text/javascript',body:await readFile(new URL('..'+pathname,import.meta.url))});
+  return route.fulfill({contentType:'text/html',body:'<main><button data-coaching="create">Créer la session</button></main>'});
+ });
+ await owner.goto(`${origin}/new-session?demo=1`);
+ await owner.evaluate(async()=>{
+  const {createCoachingGuestDemoControls}=await import('/src/coaching-guest-demo-controls.mjs');
+  const controls=createCoachingGuestDemoControls({getAccessToken:async()=> 'owner-fixture'});
+  controls.mount(document.querySelector('main'),{id:'owner',admin_role:'owner_admin'},null);
+  document.querySelector('[data-coaching="create"]').addEventListener('click',()=>void controls.linkOnCreate('created-session'));
+ });
+ await owner.getByText('Lien prêt. Crée la séance depuis cet écran',{exact:false}).waitFor();
+ await owner.getByRole('button',{name:'Créer la session et ouvrir la démo'}).click();
+ await owner.getByText('Lien associé à une séance Coaching.',{exact:true}).waitFor();
+ assert.deepEqual(actions,[{action:'status'},{action:'attach',sessionId:'created-session'}]);
+ console.log('The owner links the exercise when creating it; the guest sees the proposal and follows without logging in.');
 }finally{
  await browser.close();
 }

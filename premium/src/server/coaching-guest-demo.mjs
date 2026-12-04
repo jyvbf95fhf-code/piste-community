@@ -1,5 +1,6 @@
 import {createHash,randomBytes} from 'node:crypto';
 import {projectRemoteSession} from './coaching-service.mjs';
+import {preparedReferenceGeometry} from '../coaching-geographic-reference.mjs';
 
 const day=24*60*60*1000;
 const hour=60*60*1000;
@@ -31,8 +32,11 @@ export function projectGuestDemo(row,ownerId,now){
    session.mode!=='normal'||session.scenario!=='connected_traceur'||!['prepared','gpx'].includes(session.traceType))return null;
  const view=projectRemoteSession(state,ownerId,now);
  if(view.role!=='coach'||!phases.has(view.phase)||view.liveEnded)return null;
+ const proposed=view.phase==='PREPARATION'?preparedReferenceGeometry(view.referenceProposal?.reference?.geometry?.points):null;
+ const reference=proposed||view.reference?.geometry;
  return {status:'live',phase:view.phase,
-  reference:guestGeometry(view.reference?.geometry?.provenance==='prepared-geographic'?view.reference.geometry.segments:[]),
+  reference:guestGeometry(reference?.provenance==='prepared-geographic'?reference.segments:[]),
+  referenceProposed:!!proposed,
   pose:guestGeometry(view.pose?.provenance==='device-geolocation'?view.pose.segments:[]),
   search:guestGeometry(view.search?.provenance==='device-geolocation'?view.search.segments:[])};
 }

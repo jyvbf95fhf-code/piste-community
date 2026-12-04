@@ -64,7 +64,7 @@ async function refresh(){
   if(data.status==='waiting'){
    clearMap();announce('En attente du début de la séance. Garde cette page ouverte.');
   }else if(data.status==='live'){
-   announce(phases[data.phase]||'Séance en cours');
+   announce(data.referenceProposed?'Parcours proposé · en attente de validation du traceur':phases[data.phase]||'Séance en cours');
    paintMap(data);
   }else{
    finished=true;clearMap();announce('La démonstration est terminée ou ce lien est fermé.');

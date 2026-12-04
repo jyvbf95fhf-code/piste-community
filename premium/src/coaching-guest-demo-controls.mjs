@@ -1,12 +1,17 @@
 const tokenKey='piste.coaching-guest-demo.token';
 const accessKey='piste.coaching-guest-demo.preview';
+const intentKey='piste.coaching-guest-demo.next';
 if(typeof window!=='undefined'){
- const access=new URLSearchParams(window.location.search).get('demo_access');
+ const search=new URLSearchParams(window.location.search);
+ const access=search.get('demo_access');
  if(access&&/^[A-Za-z0-9_-]{12,100}$/.test(access))window.sessionStorage.setItem(accessKey,access);
+ if(search.get('demo')==='1')window.sessionStorage.setItem(intentKey,'1');
 }
 
 export function createCoachingGuestDemoControls({getAccessToken}){
  let data=null,busy=false,error='',profileId=null,context=null,panel=null;
+
+ function requested(){return window.sessionStorage.getItem(intentKey)==='1';}
 
  async function call(action,details={}){
   const token=await getAccessToken();
@@ -26,7 +31,7 @@ export function createCoachingGuestDemoControls({getAccessToken}){
   const text=document.createElement('p');
   const status=data?.status;
   text.textContent=error||(busy?'Chargement…':{
-   waiting:'Lien prêt. Les invités attendent la séance.',
+   waiting:!context&&requested()?'Lien prêt. Crée la séance depuis cet écran pour ouvrir la démo aux invités.':'Lien prêt. Les invités attendent la séance.',
    attached:'Lien associé à une séance Coaching.',
    closed:'La dernière démonstration est terminée.',
    inactive:'Prépare un lien avant le début de la séance.'
@@ -80,12 +85,25 @@ export function createCoachingGuestDemoControls({getAccessToken}){
    }else if(action==='status')data=result;
    else{
     if(action==='revoke')window.sessionStorage.removeItem(tokenKey);
+    if(action==='attach')window.sessionStorage.removeItem(intentKey);
     data={...data,status:result.status};
    }
   }catch(cause){if(owner===profileId)error=cause.message;}
   finally{if(owner===profileId){busy=false;draw();}}
  }
- return function mount(root,profile,projection){
+ async function linkOnCreate(sessionId){
+  try{
+   await call('attach',{sessionId});
+   window.sessionStorage.removeItem(intentKey);
+   data={...data,status:'attached',sessionId};
+   error='';
+   return true;
+  }catch(cause){
+   error=cause.message;
+   return false;
+  }finally{draw();}
+ }
+ function mount(root,profile,projection){
   panel?.remove();
   panel=null;
   if(profileId!==profile?.id){profileId=profile?.id;data=null;busy=false;error='';}
@@ -93,11 +111,16 @@ export function createCoachingGuestDemoControls({getAccessToken}){
   if(projection&&(projection.ownerId!==profile.id||projection.role!=='coach'||projection.mode!=='normal'||
     !['prepared','gpx'].includes(projection.traceType)))return;
   context=projection;
+  if(!projection&&requested()){
+   const create=root.querySelector('[data-coaching="create"]');
+   if(create){create.dataset.guestDemoCreate='true';create.textContent='Créer la session et ouvrir la démo';}
+  }
   panel=root.ownerDocument.createElement('section');
   panel.className='card coaching-guest-demo-controls';
   if(!projection||projection.phase==='PREPARATION')root.prepend(panel);
   else root.append(panel);
   draw();
   if(!data&&!busy&&!error)void run('status');
- };
+ }
+ return {mount,linkOnCreate};
 }

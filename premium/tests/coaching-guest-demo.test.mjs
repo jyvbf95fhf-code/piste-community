@@ -47,9 +47,13 @@ for(const type of ['prepared','gpx'])test(`guest follows the coach's ${type} ses
  assert.equal((await demo.call({action:'attach',sessionId},owner)).status,200);
  assert.equal((await demo.call({action:'attach',sessionId:'22222222-2222-4222-8222-222222222222'},owner)).status,409);
  coaching.send(owner,'propose-reference',{reference:{name:'PRIVATE GPX',coordinates:[[7.7,48.2],[7.71,48.21]]}});
- assert.deepEqual((await demo.watch()).body.reference,[]);
+ const proposed=(await demo.watch()).body;
+ assert.deepEqual(proposed.reference,[[[48.2,7.7],[48.21,7.71]]]);
+ assert.equal(proposed.referenceProposed,true);
+ assert.deepEqual(proposed.pose,[]);
  coaching.send(traceur,'accept-reference');
  assert.deepEqual((await demo.watch()).body.reference,[[[48.2,7.7],[48.21,7.71]]]);
+ assert.equal((await demo.watch()).body.referenceProposed,false);
  for(const step of ['approach-start','arrive-start','ready-pose'])coaching.send(traceur,step);
  coaching.send(traceur,'start-pose',{fix:fix(1000)},1000);
  const laying=(await demo.watch()).body;
@@ -63,7 +67,7 @@ for(const type of ['prepared','gpx'])test(`guest follows the coach's ${type} ses
  assert.equal(searching.phase,'SEARCH_RUNNING');
  assert.deepEqual(searching.pose,[[[48.2,7.7]]]);
  assert.deepEqual(searching.search,[[[48.2,7.7]]]);
- assert.deepEqual(Object.keys(searching).sort(),['phase','pose','reference','search','status']);
+ assert.deepEqual(Object.keys(searching).sort(),['phase','pose','reference','referenceProposed','search','status']);
  assert.doesNotMatch(JSON.stringify(searching),/PRIVATE|account-|accuracy/);
  coaching.send(driver,'finish-search',{},5000);
  assert.deepEqual((await demo.watch()).body,{status:'closed'});
