@@ -51,6 +51,16 @@ try{
  await page.clock.fastForward(18000);
  assert.equal(watches,requestsAtEnd);
 
+ const distant=[48.56,7.7];
+ frame={status:'live',phase:'TRACK_FINISHED',reference:[[first,third]],pose:[[distant]],search:[]};
+ await page.reload();
+ await page.getByText('Piste posée · le conducteur se prépare',{exact:true}).waitFor();
+ const zoom=await page.locator('img.leaflet-tile').first().evaluate(tile=>Number(new URL(tile.src).searchParams.get('TILEMATRIX')));
+ assert.ok(zoom>=16,`A distant pose must not zoom away from the planned course (zoom ${zoom})`);
+ const recenter=page.getByRole('button',{name:'Recentrer',exact:true});
+ await recenter.click();
+ assert.equal(await page.locator('img.leaflet-tile').first().evaluate(tile=>Number(new URL(tile.src).searchParams.get('TILEMATRIX'))),zoom);
+
  const owner=await browser.newPage();
  const actions=[];
  await owner.route(`${origin}/**`,async route=>{

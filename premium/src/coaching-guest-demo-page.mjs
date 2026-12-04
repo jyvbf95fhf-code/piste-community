@@ -2,6 +2,7 @@ const status=document.querySelector('[data-demo-status]');
 const panel=document.querySelector('[data-demo-map-panel]');
 const element=document.querySelector('[data-demo-map]');
 const mapStatus=document.querySelector('[data-demo-map-status]');
+const recenter=document.querySelector('[data-demo-recenter]');
 const token=location.hash.slice(1);
 const planIgn='https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2&STYLE=normal&FORMAT=image%2Fpng&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}';
 const phases={
@@ -17,7 +18,7 @@ const style={
  pose:{color:'#149ed1',weight:5},
  search:{color:'#d6432a',weight:5}
 };
-let map,layers={},markers={},previous={},timer,lastSuccess=0,finished=false,inflight=false;
+let map,layers={},markers={},previous={},viewPoints=[],timer,lastSuccess=0,finished=false,inflight=false;
 
 function announce(value){
  if(status.textContent!==value)status.textContent=value;
@@ -26,11 +27,18 @@ function clearMap(){
  panel.hidden=true;
  mapStatus.hidden=true;
  if(map)map.remove();
- map=null;layers={};markers={};previous={};
+ map=null;layers={};markers={};previous={};viewPoints=[];
 }
+function fitCourse(){
+ if(map&&viewPoints.length)map.fitBounds(viewPoints,{maxZoom:17,padding:[25,25],animate:false});
+}
+recenter.addEventListener('click',fitCourse);
+
 function paintMap(data){
- const bounds=Object.keys(style).flatMap(key=>(data[key]||[]).flat());
- if(!bounds.length){clearMap();return;}
+ const reference=data.reference||[];
+ const course=reference.flat();
+ viewPoints=course.length?course:[data.pose,data.search].map(segments=>segments?.flat()||[]).find(points=>points.length)||[];
+ if(!viewPoints.length){clearMap();return;}
  panel.hidden=false;
  if(!map){
   map=window.L.map(element,{scrollWheelZoom:false});
@@ -43,7 +51,9 @@ function paintMap(data){
   tiles.on('tileerror',({tile})=>{tile.hidden=true;});
   tiles.on('load',()=>{mapStatus.hidden=visibleTiles;});
   tiles.addTo(map);
-  map.fitBounds(bounds,{maxZoom:17,padding:[25,25],animate:false});
+  fitCourse();
+ }else if(course.length&&previous.reference!==JSON.stringify(reference)){
+  fitCourse();
  }
  for(const [key,options] of Object.entries(style)){
   const segments=data[key]||[];
