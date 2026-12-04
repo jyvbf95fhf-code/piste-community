@@ -33,6 +33,15 @@ export function resolveOperationalRoute(pathname) {
   return { type: match[2] === 'replay' ? 'replay' : 'mission', missionId };
 }
 
+export function previousOperationalDraft(mission, now = new Date()) {
+  if (mission?.status !== 'Brouillon' || !mission.createdAt) return null;
+  const created = new Date(mission.createdAt);
+  if (!Number.isFinite(created.getTime()) || created.toDateString() === now.toDateString()) return null;
+  const date = created.toLocaleDateString('fr-FR', {day:'numeric', month:'long', year:'numeric'});
+  const place = mission.places?.interventionCommune || mission.places?.interventionAddress || 'Commune non renseignée';
+  return {date, place};
+}
+
 export function operationalMissionView(mission, { dogs = [] } = {}) {
   if (!mission || mission.kind !== 'operational') return null;
   const currentDog = dogs.find(dog => dog.id === mission.dogId);

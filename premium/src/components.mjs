@@ -44,7 +44,15 @@ export const SearchBar = (label='Rechercher une session') => `<label class="sear
 export const ListItem = ({title,description,href,icon='arrow'}) => `<a class="list-item" href="${e(href)}">${Icon(icon)}<span><strong>${e(title)}</strong><small>${e(description)}</small></span>${Icon('arrow')}</a>`;
 export const EmptyState = (title,description,icon='compass') => `<div class="empty-state">${Icon(icon)}<h2>${e(title)}</h2><p>${e(description)}</p></div>`;
 export function Toast(message) { const node=document.querySelector('#feedback'); node.textContent=message; node.classList.add('visible'); clearTimeout(Toast.timer); Toast.timer=setTimeout(()=>node.classList.remove('visible'),5000); }
-export function ConfirmationDialog({title,description,onConfirm}) { const dialog=document.createElement('dialog'); dialog.innerHTML=`<h2>${e(title)}</h2><p>${e(description)}</p><div class="dialog-actions"><button class="button button-dark" data-cancel>Annuler</button><button class="button button-gold" data-confirm>Confirmer</button></div>`; document.body.append(dialog); dialog.querySelector('[data-cancel]').onclick=()=>dialog.close(); dialog.querySelector('[data-confirm]').onclick=()=>{dialog.close();onConfirm?.();}; dialog.addEventListener('close',()=>dialog.remove()); dialog.showModal(); }
+export function ConfirmationDialog({title,description,onConfirm,onCancel,confirmLabel='Confirmer',cancelLabel='Annuler'}) {
+ const dialog=document.createElement('dialog');
+ dialog.innerHTML=`<h2>${e(title)}</h2><p>${e(description)}</p><div class="dialog-actions"><button class="button button-dark" data-cancel>${e(cancelLabel)}</button><button class="button button-gold" data-confirm>${e(confirmLabel)}</button></div>`;
+ document.body.append(dialog);
+ dialog.querySelector('[data-cancel]').onclick=()=>{dialog.close();onCancel?.();};
+ dialog.querySelector('[data-confirm]').onclick=()=>{dialog.close();onConfirm?.();};
+ dialog.addEventListener('close',()=>dialog.remove());
+ dialog.showModal();
+}
 export function HeroPanel() { return `<section class="discovery-hero hero card" aria-label="Découvrir PISTE"><div class="hero-terrain" aria-hidden="true"><img src="/src/assets/hero-malinois-mountain.png" alt="" width="1536" height="1024"></div><div class="hero-copy"><span class="eyebrow">EXPLORER · COMPRENDRE · PROGRESSER</span><h2>Chaque sortie<br><em>révèle un peu plus.</em></h2><a class="button button-gold discovery-cta" href="/operational">Piste opérationnelle ${Icon('arrow')}</a></div></section>`; }
 export function ActiveSessions(sessions=[]) {
  if(!sessions.length)return '';

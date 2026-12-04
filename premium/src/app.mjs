@@ -117,7 +117,7 @@ import {SessionListScreen,SessionListResults,SessionDetailScreen} from './sessio
 import {SessionReplayScreen} from './session-replay-screen.mjs';
 import {pisteSessionRows,pistePreparedRows,pisteVisibleRows,normalizePisteOptions,TrackListScreen,TrackDetailScreen} from './tracks-screen.mjs';
 import { createOperationalMissionStore } from './operational-missions.mjs';
-import { operationalMissionView, operationalReplayView, resolveOperationalRoute } from './operational-views.mjs';
+import { operationalMissionView, operationalReplayView, resolveOperationalRoute, previousOperationalDraft } from './operational-views.mjs';
 import { OperationalScreen, OperationalSessionDetailScreen, OperationalTerrainScreen } from './operational-screen.mjs';
 import { OperationalNavigation } from './operational-intake.mjs';
 import { OperationalReplayScreen } from './operational-replay-screen.mjs';
@@ -680,6 +680,7 @@ function driverGpsFeedback(){if(globalThis.location?.pathname?.startsWith('/oper
 const driverGps=createDriverGpsController({getContext:gpsContext,setSearch:s=>{searchState=s;},render:driverGpsFeedback});
 
 
+let approvedOpsDraftStart=null;
 function operationalGpsContext(){const route=resolveOperationalRoute(location.pathname);return {user:currentUser,route,mission:route?.missionId&&!operationalStore.get(route.missionId)?.cloudReadOnly?operationalStore.get(route.missionId):null};}
 function operationalGpsFeedback(){
  const c=operationalGpsContext();if(!ownsOperationalGps(c))return;
@@ -1535,20 +1536,49 @@ document.addEventListener('click',async event=>{
  const operationalAction=event.target.closest('[data-operational-action]');
  if(operationalAction){
   const missionId=operationalAction.closest('[data-operational-status]')?.dataset.operationalMissionId||resolveOperationalRoute(location.pathname)?.missionId;
-  try{
-   const target=operationalStore.get(missionId),context=operationalGpsContext();
-   if((target?.gpsTrack||operationalAction.dataset.operationalAction==='gps-enable')&&(context.route?.missionId!==missionId||context.mission?.ownerUserId!==context.user?.user_id))throw Error('Cette commande GPS ne correspond plus à votre mission.');
-   if(operationalAction.dataset.operationalAction==='gps-enable'){tracerGps.pause();driverGps.pause();opsGps.activate();operationalUI={...operationalUI,showDetails:false};}
-   else if(operationalAction.dataset.operationalAction==='gps-resume')opsGps.resume();
-   else if(operationalAction.dataset.operationalAction==='start'){operationalStore.startTracking(missionId);if(operationalStore.get(missionId)?.gpsTrack){opsGps.seed();operationalUI={...operationalUI,showDetails:false};}const mission=operationalStore.get(missionId);communityLiveStore.notifySessionStarted('ops',missionId,{dogName:mission?.dog?.name||null});}
-   else if(operationalAction.dataset.operationalAction==='pause'){operationalStore.pauseTracking(missionId);operationalUI={...operationalUI,mode:''};}
-   else if(operationalAction.dataset.operationalAction==='resume')operationalStore.resumeTracking(missionId);
-   else if(operationalAction.dataset.operationalAction==='stop'){operationalStore.stopTracking(missionId);void opsLiveRemote?.endBroadcast(missionId,{completedMission:operationalStore.get(missionId)}).then(()=>opsLiveRemote?.refresh()).catch(()=>Toast('Fin du Live en attente de reconnexion.'));opsGps.reconcile();operationalUI={...operationalUI,mode:'',terrainMissionId:null};}
-   else if(operationalAction.dataset.operationalAction==='lock-screen'){operationalUI={...operationalUI,terrainMissionId:missionId};}
-   else if(operationalAction.dataset.operationalAction==='complete')operationalStore.complete(missionId);
-   else if(operationalAction.dataset.operationalAction==='archive')operationalStore.archive(missionId);
-   render();
-  }catch(error){Toast(error.message);}
+  const action=operationalAction.dataset.operationalAction;
+  const startAction=['gps-enable','gps-resume','start'].includes(action);
+  const ownerId=currentUser?.user_id;
+  const startScope=JSON.stringify([ownerId,missionId,new Date().toDateString()]);
+  const run=()=>{
+   try{
+    if(startAction&&(location.pathname!==missionPath||currentUser?.user_id!==ownerId))return;
+    const target=operationalStore.get(missionId),context=operationalGpsContext();
+    if((target?.gpsTrack||action==='gps-enable')&&(context.route?.missionId!==missionId||context.mission?.ownerUserId!==context.user?.user_id))throw Error('Cette commande GPS ne correspond plus à votre mission.');
+    if(action==='gps-enable'){tracerGps.pause();driverGps.pause();opsGps.activate();operationalUI={...operationalUI,showDetails:false};}
+    else if(action==='gps-resume')opsGps.resume();
+    else if(action==='start'){operationalStore.startTracking(missionId);if(operationalStore.get(missionId)?.gpsTrack){opsGps.seed();operationalUI={...operationalUI,showDetails:false};}const mission=operationalStore.get(missionId);communityLiveStore.notifySessionStarted('ops',missionId,{dogName:mission?.dog?.name||null});}
+    else if(action==='pause'){operationalStore.pauseTracking(missionId);operationalUI={...operationalUI,mode:''};}
+    else if(action==='resume')operationalStore.resumeTracking(missionId);
+    else if(action==='stop'){operationalStore.stopTracking(missionId);void opsLiveRemote?.endBroadcast(missionId,{completedMission:operationalStore.get(missionId)}).then(()=>opsLiveRemote?.refresh()).catch(()=>Toast('Fin du Live en attente de reconnexion.'));opsGps.reconcile();operationalUI={...operationalUI,mode:'',terrainMissionId:null};}
+    else if(action==='lock-screen'){operationalUI={...operationalUI,terrainMissionId:missionId};}
+    else if(action==='complete')operationalStore.complete(missionId);
+    else if(action==='archive')operationalStore.archive(missionId);
+    if(action==='start')approvedOpsDraftStart=null;
+    render();
+   }catch(error){Toast(error.message);}
+  };
+  const missionPath=location.pathname;
+  const oldDraft=startAction&&previousOperationalDraft(operationalStore.get(missionId));
+  if(oldDraft&&approvedOpsDraftStart!==startScope){
+   ConfirmationDialog({
+    title:'Démarrer sur cette ancienne fiche ?',
+    description:`Fiche du ${oldDraft.date} · ${oldDraft.place}`,
+    cancelLabel:'Nouvelle intervention',
+    confirmLabel:'Reprendre ce brouillon',
+    onCancel:()=>{
+     if(location.pathname!==missionPath||currentUser?.user_id!==ownerId)return;
+     approvedOpsDraftStart=null;
+     history.pushState({},'','/operational/new');
+     render(true);
+    },
+    onConfirm:()=>{
+     if(location.pathname!==missionPath||currentUser?.user_id!==ownerId)return;
+     approvedOpsDraftStart=startScope;
+     run();
+    }
+   });
+  }else run();
   return;
  }
  const corridorToggle=event.target.closest('[data-operational-corridor-toggle]');

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createOperationalMissionStore } from '../src/operational-missions.mjs';
-import { operationalMissionView, operationalReplayView, operationalSessionRows, resolveOperationalRoute } from '../src/operational-views.mjs';
+import { operationalMissionView, operationalReplayView, operationalSessionRows, resolveOperationalRoute, previousOperationalDraft } from '../src/operational-views.mjs';
 
 const dog = { id: 'nox', name: 'Nox', breed: 'Malinois' };
 const handler = { id: 'driver-1', name: 'Sébastien' };
@@ -182,4 +182,13 @@ test('la projection Sessions expose âge/durée opérationnels uniquement lorsqu
   const noData=operationalSessionRows([setup().draft])[0];
   assert.equal(noData.trackAge,null);
   assert.equal(noData.duration,null);
+});
+
+test('the start guard identifies a previous-day draft and leaves fresh and ongoing missions alone',()=>{
+  const now=new Date(2026,11,4,12);
+  const old={status:'Brouillon',createdAt:new Date(2026,10,28,6),places:{interventionCommune:'Schwindratzheim'}};
+  assert.deepEqual(previousOperationalDraft(old,now),{date:'28 novembre 2026',place:'Schwindratzheim'});
+  assert.equal(previousOperationalDraft({...old,createdAt:new Date(2026,11,4,8)},now),null);
+  assert.equal(previousOperationalDraft({...old,status:'En cours'},now),null);
+  assert.equal(previousOperationalDraft({...old,createdAt:'invalide'},now),null);
 });
