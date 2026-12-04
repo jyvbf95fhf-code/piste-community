@@ -5,7 +5,7 @@
  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
  <meta name="referrer" content="no-referrer">
  <meta name="robots" content="noindex, nofollow">
- <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+ <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; img-src 'self' data: https://data.geopf.fr; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
  <title>Démo Coaching · PISTE Community</title>
  <link rel="stylesheet" href="/src/tokens.css">
  <link rel="stylesheet" href="/src/vendor/leaflet.css">
@@ -22,6 +22,7 @@
   <p class="guest-demo-status" role="status" data-demo-status>Connexion à la démo…</p>
   <section data-demo-map-panel hidden aria-label="Suivi de la séance">
    <div data-demo-map role="region" aria-label="Carte du Live Coaching"></div>
+   <p data-demo-map-status role="status" hidden>Fond de carte indisponible. Le tracé reste visible.</p>
    <ul aria-label="Légende">
     <li class="guest-route">Parcours prévu</li>
     <li class="guest-pose">Pose du traceur</li>

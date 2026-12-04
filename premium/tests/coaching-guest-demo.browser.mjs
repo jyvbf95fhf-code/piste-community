@@ -10,7 +10,7 @@ let frame={status:'waiting'};
 let watches=0;
 try{
  await page.clock.install();
- await page.route('https://tile.openstreetmap.org/**',route=>route.fulfill({status:200,contentType:'image/png',
+ await page.route('https://data.geopf.fr/**',route=>route.fulfill({status:200,contentType:'image/png',
   body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0y8AAAAASUVORK5CYII=','base64')}));
  await page.route(`${origin}/**`,async route=>{
   const request=route.request(),pathname=new URL(request.url()).pathname;
@@ -30,8 +30,9 @@ try{
  const first=[48.2,7.7],second=[48.201,7.701],third=[48.202,7.702];
  frame={status:'live',phase:'PREPARATION',referenceProposed:true,reference:[[first,third]],pose:[],search:[]};
  await page.clock.fastForward(5100);
- await page.getByText('Parcours proposé · en attente de validation du traceur',{exact:true}).waitFor();
+ await page.getByText('Parcours proposé',{exact:true}).waitFor();
  assert.equal(await page.locator('[data-demo-map-panel]').isVisible(),true);
+ await page.locator('img.leaflet-tile[src*="GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2"]').first().waitFor({state:'attached'});
  const map=await page.locator('[data-demo-map]').elementHandle();
  frame={status:'live',phase:'LAYING',reference:[[first,third]],pose:[[first,second]],search:[]};
  await page.clock.fastForward(5100);

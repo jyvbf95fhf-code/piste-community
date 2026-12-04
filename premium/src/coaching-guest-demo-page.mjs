@@ -1,7 +1,9 @@
 const status=document.querySelector('[data-demo-status]');
 const panel=document.querySelector('[data-demo-map-panel]');
 const element=document.querySelector('[data-demo-map]');
+const mapStatus=document.querySelector('[data-demo-map-status]');
 const token=location.hash.slice(1);
+const planIgn='https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2&STYLE=normal&FORMAT=image%2Fpng&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}';
 const phases={
  PREPARATION:'Préparation de la séance',
  LAYING:'Pose de la piste en cours',
@@ -22,6 +24,7 @@ function announce(value){
 }
 function clearMap(){
  panel.hidden=true;
+ mapStatus.hidden=true;
  if(map)map.remove();
  map=null;layers={};markers={};previous={};
 }
@@ -31,9 +34,15 @@ function paintMap(data){
  panel.hidden=false;
  if(!map){
   map=window.L.map(element,{scrollWheelZoom:false});
-  window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
-   maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-  }).addTo(map);
+  const tiles=window.L.tileLayer(planIgn,{
+   maxZoom:19,attribution:'© <a href="https://geoservices.ign.fr/planign">IGN · Plan IGN</a>'
+  });
+  let visibleTiles=false;
+  tiles.on('loading',()=>{visibleTiles=false;});
+  tiles.on('tileload',()=>{visibleTiles=true;mapStatus.hidden=true;});
+  tiles.on('tileerror',({tile})=>{tile.hidden=true;});
+  tiles.on('load',()=>{mapStatus.hidden=visibleTiles;});
+  tiles.addTo(map);
   map.fitBounds(bounds,{maxZoom:17,padding:[25,25],animate:false});
  }
  for(const [key,options] of Object.entries(style)){
@@ -64,7 +73,7 @@ async function refresh(){
   if(data.status==='waiting'){
    clearMap();announce('En attente du début de la séance. Garde cette page ouverte.');
   }else if(data.status==='live'){
-   announce(data.referenceProposed?'Parcours proposé · en attente de validation du traceur':phases[data.phase]||'Séance en cours');
+   announce(data.referenceProposed?'Parcours proposé':phases[data.phase]||'Séance en cours');
    paintMap(data);
   }else{
    finished=true;clearMap();announce('La démonstration est terminée ou ce lien est fermé.');
