@@ -12,13 +12,14 @@ export function videoPilotConfig(env,sessionType='coaching'){
   const url=new URL(env.LIVEKIT_URL);
   if(url.protocol!=='wss:'||!url.hostname.endsWith('.livekit.cloud')||url.username||url.password||url.search||url.hash||url.pathname!=='/')return null;
   const additional=(sessionType==='ops'?env.PISTE_OPS_VIDEO_ADDITIONAL_PUBLISHER_ID:env.PISTE_COACHING_VIDEO_ADDITIONAL_PUBLISHER_ID)?.trim();
-  const additionalPublisher=uuid.test(additional||'')?additional:null;
-  return {url:url.origin,key,secret,publisher:env.PISTE_VIDEO_PUBLISHER_ID,additionalPublisher};
+  const publisher=env.PISTE_VIDEO_PUBLISHER_ID;
+  const publishers=[...new Set([publisher,additional,env.PISTE_VIDEO_ADDITIONAL_PUBLISHER_ID?.trim()].filter(id=>uuid.test(id||'')))];
+  return {url:url.origin,key,secret,publisher,publishers};
  }catch{return null;}
 }
 
 export function isVideoPilotPublisher(config,identity){
- return uuid.test(identity||'')&&(identity===config?.publisher||identity===config?.additionalPublisher);
+ return uuid.test(identity||'')&&config?.publishers?.includes(identity)===true;
 }
 
 export function videoPilotAccess(config,identity,{sessionId,kind,surface='live',projection,member}={}){

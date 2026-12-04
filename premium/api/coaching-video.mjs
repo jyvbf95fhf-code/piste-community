@@ -66,7 +66,7 @@ export default async function handler(req,res){
 
 async function isPilotOpsPublication(head,pilot,viewer){
  const secret=process.env.SUPABASE_V2_SERVICE_ROLE_KEY;
- const owners=[...new Set([pilot.publisher,pilot.additionalPublisher])].filter(id=>id&&id!==viewer);
+ const owners=pilot.publishers.filter(id=>id!==viewer);
  if(!secret||!owners.length)return false;
  const url=new URL('/rest/v1/ops_live_publications',COACHING_REMOTE.url);
  url.search=new URLSearchParams({select:'id',id:'eq.'+head.id,owner_id:'in.('+owners.join(',')+')',

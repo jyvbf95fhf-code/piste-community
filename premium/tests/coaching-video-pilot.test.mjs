@@ -9,6 +9,7 @@ import videoHandler from '../api/coaching-video.mjs';
 const owner='11111111-1111-4111-8111-111111111111';
 const guest='22222222-2222-4222-8222-222222222222';
 const id='33333333-3333-4333-8333-333333333333';
+const sharedPilot='44444444-4444-4444-8444-444444444444';
 const env={VERCEL_ENV:'preview',PISTE_VIDEO_PILOT:'1',PISTE_VIDEO_PUBLISHER_ID:owner,LIVEKIT_URL:'wss://pilot.livekit.cloud',LIVEKIT_API_KEY:'test-key',LIVEKIT_API_SECRET:'test-secret'};
 const config=videoPilotConfig(env);
 const base={id,mode:'normal',phase:'SEARCH_RUNNING'};
@@ -136,10 +137,12 @@ test('free sessions show the Premium offer without mounting media controls',()=>
 test('the endpoint distinguishes Coaching team roles from read-only Live contacts',async t=>{
  const additionalKey='PISTE_COACHING_VIDEO_ADDITIONAL_PUBLISHER_ID';
  const opsKey='PISTE_OPS_VIDEO_ADDITIONAL_PUBLISHER_ID';
+ const sharedKey='PISTE_VIDEO_ADDITIONAL_PUBLISHER_ID';
  const serviceKey='SUPABASE_V2_SERVICE_ROLE_KEY';
- const previousEnv=Object.fromEntries([...Object.keys(env),additionalKey,opsKey,serviceKey].map(key=>[key,process.env[key]]));
+ const previousEnv=Object.fromEntries([...Object.keys(env),additionalKey,opsKey,sharedKey,serviceKey].map(key=>[key,process.env[key]]));
  delete process.env[additionalKey];
  delete process.env[opsKey];
+ delete process.env[sharedKey];
  Object.assign(process.env,env);
  t.after(()=>{
   for(const [key,value] of Object.entries(previousEnv)){
@@ -242,6 +245,15 @@ test('the endpoint distinguishes Coaching team roles from read-only Live contact
  opsShared=false;
  assert.equal((await request('viewer',undefined,'join','ops')).status,403);
  opsShared=true;
+ process.env[sharedKey]=sharedPilot;
+ identity=sharedPilot;
+ opsOwner=sharedPilot;
+ assert.equal((await request('camera',undefined,'join','ops')).status,200);
+ assert.equal((await request('camera')).status,200);
+ identity=guest;
+ assert.equal((await request('camera')).status,200);
+ assert.equal((await request('viewer',undefined,'join','ops')).status,200);
+ assert.equal((await request('camera',undefined,'join','ops')).status,403);
  opsAllowed=false;
  assert.notEqual((await request('viewer',undefined,'join','ops')).status,200);
 });
