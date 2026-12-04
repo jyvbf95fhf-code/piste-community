@@ -1,0 +1,46 @@
+import {COACHING_REMOTE} from '../src/coaching-remote-config.mjs';
+import {createCoachingGuestDemo} from '../src/server/coaching-guest-demo.mjs';
+
+const links='coaching_guest_demo_links';
+const sessions='coaching_remote_sessions';
+const equal=value=>value===null?'is.null':'eq.'+value;
+
+function makeRepository(secret){
+ const headers={apikey:secret,Authorization:'Bearer '+secret,'Content-Type':'application/json'};
+ async function request(table,query,patch){
+  const url=new URL('/rest/v1/'+table,COACHING_REMOTE.url);
+  url.search=new URLSearchParams(query);
+  const response=await fetch(url,{headers:{...headers,...(patch?{Prefer:'return=representation'}:{})},
+   method:patch?'PATCH':'GET',body:patch?JSON.stringify(patch):undefined,signal:AbortSignal.timeout(6000)});
+  if(!response.ok)throw Error('Stockage de la démo indisponible.');
+  return (await response.json())[0]??null;
+ }
+ return {
+  byToken:token=>request(links,{token_hash:equal(token),select:'owner_id,token_hash,session_id,bound_at,expires_at,revoked_at',limit:'1'}),
+  forOwner:id=>request(links,{owner_id:equal(id),select:'owner_id,token_hash,session_id,bound_at,expires_at,revoked_at',limit:'1'}),
+  session:(id,owner)=>id?request(sessions,{id:equal(id),owner_id:equal(owner),select:'owner_id,state',limit:'1'}):null,
+  update:(row,patch)=>request(links,{owner_id:equal(row.owner_id),token_hash:equal(row.token_hash),bound_at:equal(row.bound_at),revoked_at:equal(row.revoked_at)},patch)
+ };
+}
+
+async function getIdentity(authorization){
+ if(typeof authorization!=='string'||!/^Bearer [A-Za-z0-9._-]+$/i.test(authorization))return null;
+ const response=await fetch(COACHING_REMOTE.url+'/auth/v1/user',{headers:{apikey:COACHING_REMOTE.publishableKey,Authorization:authorization},signal:AbortSignal.timeout(6000)});
+ if(!response.ok)return null;
+ const identity=await response.json();
+ return identity.app_metadata?.admin_role==='owner_admin'?identity:null;
+}
+
+export default async function handler(req,res){
+ res.setHeader('Cache-Control','no-store');
+ const secret=process.env.SUPABASE_V2_SERVICE_ROLE_KEY;
+ if(process.env.VERCEL_ENV!=='preview'||!secret)return res.status(404).json({error:'Démo indisponible.'});
+ if(req.method!=='POST')return res.status(405).json({error:'Méthode invalide.'});
+ try{
+  const handle=createCoachingGuestDemo({repository:makeRepository(secret),getIdentity});
+  const result=await handle(req.body,req.headers.authorization);
+  return res.status(result.status).json(result.body);
+ }catch{
+  return res.status(503).json({error:'Connexion à la démo momentanément indisponible.'});
+ }
+}

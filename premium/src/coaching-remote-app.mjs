@@ -3,6 +3,7 @@ import {CoachingHeadingButton} from './coaching-map-heading.mjs';
 import {mountFieldMedia} from './field-media.mjs';
 import {resolvePremiumAccess} from './premium-access-policy.mjs';
 import {liveCameraTrack,syncCoachingVideo} from './coaching-video-pilot.mjs';
+import {createCoachingGuestDemoControls} from './coaching-guest-demo-controls.mjs';
 import {TraceurSourceActions,TraceurPreparationSheet,SharedCoachingClosed,SharedReviewFrame} from './coaching-shared-review.mjs';
 import {performPoseHandoff,poseHandoffStatus} from './coaching-pose-handoff.mjs';
 import {requestCoachingLiveEnd,flushCoachingLiveEnds} from './coaching-live-exit.mjs';
@@ -63,9 +64,11 @@ async function videoAccessToken(){
  const {data}=await client.auth.getSession();
  return data?.session?.access_token||null;
 }
+const mountGuestDemo=createCoachingGuestDemoControls({getAccessToken:videoAccessToken});
 function render(){
  if(disposed)return;
  renderCockpit();
+ if(embedded&&root.isConnected)mountGuestDemo(root,profile,state.projection);
  if(embedded&&root.isConnected){
   syncCoachingVideo(root,{ownerId:profile?.id,getAccessToken:videoAccessToken});
   mountFieldMedia(root,profile?.id,liveCameraTrack,controller.localMediaFix,async(sessionId,photo)=>{

@@ -1,0 +1,92 @@
+import {createHash,randomBytes} from 'node:crypto';
+import {projectRemoteSession} from './coaching-service.mjs';
+
+const day=24*60*60*1000;
+const hour=60*60*1000;
+const phases=new Set(['PREPARATION','LAYING','TRACK_FINISHED','LAYING_WAIT','SEARCH_READY','SEARCH_RUNNING']);
+const tokenPattern=/^[0-9A-Za-z_-]{43}$/;
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const hashDemoToken=token=>createHash('sha256').update(token).digest('hex');
+export const makeDemoToken=()=>randomBytes(32).toString('base64url');
+
+function guestGeometry(segments){
+ if(!Array.isArray(segments))return [];
+ return segments.flatMap(segment=>{
+  if(!Array.isArray(segment))return [];
+  const step=Math.max(1,Math.ceil(segment.length/2500));
+  const points=segment.flatMap((point,index)=>{
+   if(index%step!==0&&index!==segment.length-1)return [];
+   if(!point||point.space&&point.space!=='wgs84')return [];
+   const latitude=point.latitude??point.y,longitude=point.longitude??point.x;
+   return Number.isFinite(latitude)&&Math.abs(latitude)<=90&&Number.isFinite(longitude)&&Math.abs(longitude)<=180
+    ?[[latitude,longitude]]:[];
+  });
+  return points.length?[points]:[];
+ });
+}
+
+export function projectGuestDemo(row,ownerId,now){
+ const state=row?.state,session=state?.session;
+ if(row?.owner_id!==ownerId||state?.ownerId!==ownerId||session?.roles?.coach!==ownerId||
+   session.mode!=='normal'||session.scenario!=='connected_traceur'||!['prepared','gpx'].includes(session.traceType))return null;
+ const view=projectRemoteSession(state,ownerId,now);
+ if(view.role!=='coach'||!phases.has(view.phase)||view.liveEnded)return null;
+ return {status:'live',phase:view.phase,
+  reference:guestGeometry(view.reference?.geometry?.provenance==='prepared-geographic'?view.reference.geometry.segments:[]),
+  pose:guestGeometry(view.pose?.provenance==='device-geolocation'?view.pose.segments:[]),
+  search:guestGeometry(view.search?.provenance==='device-geolocation'?view.search.segments:[])};
+}
+
+function active(row,now){
+ return !!row?.token_hash&&!row.revoked_at&&Date.parse(row.expires_at)>now;
+}
+
+function fail(status,error){return {status,body:{error}};}
+function ok(body){return {status:200,body};}
+
+export function createCoachingGuestDemo({repository,getIdentity,clock=Date.now,generateToken=makeDemoToken}){
+ async function readLink(body,now){
+  if(typeof body.token!=='string'||!tokenPattern.test(body.token))return ok({status:'closed'});
+  const row=await repository.byToken(hashDemoToken(body.token));
+  if(!active(row,now))return ok({status:'closed'});
+  if(!row.session_id)return ok({status:row.bound_at?'closed':'waiting'});
+  const session=await repository.session(row.session_id,row.owner_id);
+  return ok(projectGuestDemo(session,row.owner_id,now)||{status:'closed'});
+ }
+ return async function handle(body,authorization){
+  const now=clock();
+  if(body?.action==='watch')return readLink(body,now);
+  if(!['status','create','attach','revoke'].includes(body?.action))return fail(400,'Action inconnue.');
+  const identity=await getIdentity(authorization);
+  if(!identity)return fail(401,'Connecte-toi à ton compte PISTE.');
+  const row=await repository.forOwner(identity.id);
+  if(!row)return fail(403,'Gestion de la démo réservée à l’organisateur.');
+  const current=active(row,now);
+  if(body.action==='status'){
+   const session=current&&row.session_id?await repository.session(row.session_id,row.owner_id):null;
+   const status=!current?'inactive':row.bound_at?(projectGuestDemo(session,row.owner_id,now)?'attached':'closed'):'waiting';
+   return ok({status,sessionId:row.session_id,expiresAt:row.expires_at});
+  }
+  if(body.action==='create'){
+   if(current&&(!row.bound_at||projectGuestDemo(await repository.session(row.session_id,row.owner_id),row.owner_id,now))){
+    return fail(409,'Un lien est déjà actif. Ferme-le avant d’en créer un autre.');
+   }
+   const token=generateToken(),expiresAt=new Date(now+2*day).toISOString();
+   const updated=await repository.update(row,{token_hash:hashDemoToken(token),expires_at:expiresAt,session_id:null,bound_at:null,revoked_at:null});
+   return updated?ok({token,expiresAt}):fail(409,'Le lien a changé. Réessaie.');
+  }
+  if(!current)return fail(409,'Prépare un lien invité actif.');
+  if(body.action==='revoke'){
+   const updated=await repository.update(row,{revoked_at:new Date(now).toISOString()});
+   return updated?ok({status:'closed'}):fail(409,'Le lien a changé. Réessaie.');
+  }
+  if(typeof body.sessionId!=='string'||!uuid.test(body.sessionId))return fail(400,'Session invalide.');
+  if(row.bound_at)return row.session_id===body.sessionId?ok({status:'attached'}):fail(409,'Le lien est déjà associé à une séance.');
+  const session=await repository.session(body.sessionId,identity.id);
+  const projection=projectGuestDemo(session,identity.id,now);
+  if(projection?.phase!=='PREPARATION')return fail(409,'Associe une session Coaching Normal avec tracé préparé, avant de démarrer la pose.');
+  const expiresAt=new Date(Math.min(Date.parse(row.expires_at),now+3*hour)).toISOString();
+  const updated=await repository.update(row,{session_id:body.sessionId,bound_at:new Date(now).toISOString(),expires_at:expiresAt});
+  return updated?ok({status:'attached'}):fail(409,'Le lien a changé. Réessaie.');
+ };
+}

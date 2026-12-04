@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "revision": "bbd3b54b61009626",
+  "revision": "865c5ed30d41251d",
   "files": [
     "/index.html",
     "/src/account-analysis-sources.mjs",
@@ -70,6 +70,7 @@
     "/src/coaching-gps-touch-guard.mjs",
     "/src/coaching-gps-ui.mjs",
     "/src/coaching-gps.css",
+    "/src/coaching-guest-demo-controls.mjs",
     "/src/coaching-help.css",
     "/src/coaching-help.mjs",
     "/src/coaching-history-storage.mjs",
@@ -370,5 +371,5 @@
     "/src/vendor/supabase-client.mjs",
     "/src/web-push-client.mjs"
   ],
-  "bytes": 7052919
+  "bytes": 7057816
 }

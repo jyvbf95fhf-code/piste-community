@@ -1,0 +1,19 @@
+:root {
+ color-scheme:dark;
+ background:#08151e;
+ color:#f0f5f7;
+ font:16px/1.45 system-ui,sans-serif;
+}
+body { margin:0; }
+.guest-demo { max-width:1100px; margin:auto; padding:16px clamp(14px,4vw,36px) 24px; }
+.guest-demo header { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.guest-demo header p { color:#e7c576; font-weight:700; margin:0; }
+.guest-demo h1 { font-size:clamp(24px,5vw,36px); margin:0; }
+.guest-demo header span { border:1px solid #6f8998; border-radius:999px; padding:4px 10px; white-space:nowrap; font-size:13px; }
+.guest-demo-status { padding:12px 14px; border-radius:12px; background:#142935; margin:16px 0 12px; }
+[data-demo-map] { min-height:300px; height:min(64dvh,670px); background:#142935; border-radius:14px; }
+.guest-demo ul { display:flex; flex-wrap:wrap; gap:8px 18px; padding:0; list-style:none; font-size:13px; }
+.guest-demo li::before { content:''; display:inline-block; width:15px; height:4px; background:var(--line-color); margin-right:6px; vertical-align:middle; }
+.guest-route { --line-color:#ddb956; }
+.guest-pose { --line-color:#32c9ff; }
+.guest-search { --line-color:#fa7b63; }

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="fr">
+<head>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+ <meta name="referrer" content="no-referrer">
+ <meta name="robots" content="noindex, nofollow">
+ <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+ <title>Démo Coaching · PISTE Community</title>
+ <link rel="stylesheet" href="/src/tokens.css">
+ <link rel="stylesheet" href="/src/vendor/leaflet.css">
+ <link rel="stylesheet" href="/src/coaching-guest-demo.css">
+ <script src="/src/vendor/leaflet.js"></script>
+ <script type="module" src="/src/coaching-guest-demo-page.mjs"></script>
+</head>
+<body>
+ <main class="guest-demo">
+  <header>
+   <div><p>PISTE Community</p><h1>Démo Coaching</h1></div>
+   <span>Lecture seule</span>
+  </header>
+  <p class="guest-demo-status" role="status" data-demo-status>Connexion à la démo…</p>
+  <section data-demo-map-panel hidden aria-label="Suivi de la séance">
+   <div data-demo-map role="region" aria-label="Carte du Live Coaching"></div>
+   <ul aria-label="Légende">
+    <li class="guest-route">Parcours prévu</li>
+    <li class="guest-pose">Pose du traceur</li>
+    <li class="guest-search">Trajet du conducteur</li>
+   </ul>
+  </section>
+ </main>
+</body>
+</html>
