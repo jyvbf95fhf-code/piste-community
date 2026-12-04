@@ -1,5 +1,6 @@
 import {mountFieldMedia} from './field-media.mjs';
-import {liveCameraTrack,retainLiveViewer,syncCoachingVideo} from './coaching-video-pilot.mjs';
+import {liveCameraTrack,syncCoachingVideo} from './coaching-video-pilot.mjs';
+import {retainLiveScreen} from './live-render.mjs';
 import {mountScientificMap} from './scientific-session-map.mjs';
 import {hasLivePremium,LivePremiumGate} from './live-premium.mjs';
 import {createPremiumWelcome,PremiumRecap} from './premium-recap.mjs';
@@ -1092,7 +1093,7 @@ function render(focus=false) {
  const oldForms=sameCommunity?[...oldCommunity.querySelectorAll('[data-community-form]')].map(form=>({sourceType:form.dataset.sourceType,sourceId:form.dataset.sourceId,kind:form.dataset.communityForm,postId:form.dataset.postId,form,values:[...form.elements].filter(f=>f.name).map(f=>({name:f.name,value:f.value,checked:f.checked}))})):[];
  const appRoot=document.querySelector('#app');
  const videoOwner=auth.assurance==='supabase-auth'?currentUser?.user_id:null;
- if(!retainLiveViewer(appRoot,shellMarkup,videoOwner))appRoot.innerHTML=shellMarkup;
+ if(!retainLiveScreen(appRoot,shellMarkup,videoOwner))appRoot.innerHTML=shellMarkup;
  syncPushDeviceStatus();
  const newCommunity=document.querySelector('[data-community-route]');if(newCommunity){newCommunity.dataset.communityPath=location.pathname;newCommunity.dataset.communityOwner=communityOwnerId||'demo';for(const old of oldMaps){const next=[...newCommunity.querySelectorAll('[data-community-map]')].find(el=>el.dataset.communityMap===old.dataset.communityMap);if(next)next.replaceWith(old);}for(const row of oldForms){const next=[...newCommunity.querySelectorAll('[data-community-form]')].find(f=>f.dataset.communityForm===row.kind&&f.dataset.postId===row.postId);if(!next)continue;if(row.kind==='post-create'&&(row.sourceType!==next.dataset.sourceType||row.sourceId!==next.dataset.sourceId))communityController.dispatch('cancel-post');for(const field of next.elements){if(field.name==='shareFields'&&(row.sourceType!==next.dataset.sourceType||row.sourceId!==next.dataset.sourceId))continue;const value=row.values.find(v=>v.name===field.name&&(!['checkbox','radio'].includes(field.type)||v.value===field.value));if(value){field.value=value.value;if(['checkbox','radio'].includes(field.type))field.checked=value.checked;}}const oldDialog=row.form.querySelector('dialog[open]');if(oldDialog&&row.sourceType===next.dataset.sourceType&&row.sourceId===next.dataset.sourceId){const nextDialog=next.querySelector('dialog');oldDialog.close();nextDialog?.replaceWith(oldDialog);oldDialog.showModal();}}}mountCommunityMaps();
  retainArchiveRender({...archiveIdentity,root:document.querySelector('.tracks-page')});

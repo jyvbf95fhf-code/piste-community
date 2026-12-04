@@ -195,35 +195,8 @@ async function join(state){
 
 const videoSlotKey=(slot,ownerId)=>slot&&ownerId&&[ownerId,slot.dataset.videoSession,slot.dataset.coachingVideo,slot.dataset.videoType,slot.dataset.videoSurface].join(':');
 
-export function retainLiveViewer(root,markup,ownerId){
- const slot=current?.slot;
- if(current?.kind!=='viewer'||!current.media||!root.contains(slot))return false;
- const template=root.ownerDocument.createElement('template');
- template.innerHTML=markup;
- const nextSlot=template.content.querySelector('[data-coaching-video]');
- if(videoSlotKey(nextSlot,ownerId)!==current.key)return false;
-
- const path=[];
- let oldChild=slot,nextChild=nextSlot;
- while(oldChild!==root&&nextChild!==template.content){
-  if(oldChild.tagName!==nextChild.tagName)return false;
-  path.push([oldChild,nextChild]);
-  oldChild=oldChild.parentNode;
-  nextChild=nextChild.parentNode;
- }
- if(oldChild!==root||nextChild!==template.content)return false;
-
- // Update siblings without detaching the video element or its open dialog.
- for(const [oldNode,nextNode] of path){
-  const oldParent=oldNode.parentNode,nextParent=nextNode.parentNode;
-  const siblings=Array.from(nextParent.childNodes),position=siblings.indexOf(nextNode);
-  for(const node of Array.from(oldParent.childNodes))if(node!==oldNode)node.remove();
-  oldNode.before(...siblings.slice(0,position));
-  oldNode.after(...siblings.slice(position+1));
-  for(const {name} of Array.from(oldNode.attributes))if(!nextNode.hasAttribute(name))oldNode.removeAttribute(name);
-  for(const {name,value} of nextNode.attributes)if(oldNode.getAttribute(name)!==value)oldNode.setAttribute(name,value);
- }
- return true;
+export function matchesLiveViewer(slot,nextSlot,ownerId){
+ return current?.kind==='viewer'&&!!current.media&&current.slot===slot&&videoSlotKey(nextSlot,ownerId)===current.key;
 }
 
 export function syncCoachingVideo(document,{ownerId,getAccessToken}={}){

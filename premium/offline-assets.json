@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "revision": "926a723df012e83b",
+  "revision": "bbd3b54b61009626",
   "files": [
     "/index.html",
     "/src/account-analysis-sources.mjs",
@@ -220,6 +220,7 @@
     "/src/jumolf-v3.css",
     "/src/live-activity.mjs",
     "/src/live-premium.mjs",
+    "/src/live-render.mjs",
     "/src/live-screen.mjs",
     "/src/lobo-account-controller.mjs",
     "/src/lobo-demo-data.mjs",
@@ -369,5 +370,5 @@
     "/src/vendor/supabase-client.mjs",
     "/src/web-push-client.mjs"
   ],
-  "bytes": 7050036
+  "bytes": 7052919
 }

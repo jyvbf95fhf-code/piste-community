@@ -58,6 +58,7 @@ export function LiveDetailScreen(projection,{wide=false,now=Date.now()}={}){
   ? `Position GPS non actualisée · dernier point à ${new Date(last).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})}`
   : projection.activity?.label;
  const type=ops?'OPS':'Coaching';
+ const sessionId=ops?projection.sessionId:projection.id;
  const activity=projection.activity;
  const activityState=['live','waiting','disconnected'].includes(activity?.state)?activity.state:'unknown';
  const metrics=[
@@ -66,7 +67,7 @@ export function LiveDetailScreen(projection,{wide=false,now=Date.now()}={}){
   ['Âge de piste',ops?projection.trackAge:null]
  ].filter(([,value])=>value!==null&&value!==undefined&&value!=='Non renseigné');
  const details=ops?projection.handlerName:projection.mode!=='full_blind'&&projection.ownerDisplayName;
- return `<section class="live-page live-detail live-observer-view${expanded?' live-observer-wide live-observer-map-fullscreen':''}" data-live-role="${ops?'ops_trace_observer':'observer'}">
+ return `<section class="live-page live-detail live-observer-view${expanded?' live-observer-wide live-observer-map-fullscreen':''}" data-live-role="${ops?'ops_trace_observer':'observer'}" data-live-view-session="${e(sessionId)}">
   <header class="live-observer-header">
    <div class="live-observer-navigation">
     <a class="back-link" href="/live">← Live</a><span class="live-observer-chip">Lecture seule</span>
@@ -84,7 +85,7 @@ export function LiveDetailScreen(projection,{wide=false,now=Date.now()}={}){
     ${phase?`<strong>${e(phase)}</strong>`:''}
     ${gps?`<span role="status">${e(gps)}</span>`:''}
    </div>
-   ${ReadOnlyRealMap(map,{label:`Carte Live ${type} · lecture seule`,followSessionId:expanded?projection.sessionId:null,conductorMarker:ops})}
+   ${ReadOnlyRealMap(map,{label:`Carte Live ${type} · lecture seule`,followSessionId:sessionId,conductorMarker:ops})}
   ${ops&&!resultScreen&&projection.isOwner===false&&['En cours','Pause'].includes(projection.state)?coachingVideoSlot(projection.sessionId,'viewer','ops'):''}
    ${metrics.length?`<dl class="live-observer-metrics">${metrics.map(([label,value])=>`<div><dt>${label}</dt><dd>${e(value)}</dd></div>`).join('')}</dl>`:''}
   </div>

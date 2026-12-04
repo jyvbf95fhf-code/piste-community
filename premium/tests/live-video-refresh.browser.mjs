@@ -13,53 +13,79 @@ const mockSdk=`
     async disconnect(){window.videoDisconnects=(window.videoDisconnects||0)+1;}
   }
 `;
-
+const tile='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0y8AAAAASUVORK5CYII=';
 const browser=await chromium.launch({executablePath:process.env.PISTE_CHROMIUM_PATH,args:['--no-sandbox']});
 try{
  const page=await browser.newPage();
+ await page.route('https://**',route=>route.fulfill({contentType:'image/png',body:Buffer.from(tile,'base64')}));
  await page.route(`${origin}/**`,async route=>{
   const {pathname}=new URL(route.request().url());
-  if(pathname==='/')return route.fulfill({contentType:'text/html',body:'<div id="app"></div>'});
+  if(pathname==='/')return route.fulfill({contentType:'text/html',body:'<link rel="stylesheet" href="/src/vendor/leaflet.css"><style>.gps-map{height:320px}</style><div id="app"></div>'});
   if(pathname==='/api/coaching-video')return route.fulfill({json:{available:true,url:'wss://test.invalid',token:'test'}});
   if(pathname==='/src/vendor/livekit-client.mjs')return route.fulfill({contentType:'text/javascript',body:mockSdk});
+  if(pathname==='/src/vendor/leaflet.js')return route.fulfill({contentType:'text/javascript',body:await readFile(new URL('vendor/leaflet.js',source),'utf8')});
+  if(pathname==='/src/vendor/leaflet.css')return route.fulfill({contentType:'text/css',body:await readFile(new URL('vendor/leaflet.css',source),'utf8')});
   const module=pathname.match(/^\/src\/([\w-]+\.mjs)$/)?.[1];
   if(!module)return route.abort();
   return route.fulfill({contentType:'text/javascript',body:await readFile(new URL(module,source),'utf8')});
  });
  await page.goto(origin);
+ await page.addScriptTag({url:'/src/vendor/leaflet.js'});
  await page.evaluate(async()=>{
-  const {coachingVideoSlot,retainLiveViewer,syncCoachingVideo}=await import('/src/coaching-video-pilot.mjs');
+  const {retainLiveScreen}=await import('/src/live-render.mjs');
+  const {LiveDetailScreen}=await import('/src/live-screen.mjs');
+  const {syncCoachingVideo}=await import('/src/coaching-video-pilot.mjs');
+  const {mountGpsMaps,mountedGpsMap,selectGpsBaseLayer}=await import('/src/coaching-gps-screen.mjs');
   const root=document.querySelector('#app');
-  const markup=(label,session='mission-a')=>`<div><header>${label}</header><main><section><p>${label}</p>${session?coachingVideoSlot(session,'viewer','ops'):''}</section></main></div>`;
+  const first={latitude:48.265,longitude:7.405,accuracy:5,space:'wgs84'};
+  const second={...first,latitude:48.2655};
   const options={ownerId:'account-a',getAccessToken:async()=> 'test'};
-  root.innerHTML=markup('Initial');
-  syncCoachingVideo(document,options);
-  window.videoTest={root,markup,retainLiveViewer,syncCoachingVideo,options};
+  const markup=({session='mission-a',points=[first],state='En cours',distance=0}={})=>
+   '<div><main>'+LiveDetailScreen({sessionType:'ops',sessionId:session,isOwner:false,state,
+    gpsTrack:{provenance:'device-geolocation',segments:[points]},distance,dogName:'Test'})+'</main></div>';
+  function render(html){
+   if(!retainLiveScreen(root,html,options.ownerId))root.innerHTML=html;
+   syncCoachingVideo(document,options);
+   mountGpsMaps();
+  }
+  selectGpsBaseLayer('plan');
+  render(markup());
+  window.liveTest={root,markup,retainLiveScreen,options,second,first,render,mountedGpsMap};
  });
  await page.getByRole('button',{name:'Ouvrir la vidéo'}).click();
  await page.getByRole('button',{name:'Agrandir'}).click();
- const output=await page.evaluate(async()=>{
-  const {root,markup,retainLiveViewer,syncCoachingVideo,options}=window.videoTest;
+ const output=await page.evaluate(()=>{
+  const {root,markup,retainLiveScreen,options,second,first,render,mountedGpsMap}=window.liveTest;
   const video=root.querySelector('video');
   const dialog=root.querySelector('dialog');
-  const slot=video.closest('[data-coaching-video]');
+  const mapElement=root.querySelector('[data-gps-map]');
+  const row=mountedGpsMap(mapElement);
+  const tiles=row.tiles;
+  row.map.setView(row.map.getCenter(),15,{animate:false});
   const observer=new MutationObserver(()=>{});
   observer.observe(root,{childList:true,subtree:true});
-  const accepted=retainLiveViewer(root,markup('Actualisé'),options.ownerId);
-  const removedVideo=observer.takeRecords().some(record=>[...record.removedNodes].some(node=>node===video||node.contains(video)));
+  render(markup({points:[first,second],state:'Pause',distance:55}));
+  const removedMedia=observer.takeRecords().some(record=>[...record.removedNodes].some(node=>
+   node===video||node===mapElement||node.contains(video)||node.contains(mapElement)));
   observer.disconnect();
-  syncCoachingVideo(document,options);
-  const stable=video===root.querySelector('video')&&slot.isConnected&&dialog.open&&dialog===root.querySelector('dialog');
-  const updated=root.querySelector('header').textContent==='Actualisé'&&root.querySelector('main p').textContent==='Actualisé';
-  const switched=retainLiveViewer(root,markup('Autre mission','mission-b'),options.ownerId);
-  const otherAccount=retainLiveViewer(root,markup('Autre compte'),'account-b');
-  const ended=retainLiveViewer(root,markup('Terminée',null),options.ownerId);
-  root.innerHTML=markup('Terminée',null);
-  syncCoachingVideo(document,options);
-  return {accepted,removedVideo,stable,updated,switched,otherAccount,ended,disconnects:window.videoDisconnects};
+  const stable=video===root.querySelector('video')&&dialog.open&&dialog===root.querySelector('dialog');
+  const sameMap=root.querySelector('[data-gps-map]')===mapElement&&mountedGpsMap(mapElement)===row&&row.tiles===tiles&&row.map.getZoom()===15;
+  const marker=root.querySelector('.gps-conductor-badge');
+  const updated=row.position.latitude===second.latitude&&!!marker&&root.querySelector('.live-observer-status').textContent.includes('En pause')&&root.querySelector('.live-observer-metrics').textContent.includes('55 m');
+  const switched=retainLiveScreen(root,markup({session:'mission-b'}),options.ownerId);
+  const otherAccount=retainLiveScreen(root,markup(),'account-b');
+  render(markup({state:'Fin de piste'}));
+  const ended=root.querySelector('[data-live-ended]')!==null&&mountedGpsMap(mapElement)===undefined;
+  render(markup({session:'mission-c'}));
+  const mapOnly=root.querySelector('[data-gps-map]');
+  render(markup({session:'mission-c',points:[first,second]}));
+  const mapOnlyRow=mountedGpsMap(mapOnly);
+  const stableWithoutVideo=root.querySelector('[data-gps-map]')===mapOnly&&mapOnlyRow.position.latitude===second.latitude;
+  const followsPosition=Math.abs(mapOnlyRow.map.getCenter().lat-second.latitude)<0.0001;
+  return {removedMedia,stable,sameMap,updated,switched,otherAccount,ended,stableWithoutVideo,followsPosition,disconnects:window.videoDisconnects};
  });
- assert.deepEqual(output,{accepted:true,removedVideo:false,stable:true,updated:true,switched:false,otherAccount:false,ended:false,disconnects:1});
- console.log('Live video stays mounted during refresh and disconnects when the Live ends.');
+ assert.deepEqual(output,{removedMedia:false,stable:true,sameMap:true,updated:true,switched:false,otherAccount:false,ended:true,stableWithoutVideo:true,followsPosition:true,disconnects:1});
+ console.log('The Live map and video stay mounted while new points and status are displayed.');
 }finally{
  await browser.close();
 }
