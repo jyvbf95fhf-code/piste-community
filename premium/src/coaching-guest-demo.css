@@ -14,7 +14,7 @@ body { margin:0; }
  background:radial-gradient(ellipse at 50% 30%,#1d3345,#08151e 75%);
 }
 .guest-map-surface { position:absolute; inset:0; z-index:0; }
-[data-demo-map] { position:absolute; inset:0; background:#142935; }
+[data-demo-map] { position:absolute; inset:0; z-index:0; background:#142935; }
 .guest-map-surface::after {
  position:absolute;
  inset:0;
