@@ -32,7 +32,12 @@ try{
  await page.clock.fastForward(5100);
  await page.getByText('Parcours proposé',{exact:true}).waitFor();
  assert.equal(await page.locator('[data-demo-map-panel]').isVisible(),true);
- await page.locator('img.leaflet-tile[src*="GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2"]').first().waitFor({state:'attached'});
+ await page.locator('img.leaflet-tile[src*="ORTHOIMAGERY.ORTHOPHOTOS"]').first().waitFor({state:'attached'});
+ assert.equal(await page.getByText('Tracé proposé',{exact:true}).isVisible(),true);
+ assert.equal(await page.getByRole('button',{name:'Session',exact:false}).isDisabled(),true);
+ assert.equal(await page.getByRole('button',{name:'Couloir olfactif',exact:true}).isDisabled(),true);
+ assert.equal(await page.locator('.guest-point-label').count(),2);
+ assert.ok((await page.locator('.leaflet-overlay-pane svg').boundingBox()).width>300);
  const map=await page.locator('[data-demo-map]').elementHandle();
  frame={status:'live',phase:'LAYING',reference:[[first,third]],pose:[[first,second]],search:[]};
  await page.clock.fastForward(5100);
@@ -43,6 +48,8 @@ try{
  await page.getByText('Piste relevée par le conducteur',{exact:true}).waitFor();
  assert.equal(await page.locator('[data-demo-map]').evaluate((node,initial)=>node===initial,map),true);
  assert.equal(await page.locator('form,video').count(),0);
+ assert.equal(await page.getByRole('button',{name:'Caméra',exact:true}).isDisabled(),true);
+ assert.equal(await page.locator('button:not(:disabled)').count(),0);
  frame={status:'closed'};
  await page.clock.fastForward(5100);
  await page.getByText('La démonstration est terminée ou ce lien est fermé.',{exact:true}).waitFor();
@@ -57,9 +64,8 @@ try{
  await page.getByText('Piste posée · le conducteur se prépare',{exact:true}).waitFor();
  const zoom=await page.locator('img.leaflet-tile').first().evaluate(tile=>Number(new URL(tile.src).searchParams.get('TILEMATRIX')));
  assert.ok(zoom>=16,`A distant pose must not zoom away from the planned course (zoom ${zoom})`);
- const recenter=page.getByRole('button',{name:'Recentrer',exact:true});
- await recenter.click();
- assert.equal(await page.locator('img.leaflet-tile').first().evaluate(tile=>Number(new URL(tile.src).searchParams.get('TILEMATRIX'))),zoom);
+ assert.equal(await page.getByRole('button',{name:'Recentrer',exact:true}).isDisabled(),true);
+ assert.equal(await page.locator('.leaflet-control-zoom').count(),0);
 
  const owner=await browser.newPage();
  const actions=[];
