@@ -330,8 +330,10 @@ const opsGuestDemo=createCoachingGuestDemoControls({kind:'ops',getAccessToken:as
 function mountOpsGuestDemo(){
  const controls=document.querySelector('[data-live-policy-session][data-session-type="ops"]');
  const owner=currentUser?.user_id;
- const id=controls&&opsVideoPublicationId(controls.dataset.livePolicySession);
- opsGuestDemo.mount(controls,{id:owner},id?{id,ownerId:owner}:null);
+ const missionId=controls?.dataset.livePolicySession;
+ const projection=missionId&&opsLiveRemote?.projection(missionId);
+ const id=projection?.isOwner?projection.sessionId:null;
+ opsGuestDemo.mount(controls,{id:owner},id?{id,ownerId:owner,ended:projection.ended}:null);
 }
 function refreshOpsVideoControl(){
  mountOpsGuestDemo();

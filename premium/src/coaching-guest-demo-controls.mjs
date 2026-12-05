@@ -44,7 +44,7 @@ export function createCoachingGuestDemoControls({getAccessToken,kind='coaching'}
    control.addEventListener('click',action);panel.append(control);
   };
   if(!data||error){button('Actualiser le partage',()=>void run('status'));return;}
-  if(['inactive','closed'].includes(status))button('Créer le lien invité',()=>void run('create'));
+  if(['inactive','closed'].includes(status)&&!(kind==='ops'&&context.ended))button('Créer le lien invité',()=>void run('create'));
   if(status==='waiting'){
    button('Associer le lien préparé',()=>void run('attach'));
    button('Créer un nouveau lien invité',()=>{
@@ -91,13 +91,12 @@ export function createCoachingGuestDemoControls({getAccessToken,kind='coaching'}
  }
  function mount(sheet,profile,projection){
   const accountWideAccess=profile?.id===OPS_GUEST_DEMO_OWNER_ID;
-  const roles=accountWideAccess?['coach','traceur','driver','observer']:['coach','traceur','driver'];
-  const eligible=projection&&profile&&(kind==='ops'
-   ?accountWideAccess&&projection.ownerId===profile.id
-   :['owner_admin','admin'].includes(profile.admin_role)&&(accountWideAccess||projection.ownerId===profile.id)&&
-     roles.includes(projection.role)&&['normal','simple_blind'].includes(projection.mode));
+  const eligible=projection&&accountWideAccess&&(kind==='ops'
+   ?projection.ownerId===profile.id
+   :profile.admin_role==='owner_admin'&&['coach','traceur','driver','observer'].includes(projection.role)&&
+     ['normal','simple_blind'].includes(projection.mode));
   const next=eligible?profile.id+':'+projection.id:null;
-  if(next&&key===next&&sheet&&panel?.parentElement===sheet)return;
+  if(next&&key===next&&sheet&&panel?.parentElement===sheet&&context?.ended===projection.ended)return;
   panel?.remove();
   panel=null;
   if(!eligible){

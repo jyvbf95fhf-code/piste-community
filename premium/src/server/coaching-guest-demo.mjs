@@ -1,9 +1,10 @@
 import {createHash,randomBytes} from 'node:crypto';
 import {projectRemoteSession} from './coaching-service.mjs';
 import {OPS_GUEST_DEMO_OWNER_ID} from '../ops-guest-demo-access.mjs';
+import {selectHistoricalWeather} from '../session-weather-history.mjs';
 import {preparedReferenceGeometry} from '../coaching-geographic-reference.mjs';
 
-const hour=60*60*1000;
+const hour=60*60*1000, recapWindow=10*60*1000;
 const phases=new Set(['PREPARATION','LAYING','TRACK_FINISHED','LAYING_WAIT','SEARCH_READY','SEARCH_RUNNING']);
 const tokenPattern=/^[0-9A-Za-z_-]{43}$/;
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -34,7 +35,7 @@ function guestGps(track){
    timestamp:metric(point.timestamp),...(point.trackingState==='paused'?{trackingState:'paused'}:{})}))};
 }
 
-export function projectGuestDemo(row,managerId,now){
+export function projectGuestDemo(row,managerId,now,{includeRecap=false}={}){
  const state=row?.state,session=state?.session;
  const ownsSession=row?.owner_id===managerId;
  const accountWideAccess=managerId===OPS_GUEST_DEMO_OWNER_ID;
@@ -46,11 +47,24 @@ export function projectGuestDemo(row,managerId,now){
   :['coach','traceur','driver'].includes(member?.role)&&session.roles?.[member.role]===managerId;
  if(!assigned)return null;
  const view=projectRemoteSession(state,managerId,now);
- if(!phases.has(view.phase)||view.liveEnded)return null;
+ const finishedAt=state.searchCompletedAt??Date.parse(state.search.search_finished_at||'');
+ const ended=['DEBRIEF','ARCHIVED'].includes(view.phase);
+ if(ended&&(!includeRecap||!Number.isFinite(finishedAt)||finishedAt>now||now-finishedAt>=recapWindow))return null;
+ if(!ended&&(!phases.has(view.phase)||view.liveEnded))return null;
+ const search=state.search;
+ const paused=view.trackingState==='paused';
+ const pausedAt=paused?Date.parse(search.searchPausedAt||''):NaN;
+ const pauseMs=metric(search.searchTotalPausedMs)+(Number.isFinite(pausedAt)?Math.max(0,now-pausedAt):0);
+ const searching=ended||view.phase==='SEARCH_RUNNING';
+ const weather=selectHistoricalWeather((view.weatherHistory||[]).filter(row=>session.mode==='normal'||row.kind==='search'),ended?finishedAt:now);
+ if(ended)return {status:'finished',recapUntil:finishedAt+recapWindow,distanceM:view.search?.distanceM??null,
+  activeMs:search.searchActiveDurationMs??view.searchActiveMs,pauseMs,weather:guestWeather(weather)};
+
  const sharedPose=session.mode==='normal'?view.pose:null;
  const proposed=session.mode==='normal'&&view.phase==='PREPARATION'?preparedReferenceGeometry(view.referenceProposal?.reference?.geometry?.points):null;
  const reference=session.mode==='normal'?(proposed||view.reference?.geometry):null;
- return {status:'live',phase:view.phase,
+ return {status:'live',phase:view.phase,blind:session.mode==='simple_blind',directSearch:session.scenario==='external_traceur',
+  traceurInPlace:session.mode==='normal'&&session.scenario==='connected_traceur'&&view.phase==='SEARCH_READY',weather:guestWeather(weather),pauseMs:searching?pauseMs:null,
   reference:guestGeometry(reference?.provenance==='prepared-geographic'?reference.segments:[]),
   referenceProposed:!!proposed,
   pose:guestGeometry(sharedPose?.provenance==='device-geolocation'?sharedPose.segments:[]),
@@ -60,6 +74,11 @@ export function projectGuestDemo(row,managerId,now){
   trackingState:view.trackingState==='paused'?'paused':'active'};
 }
 
+function guestWeather(weather){
+ if(!weather)return null;
+ const {temperature_c,wind_speed_kmh,wind_direction_deg,observedAt}=weather;
+ return {temperature_c,wind_speed_kmh,wind_direction_deg,observedAt};
+}
 function active(row,now){
  return !!row?.token_hash&&!row.revoked_at&&Date.parse(row.expires_at)>now;
 }
@@ -76,6 +95,9 @@ export function createCoachingGuestDemo({repository,getIdentity,clock=Date.now,g
    if(row?.owner_id!==OPS_GUEST_DEMO_OWNER_ID||!active(row,now))return ok({status:'closed'});
    const frame=await repository.opsFrame(row.session_id,row.owner_id,row.generation);
    if(!frame)return ok({status:'closed'});
+   if(frame.status==='ending')return ok({status:'ending'});
+   if(frame.status==='finished')return ok({status:'finished',recapUntil:Math.min(Date.parse(row.expires_at),frame.recapUntil),
+    distanceM:frame.distance,activeMs:Number.isFinite(frame.seconds)?frame.seconds*1000:null,pauseMs:frame.pauseMs,pauseEstimated:true});
    const segments=[];
    let lastSegment;
    for(const [segment,latitude,longitude,accuracy,timestamp] of frame.points){
@@ -84,13 +106,15 @@ export function createCoachingGuestDemo({repository,getIdentity,clock=Date.now,g
    }
    const seconds=Number.isFinite(frame.seconds)?metric(frame.seconds):null;
    const searchGps=guestGps({provenance:'device-geolocation',phase:'active',segments,distanceM:frame.distance,elapsedMs:(seconds??0)*1000});
-   return ok({status:'live',kind:'ops',phase:'SEARCH_RUNNING',searchGps,searchActiveMs:seconds,trackingState:frame.paused?'paused':'active'});
+   return ok({status:'live',kind:'ops',phase:frame.ready?'PREPARATION':'SEARCH_RUNNING',searchGps:frame.ready?null:searchGps,searchActiveMs:seconds===null?null:seconds*1000,pauseMs:frame.pauseMs,pauseEstimated:true,trackingState:frame.paused?'paused':'active'});
   }
   const row=await repository.byToken(hash);
-  if(!active(row,now))return ok({status:'closed'});
+  if(row?.owner_id!==OPS_GUEST_DEMO_OWNER_ID||!active(row,now))return ok({status:'closed'});
   if(!row.session_id)return ok({status:row.bound_at?'closed':'waiting'});
   const session=await repository.session(row.session_id,row.owner_id);
-  return ok(projectGuestDemo(session,row.owner_id,now)||{status:'closed'});
+  const view=projectGuestDemo(session,row.owner_id,now,{includeRecap:true});
+  if(view?.status==='finished')view.recapUntil=Math.min(view.recapUntil,Date.parse(row.expires_at));
+  return ok(view||{status:'closed'});
  }
  return async function handle(body,authorization){
   const now=clock();
@@ -98,21 +122,21 @@ export function createCoachingGuestDemo({repository,getIdentity,clock=Date.now,g
   if(!['status','create','attach','revoke'].includes(body?.action))return fail(400,'Action inconnue.');
   const identity=await getIdentity(authorization);
   if(!identity)return fail(401,'Connecte-toi à ton compte PISTE.');
-  if(!['owner_admin','admin'].includes(identity.app_metadata?.admin_role))return fail(403,'Gestion de la démo réservée aux administrateurs.');
+  if(identity.id!==OPS_GUEST_DEMO_OWNER_ID||identity.app_metadata?.admin_role!=='owner_admin')return fail(403,'Gestion de la démo réservée aux administrateurs.');
   if(body.kind==='ops'){
    if(identity.id!==OPS_GUEST_DEMO_OWNER_ID)return fail(403,'Lien invité OPS réservé au compte propriétaire.');
    if(!uuid.test(body.sessionId||'')||!['status','create','revoke'].includes(body.action))return fail(400,'Mission invalide.');
    const row=await repository.opsLinkForOwner(identity.id);
-   const live=active(row,now)&&await repository.opsFrame(row.session_id,identity.id,row.generation);
-   if(body.action==='status')return ok({status:live?'attached':'inactive',sessionId:row?.session_id,expiresAt:row?.expires_at});
+   const frameStatus=active(row,now)?(await repository.opsFrame(row.session_id,identity.id,row.generation))?.status:null;
+   if(body.action==='status')return ok({status:frameStatus?'attached':'inactive',sessionId:row?.session_id,expiresAt:row?.expires_at});
    if(body.action==='revoke'){
     if(row?.session_id!==body.sessionId||!active(row,now))return fail(409,'Le lien actif appartient à une autre mission.');
     return await repository.updateOpsLink(row,{revoked_at:new Date(now).toISOString()})
      ?ok({status:'closed'}):fail(409,'Le lien a changé. Réessaie.');
    }
-   if(live)return fail(409,'Un lien OPS est déjà actif. Ferme-le avant d’en créer un autre.');
+   if(frameStatus==='live')return fail(409,'Un lien OPS est déjà actif. Ferme-le avant d’en créer un autre.');
    const frame=await repository.opsFrame(body.sessionId,identity.id);
-   if(!frame)return fail(409,'Démarre le partage Live de cette mission.');
+   if(frame?.status!=='live')return fail(409,'Démarre le partage Live de cette mission.');
    const token=generateToken(),expiresAt=new Date(now+3*hour).toISOString();
    const values={session_id:body.sessionId,generation:frame.generation,token_hash:hashDemoToken(token),expires_at:expiresAt,revoked_at:null};
    const saved=row?await repository.updateOpsLink(row,values):await repository.createOpsLink(identity.id,values);
@@ -123,7 +147,7 @@ export function createCoachingGuestDemo({repository,getIdentity,clock=Date.now,g
   const current=active(row,now);
   if(body.action==='status'){
    const session=current&&row.session_id?await repository.session(row.session_id,row.owner_id):null;
-   const status=!current?'inactive':row.bound_at?(projectGuestDemo(session,row.owner_id,now)?'attached':'closed'):'waiting';
+   const status=!current?'inactive':row.bound_at?(projectGuestDemo(session,row.owner_id,now,{includeRecap:true})?'attached':'closed'):'waiting';
    return ok({status,sessionId:row.session_id,expiresAt:row.expires_at});
   }
   if(typeof body.sessionId!=='string'||!uuid.test(body.sessionId))return fail(400,'Session invalide.');

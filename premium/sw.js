@@ -1,5 +1,5 @@
 /* Static shell only. Never cache account API responses, GPS, reports or tokens. */
-const CACHE='piste-v2-static-5ebcbb8a2358a96d';
+const CACHE='piste-v2-static-f5d3b5981ce6a900';
 const RELEASE={id:'live-push-notifications',action:'notifications',items:[
  'Recevoir les alertes Live : soyez averti quand un Live Coaching ou OPS auquel vous avez accès démarre, même quand PISTE est fermée.',
  'Activez ou désactivez les alertes à tout moment dans Profil → Notifications.'

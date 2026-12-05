@@ -1,24 +1,35 @@
 const root=document.querySelector('#guest-coaching');
 const waiting=root.firstElementChild;
 const retry=waiting.querySelector('[data-demo-retry]');
+const status=waiting.querySelector('[data-demo-status]');
 const token=location.hash.slice(1);
 const kind=new URLSearchParams(location.search).get('kind')==='ops'?'ops':'coaching';
 if(kind==='ops')waiting.querySelector('h1').textContent='Démo OPS';
-let timer,lastSuccess=0,finished=false,inflight=false,previousCourse='';
-let renderer,rendererRequest,guestMap,currentCourse=[],fitting=false,viewAdjusted=false;
-root.addEventListener('click',event=>{
- if(event.target.closest('[data-gps-center]')&&guestMap&&currentCourse.length)fitCourse();
-});
+const messages={
+ PREPARATION:['Le traceur va bientôt poser la piste','Il ouvre le chemin que le chien devra retrouver.'],
+ LAYING:['Le traceur pose la piste','Son trajet se dessine sur la carte.'],
+ TRACK_FINISHED:['La piste est posée','Le conducteur et son chien vont bientôt partir.'],
+ LAYING_WAIT:['La piste est posée','Le conducteur et son chien se préparent.'],
+ SEARCH_READY:['Le conducteur va bientôt démarrer','L’équipe est prête à suivre la piste.'],
+ SEARCH_RUNNING:['Le chien suit la piste','La ligne bleue montre le trajet du conducteur.'],
+ paused:['Recherche en pause','Le temps de recherche reprendra au redémarrage.'],
+ waiting:['La séance va bientôt commencer','Garde cette page ouverte pour suivre le direct.'],
+ ending:['Mise à jour du récapitulatif','Le suivi touche à sa fin.']
+};
+const emptyGps={sessionId:'guest-demo',segments:[],distanceM:0,elapsedMs:0,phase:'before'};
+let renderer,rendererRequest,screen,mapElement,guestMap,currentCourse=[],fitting=false,viewAdjusted=false,fitKey='';
+let timer,fadeTimer,lastSuccess=0,finished=false,inflight=false,pollDelay=12000,frame,frameAt=0,lastHeading='';
+let lastWeather=null;
+retry.addEventListener('click',()=>location.reload());
+root.addEventListener('click',event=>{if(event.target.closest('[data-gps-center]')&&currentCourse.length)fitCourse();});
 
 function fitCourse(){
  fitting=true;
  try{
   guestMap.stop();
-  guestMap.fitBounds(currentCourse,{maxZoom:17,paddingTopLeft:[29,118],paddingBottomRight:[64,135],animate:false});
+  guestMap.fitBounds(currentCourse,{maxZoom:17,paddingTopLeft:[32,85],paddingBottomRight:[70,115],animate:false});
  }finally{fitting=false;}
 }
-retry.addEventListener('click',()=>location.reload());
-
 function loadLeaflet(){
  if(globalThis.L)return Promise.resolve();
  return new Promise((resolve,reject)=>{
@@ -29,124 +40,143 @@ function loadLeaflet(){
   document.head.append(script);
  });
 }
-
 async function loadRenderer(){
  if(renderer)return;
- rendererRequest??=Promise.all([
-  loadLeaflet(),import('./coaching-shared-cockpit.mjs'),import('./coaching-gps-screen.mjs'),import('./coaching-gps-ui.mjs')
- ]).then(([,cockpit,map,controls])=>{renderer={...cockpit,...map,...controls};}).catch(error=>{rendererRequest=null;throw error;});
+ rendererRequest??=Promise.all([loadLeaflet(),import('./coaching-gps-screen.mjs'),import('./coaching-gps-ui.mjs')])
+  .then(([,map,ui])=>{renderer={...map,...ui};}).catch(error=>{rendererRequest=null;throw error;});
  let timeout;
- try{
-  await Promise.race([rendererRequest,new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('Carte indisponible')),9000);})]);
- }finally{clearTimeout(timeout);}
+ try{await Promise.race([rendererRequest,new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('Carte indisponible')),9000);})]);}
+ finally{clearTimeout(timeout);}
 }
-
 function showWaiting(value,canRetry=false){
  if(waiting.parentNode!==root){
   renderer?.destroyGpsMaps();
   root.replaceChildren(waiting);
-  previousCourse='';
-  guestMap=null;
-  currentCourse=[];
-  viewAdjusted=false;
+  screen=null;guestMap=null;currentCourse=[];viewAdjusted=false;fitKey='';lastHeading='';
  }
- waiting.querySelector('[data-demo-status]').textContent=value;
+ status.textContent=value;
  retry.hidden=!canRetry;
 }
-
-function readOnlyCockpit(data){
- const {SharedCoachingCockpit,GpsButton,gpsIcon}=renderer;
- const template=document.createElement('template');
- const segments=(data.reference||[]).map(segment=>segment.map(([latitude,longitude])=>({latitude,longitude})));
- const reference=segments.length?{name:'Parcours prévu',geometry:{provenance:'prepared-geographic',phase:'finished',segments}}:null;
- const projection={role:'coach',mode:'normal',id:'guest-demo',poseRecorder:'traceur',phase:data.phase,
-  dog:kind==='ops'?'Démo OPS':'Démo Coaching',reference,referenceStatus:data.referenceProposed?'proposed':'available',
-  pose:data.poseGps??null,search:data.searchGps??null,searchActiveMs:data.searchActiveMs??null,trackingState:data.trackingState};
- const actions=GpsButton('guest','open-messages','Messages','disabled')+
-  (data.phase==='SEARCH_RUNNING'?GpsButton('guest',data.trackingState==='paused'?'resume-search':'pause-search',data.trackingState==='paused'?'Reprendre':'Pause','disabled'):'');
- template.innerHTML=SharedCoachingCockpit(projection,{gpsRunning:true},{actions,mediaPremium:true});
- const screen=template.content.firstElementChild;
- screen.classList.add('shared-terrain');
- const referenceLabel=screen.querySelector('[data-shared-reference]');
- if(referenceLabel&&data.referenceProposed)referenceLabel.textContent='Tracé proposé';
- if(kind==='ops'){
-  screen.querySelector('.coaching-heading .eyebrow').textContent='LIVE · OPS';
-  screen.dataset.gpsCorridorAllowed='false';
- }
- const camera=screen.querySelector('[data-coaching-video]');
- if(camera){
-  const button=document.createElement('button');
-  button.type='button';button.className='gps-map-control';button.disabled=true;
-  button.setAttribute('aria-label','Caméra');
-  button.innerHTML='<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="6" width="12" height="12" rx="2"/><path d="m15 10 5-3v10l-5-3"/></svg>';
-  camera.replaceWith(button);
- }
- for(const details of screen.querySelectorAll('details')){
-  const summary=details.querySelector(':scope > summary');
-  if(!summary){details.remove();continue;}
-  const button=document.createElement('button');
-  button.type='button';
-  button.className=summary.className;
-  button.innerHTML=summary.innerHTML;
-  if(summary.hasAttribute('aria-label'))button.setAttribute('aria-label',summary.getAttribute('aria-label'));
-  if(summary.hasAttribute('data-corridor-summary')){
-   button.setAttribute('data-corridor-summary','');
-   if(!button.firstChild)button.innerHTML=gpsIcon('wind');
-  }
-  if(details.classList.contains('gps-tools')){
-   const options=document.createElement('div');options.className='gps-tools';options.append(button);details.replaceWith(options);
-  }else details.replaceWith(button);
- }
- screen.querySelector('.gps-touch-lock-panel')?.remove();
- for(const button of screen.querySelectorAll('button'))button.disabled=true;
- const recenter=screen.querySelector('[data-gps-center]');
- recenter.setAttribute('aria-label','Recentrer sur la piste');
- recenter.title='Recentrer sur la piste';
- return screen;
+function by(selector){return screen.querySelector(selector);}
+function mountScreen(){
+ screen=document.createElement('section');
+ screen.className='guest-live';
+ screen.dataset.gpsLive='';
+ screen.dataset.gpsSessionId='guest-demo';
+ screen.innerHTML=`
+  <div class="gps-map-stage">${renderer.GpsMapMarkup(emptyGps)}</div>
+  <div class="guest-top"><span class="guest-readonly">Lecture seule</span><p class="guest-stage" role="status"></p><p data-gps-map-status></p></div>
+  <button type="button" class="gps-map-control guest-recenter" data-gps-center aria-label="Recentrer sur la piste">${renderer.gpsIcon('center')}</button>
+  <div class="guest-message"><strong></strong><p></p><ul class="guest-legend">
+   <li data-legend-endpoint>Repères D / A · Départ et arrivée</li>
+   <li data-legend-plan><i></i> Parcours prévu</li>
+   <li data-legend-pose><i></i> Piste posée par le traceur</li>
+   <li data-legend-search><i></i> Trajet du conducteur</li>
+   <li data-legend-corridor><i></i> Couloir olfactif · dispersion estimée selon le vent</li>
+  </ul></div>
+  <div class="guest-bottom-notes"><p class="guest-corridor-note" hidden>Violet · dispersion estimée de l’odeur selon le vent</p><p class="guest-freshness"></p></div>
+  <dl class="guest-metrics"><div><dt>Distance</dt><dd data-distance></dd></div><div><dt>Temps actif</dt><dd data-active></dd></div>
+   <div><dt>Pauses <span data-approximate hidden>estimées</span></dt><dd data-pause></dd></div></dl>`;
+ root.replaceChildren(screen);
+ mapElement=by('[data-gps-map]');
 }
-
-function redraw(data){
- const {mountGpsMaps,mountedGpsMap}=renderer;
- const next=readOnlyCockpit(data);
- const current=root.querySelector('.shared-terrain');
- const restoreFocus=document.activeElement?.matches('[data-gps-center]');
- if(!current){root.replaceChildren(next);}
- else{
-  // Keep the Leaflet node attached while the phase and map data change.
-  const stage=current.querySelector('.gps-map-stage');
-  const nextStage=next.querySelector('.gps-map-stage');
-  const map=stage.querySelector('[data-gps-map]');
-  const nextMap=nextStage.querySelector('[data-gps-map]');
-  for(const name of Object.keys(map.dataset))if(!(name in nextMap.dataset))delete map.dataset[name];
-  Object.assign(map.dataset,nextMap.dataset);
-  stage.querySelector('.gps-map-controls').replaceWith(nextStage.querySelector('.gps-map-controls'));
-  current.className=next.className;
-  for(const name of Object.keys(current.dataset))if(!(name in next.dataset))delete current.dataset[name];
-  Object.assign(current.dataset,next.dataset);
-  for(const child of [...current.children])if(child!==stage)child.remove();
-  for(const child of [...next.children]){
-   if(child===nextStage)continue;
-   if(child.compareDocumentPosition(nextStage)&Node.DOCUMENT_POSITION_FOLLOWING)stage.before(child);
-   else current.append(child);
-  }
+const number=ms=>Number.isFinite(ms)?Math.max(0,ms):null;
+function duration(ms){
+ if(number(ms)===null)return '—';
+ const seconds=Math.floor(ms/1000);
+ return Math.floor(seconds/60)+' min '+String(seconds%60).padStart(2,'0')+' s';
+}
+const formatDistance=new Intl.NumberFormat('fr-FR',{maximumFractionDigits:2});
+const distance=metres=>number(metres)===null?'—':metres<1000?Math.round(metres)+' m':formatDistance.format(metres/1000)+' km';
+const trackPoints=gps=>gps?.segments.flat()||[];
+function paintMetrics(){
+ if(!screen||!frame||frame.status!=='live')return;
+ const pose=frame.phase==='LAYING'&&kind==='coaching'&&!frame.blind;
+ const track=pose?frame.poseGps:frame.searchGps;
+ const stamp=trackPoints(track).at(-1)?.timestamp;
+ const ago=Number.isFinite(stamp)?Math.max(0,Math.floor((Date.now()-stamp)/1000)):null;
+ const age=Math.min(15000,Math.max(0,Date.now()-frameAt));
+ const paused=frame.trackingState==='paused';
+ const running=frame.phase==='SEARCH_RUNNING';
+ const canTick=Date.now()-frameAt<=15000;
+ by('[data-distance]').textContent=distance(track?.distanceM);
+ by('[data-active]').textContent=duration(pose?track?.elapsedMs:number(frame.searchActiveMs)===null?null:frame.searchActiveMs+(running&&!paused&&canTick?age:0));
+ by('[data-pause]').textContent=duration(number(frame.pauseMs)===null?null:frame.pauseMs+(running&&paused&&canTick?age:0));
+ by('[data-approximate]').hidden=!frame.pauseEstimated||number(frame.pauseMs)===null;
+ by('.guest-freshness').textContent=ago>=15&&(pose||running)?`Dernière position GPS reçue il y a ${duration(ago*1000)}`:'';
+}
+function paintStage(data){
+ const hiddenPose=kind==='ops'||data.blind||data.directSearch;
+ const key=data.status==='ending'?'ending':data.trackingState==='paused'?'paused':data.phase||'waiting';
+ const copy=data.traceurInPlace&&key==='SEARCH_READY'?['Traceur en place','Le conducteur et son chien vont bientôt partir.']:
+  key==='PREPARATION'&&hiddenPose?['Le conducteur va bientôt démarrer','Tu verras son trajet dès son départ.']:
+  hiddenPose&&['LAYING','TRACK_FINISHED','LAYING_WAIT'].includes(key)?messages.SEARCH_READY:messages[key]||messages.waiting;
+ by('.guest-stage').textContent=copy[0];
+ by('.guest-message strong').textContent=copy[0];
+ by('.guest-message p').textContent=copy[1];
+ by('[data-legend-plan]').hidden=hiddenPose||!data.reference?.length;
+ by('[data-legend-pose]').hidden=hiddenPose;
+ by('[data-legend-corridor]').hidden=!!(data.blind||data.directSearch);
+ const message=by('.guest-message');
+ if(lastHeading!==key){
+  lastHeading=key;clearTimeout(fadeTimer);message.hidden=false;
+  const moving=['LAYING','SEARCH_RUNNING','paused'].includes(key)&&!(data.blind&&key==='LAYING');
+  by('.guest-legend').hidden=false;
+  if(moving)fadeTimer=setTimeout(()=>{message.hidden=true;},4200);
  }
- mountGpsMaps({readOnly:true,allowMapNavigation:true});
- const row=mountedGpsMap(root.querySelector('[data-gps-map]'));
+}
+function redraw(data){
+ if(!screen)mountScreen();
+ frame=data;frameAt=Date.now();
+ if(data.weather)lastWeather=data.weather;
+ const segments=(data.reference||[]).map(segment=>segment.map(([latitude,longitude])=>({latitude,longitude})));
+ const planned=segments.length?{provenance:'prepared-geographic',phase:'finished',segments}:null;
+ mapElement.dataset.gpsPose=JSON.stringify(data.searchGps||emptyGps);
+ mapElement.dataset.gpsReference=JSON.stringify(data.poseGps||null);
+ mapElement.dataset.gpsPlanned=JSON.stringify(planned);
+ screen.dataset.gpsKind='search';
+ screen.dataset.gpsCorridorWeather=JSON.stringify(data.weather||null);
+ screen.dataset.gpsCorridorGuestSource=kind==='ops'?'primary':'reference';
+ const source=kind==='ops'?data.searchGps:data.poseGps;
+ screen.dataset.gpsCorridorAllowed=String(!data.blind&&trackPoints(source).length>0);
+ renderer.mountGpsMaps({readOnly:true,allowMapNavigation:true,guestPreview:true});
+ const row=renderer.mountedGpsMap(mapElement);
+ by('.guest-corridor-note').hidden=screen.dataset.gpsCorridorAllowed!=='true';
+ const terrainWeather=row?.corridor?.weather?.();
+ if(!data.weather&&terrainWeather)lastWeather=terrainWeather;
  const reference=(data.reference||[]).flat();
- const gps=(data.poseGps?.segments.flat().length?data.poseGps:data.searchGps)?.segments.flat()||[];
+ const gps=trackPoints(data.poseGps).concat(trackPoints(data.searchGps));
  currentCourse=reference.length?reference:gps.map(({latitude,longitude})=>[latitude,longitude]);
- const recenter=root.querySelector('[data-gps-center]');
- recenter.disabled=!row||!currentCourse.length;
- if(restoreFocus&&!recenter.disabled)recenter.focus({preventScroll:true});
- if(!row)return;
- const key=JSON.stringify(reference);
- if(guestMap!==row.map){
+ by('[data-gps-center]').disabled=!currentCourse.length;
+ if(row&&guestMap!==row.map){
   guestMap=row.map;
-  row.L.control.zoom({position:'bottomleft',zoomInTitle:'Zoom avant',zoomOutTitle:'Zoom arrière'}).addTo(guestMap);
+  row.L.control.zoom({position:'topright',zoomInTitle:'Zoom avant',zoomOutTitle:'Zoom arrière'}).addTo(guestMap);
   guestMap.on('dragstart zoomstart',()=>{if(!fitting)viewAdjusted=true;});
  }
- if(!viewAdjusted&&reference.length&&key!==previousCourse)fitCourse();
- previousCourse=key;
+ const key=reference.length?JSON.stringify(reference):gps.length?'gps':'';
+ if(guestMap&&!viewAdjusted&&key&&key!==fitKey)fitCourse();
+ fitKey=key;
+ paintStage(data);paintMetrics();
+}
+
+function showRecap(data){
+ finished=true;
+ clearTimeout(fadeTimer);
+ renderer?.destroyGpsMaps();
+ const card=document.createElement('section');
+ card.className='guest-recap';
+ card.innerHTML='<p class="eyebrow">LECTURE SEULE</p><h1></h1><dl></dl>';
+ card.querySelector('h1').textContent=kind==='ops'?'Fin du suivi OPS':'Séance terminée';
+ const weather=data.weather||lastWeather;
+ const conditions=[Number.isFinite(weather?.temperature_c)?Math.round(weather.temperature_c)+' °C':null,
+  Number.isFinite(weather?.wind_speed_kmh)?'Vent '+Math.round(weather.wind_speed_kmh)+' km/h':null].filter(Boolean).join(' · ');
+ for(const [name,value] of [['Distance',distance(data.distanceM)],['Temps actif',duration(data.activeMs)],
+  [data.pauseEstimated?'Pauses estimées':'Pauses',duration(data.pauseMs)],['Météo estimée',conditions||'Indisponible']]){
+  const label=document.createElement('dt'),measure=document.createElement('dd');
+  label.textContent=name;measure.textContent=value;card.querySelector('dl').append(label,measure);
+ }
+ root.replaceChildren(card);
+ setTimeout(()=>showWaiting('Le récapitulatif a expiré.'),Math.max(0,data.recapUntil-Date.now()));
 }
 
 async function refresh(){
@@ -157,30 +187,30 @@ async function refresh(){
    body:JSON.stringify({action:'watch',token,...(kind==='ops'?{kind}:{})}),cache:'no-store',signal:AbortSignal.timeout(7000)});
   if(!response.ok)throw Error('Live indisponible');
   const data=await response.json();
-  if(data.status==='waiting')showWaiting('En attente du début de la séance. Garde cette page ouverte.');
-  else if(data.status==='live'){
-   if(waiting.parentNode===root)showWaiting('Séance reçue · chargement de la carte…');
+  if(data.status==='finished'){showRecap(data);return;}
+  if(data.status==='closed'){finished=true;showWaiting('Ce lien invité est fermé.');return;}
+  const idle=data.status==='waiting'||['PREPARATION','TRACK_FINISHED','LAYING_WAIT','SEARCH_READY'].includes(data.phase);
+  pollDelay=idle?12000:5000;
+  if(data.status==='ending'&&screen){paintStage(data);}
+  else{
    try{await loadRenderer();redraw(data);}
-   catch{
-    if(Date.now()-lastSuccess>15000)showWaiting('Séance reçue, mais la carte est momentanément indisponible.',true);
-    return;
-   }
+   catch{showWaiting('Séance reçue, mais la carte est momentanément indisponible.',true);return;}
   }
-  else{finished=true;showWaiting('La démonstration est terminée ou ce lien est fermé.');}
   lastSuccess=Date.now();
  }catch{
-  if(Date.now()-lastSuccess>15000)showWaiting('Connexion interrompue · nouvelle tentative automatique.',true);
+  if(screen&&Date.now()-lastSuccess>15000)by('.guest-stage').textContent='Connexion interrompue · nouvelle tentative…';
+  else if(!screen)showWaiting('Connexion interrompue · nouvelle tentative automatique.',true);
  }finally{
   inflight=false;
-  if(!finished&&!document.hidden)timer=setTimeout(refresh,5000);
+  if(!finished&&!document.hidden)timer=setTimeout(refresh,pollDelay);
  }
 }
-if(!/^[A-Za-z0-9_-]{43}$/.test(token)){
- showWaiting('Ouvre le lien de démonstration envoyé par le coach.');
-}else{
+if(!/^[A-Za-z0-9_-]{43}$/.test(token))showWaiting('Ouvre le lien de démonstration envoyé par le coach.');
+else{
  void refresh();
+ setInterval(()=>{if(!finished&&!document.hidden)paintMetrics();},1000);
  document.addEventListener('visibilitychange',()=>{
   clearTimeout(timer);
-  if(!document.hidden){if(Date.now()-lastSuccess>15000)showWaiting('Connexion à la démo…');void refresh();}
+  if(!document.hidden&&!finished)void refresh();
  });
 }

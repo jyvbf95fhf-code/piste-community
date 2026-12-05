@@ -23,7 +23,7 @@ export function createGpsCorridorController({root,map,L,getSource,weatherService
   const source=getSource(),reviewAt=source?.segments?.flat().at(-1)?.timestamp;let history=[],snapshot=null;
   try{history=JSON.parse(root.dataset.gpsCorridorHistory||'[]');snapshot=JSON.parse(root.dataset.gpsCorridorWeather||'null');}catch{}
   const archived=historicalReview()?selectCorridorWeather(history,reviewAt,snapshot):null;
-  const recorded=ops?selectCorridorWeather([],reviewAt,snapshot):null;
+  const recorded=ops||root.dataset.gpsCorridorGuestSource?selectCorridorWeather([],reviewAt,snapshot):null;
   const result=historicalReview()?buildGpsCorridor({pose:source,weather:archived,allowed:allowed(),enabled,now:Number.isFinite(reviewAt)?reviewAt+1000:clock()}):ageMissing&&!recorded&&allowed()&&enabled?{state:'age-unavailable',features:[],weather:null,confidence:null}:buildGpsCorridor({pose:getSource(),weather:manual||recorded||automatic,allowed:allowed(),enabled,now:recorded&&!manual?reviewAt+1000:clock(),referenceAt:ops?referenceAt:null});layer.clearLayers();
   if(result.state==='available')for(const feature of result.features){
    for(const [boundary,opacity] of [['outerBoundary',.09],['innerBoundary',.18]])L.polygon(feature[boundary].map(p=>[p.lat,p.lon]),{...(pane?{pane}:{}),color:'#bca7ef',weight:1,opacity:.45,fillColor:'#bca7ef',fillOpacity:opacity,interactive:false}).addTo(layer);
@@ -43,8 +43,8 @@ export function createGpsCorridorController({root,map,L,getSource,weatherService
  }
  async function update(){
   if(!alive())return;
-  paint();const source=getSource(),segments=allowed()?corridorPoseSegments(source,clock()):[];
-  if(historicalReview()||!automaticAuthorized||!allowed()||!enabled||manual||!segments.length||busy)return;
+  const displayed=paint();const source=getSource(),segments=allowed()?corridorPoseSegments(source,clock()):[];
+  if(historicalReview()||!automaticAuthorized||!allowed()||!enabled||manual||!segments.length||busy||root.dataset.gpsCorridorGuestSource&&displayed?.state==='available'&&!automatic)return;
   busy=true;const ticket=++generation;if(!automatic)text('Récupération de la météo…');
   try{const weather=await weatherService.get({latitude:segments[0][0].lat,longitude:segments[0][0].lon});if(alive()&&ticket===generation&&allowed()){automatic=weather;paint();}}
   catch{if(alive()&&ticket===generation)paint();}finally{busy=false;}
@@ -56,5 +56,5 @@ export function createGpsCorridorController({root,map,L,getSource,weatherService
  const submit=event=>{const f=event.target.closest?.('[data-corridor-form]');if(!f)return;event.preventDefault();try{const patch=Object.fromEntries([...f.querySelectorAll('[data-corridor-field]')].map(input=>[input.name,input.value]));correct(patch);}catch(error){text(error.message);}};
  root.addEventListener?.('click',click);root.addEventListener?.('submit',submit);
  const timer=schedule(()=>{void update();},60000);
- return {update,setEnabled,correct,useAutomatic,dispose(){disposed=true;generation++;cancel(timer);layer.clearLayers();layer.remove?.();root.removeEventListener?.('click',click);root.removeEventListener?.('submit',submit);}};
+ return {update,setEnabled,correct,useAutomatic,weather:()=>automatic,dispose(){disposed=true;generation++;cancel(timer);layer.clearLayers();layer.remove?.();root.removeEventListener?.('click',click);root.removeEventListener?.('submit',submit);}};
 }
