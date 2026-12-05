@@ -40,7 +40,7 @@ const opsResultLabels={
  no_target:'Exercice sans personne à découvrir'
 };
 
-export function LiveDetailScreen(projection,{wide=false,now=Date.now()}={}){
+export function LiveDetailScreen(projection,{wide=false,now=Date.now(),refreshing=false}={}){
  const resultScreen=projection?.sessionType==='ops'&&projection.missionFinished===true;
  if(!resultScreen&&(projection?.ended||projection?.status==='ended'||projection?.state==='Fin de piste'))return `<section class="live-page live-ended" data-live-ended><span class="eyebrow">DIFFUSION CLÔTURÉE</span><h1>Live terminé</h1><p>La diffusion est arrêtée. Aucune nouvelle position n’est transmise aux observateurs.</p><a class="button button-gold" href="/live">Retour au Live</a></section>`;
  if(!projection)return `<section class="live-page">${EmptyState('Live indisponible','Cette session n’est pas partagée avec vous ou votre accès a été révoqué.','shield')}<a class="button button-dark" href="/live">Retour au Live</a></section>`;
@@ -79,7 +79,7 @@ export function LiveDetailScreen(projection,{wide=false,now=Date.now()}={}){
   </header>
   ${resultScreen?`<div class="live-observer-result" role="status"><span>Mission terminée</span><strong>${e(outcome||'Résultat en attente')}</strong></div>`:''}
   <div class="live-observer-map">
-   ${expanded?`<div class="live-map-overlay-top"><strong>${e(dog||`Live ${type}`)}</strong><span>Lecture seule</span>${coachingModeBadge(projection)}<a href="?ecran=0" class="live-map-close" aria-label="Fermer la carte">✕ Fermer la carte</a></div>`:''}
+   ${expanded?`<div class="live-map-overlay-top"><strong>${e(dog||`Live ${type}`)}</strong><span>Lecture seule</span>${coachingModeBadge(projection)}${ops?'':`<button type="button" class="live-map-refresh" data-refresh-friend-live aria-label="Actualiser le Live" title="Actualiser le Live" ${refreshing?'disabled':''}>↻</button>`}<a href="?ecran=0" class="live-map-close" aria-label="Fermer la carte">✕ Fermer la carte</a></div>`:''}
    <div class="live-observer-status" data-observer-activity="${activityState}" ${!resultScreen&&(phase||gps)?'':'hidden'}>
     ${phase?`<strong>${e(phase)}</strong>`:''}
     ${gps?`<span role="status">${e(gps)}</span>`:''}
