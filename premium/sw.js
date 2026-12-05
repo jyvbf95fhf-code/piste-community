@@ -1,5 +1,5 @@
 /* Static shell only. Never cache account API responses, GPS, reports or tokens. */
-const CACHE='piste-v2-static-7b2f99434c7964bb';
+const CACHE='piste-v2-static-941bcdc65165145f';
 const RELEASE={id:'coaching-stage-push',action:'notifications',items:[
  'Alertes Coaching : soyez averti quand la pose commence et quand la piste est prête, même quand PISTE est fermée.',
  'Activez ou désactivez les alertes à tout moment dans Profil → Notifications.'
@@ -38,8 +38,13 @@ self.addEventListener('push',event=>event.waitUntil((async()=>{
  const live=type?.startsWith('piste-live-');
  const stage=type==='piste-coaching-pose-started'||type==='piste-coaching-traceur-ready';
  const sessionRoute=stage&&coachingPushRoute(payload.url)?payload.url:null;
- await self.registration.showNotification('PISTE COMMUNITY',{
-  body:PUSH_MESSAGES[type]||'Une notification vous attend dans PISTE.',
+ const conductor=live&&typeof payload.conductorName==='string'?payload.conductorName.replace(/[\p{Cc}\p{Cf}]+/gu,' ').trim().slice(0,160):'';
+ const ops=type==='piste-live-ops';
+ const title=live?(ops?'Live OPS · PISTE Community':'Live Coaching · PISTE Community'):'PISTE COMMUNITY';
+ const body=conductor?(ops?`${conductor} vient de démarrer une piste opérationnelle.`:`${conductor} et son chien viennent de démarrer la recherche.`)
+  :PUSH_MESSAGES[type]||'Une notification vous attend dans PISTE.';
+ await self.registration.showNotification(title,{
+  body,
   icon:'/src/assets/brand/icons/icon-192.png',
   ...(live?{}:{tag:sessionRoute?type+':'+sessionRoute:type||'piste-coaching'}),
   data:{url:sessionRoute||(live?'/live':'/notifications')}

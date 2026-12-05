@@ -80,7 +80,10 @@ export function createOpsLiveProposedHandler({authClient,admin,isAccountEnabled,
       payload={tokenHash:await hash(payload.token)};
      }
      result=await call('ops_live_commit',{p_id:body.id,p_actor:actor,p_command:body.commandId,p_expected:body.expectedVersion,p_type:body.type,p_payload:payload});
-     if(liveStartPush&&body.type==='publish')background(liveStartPush({kind:'ops',id:body.id,actor,commandId:body.commandId}));
+     if(liveStartPush&&body.type==='publish'){
+      const conductorName=payload.options?.showHandler===true?payload.metadata?.handlerName:null;
+      background(liveStartPush({kind:'ops',id:body.id,actor,commandId:body.commandId,conductorName}));
+     }
      if(invitationToken)result={...result,invitationToken};
      if(typeof emitSignal==='function'&&body.type!=='join'&&body.type!=='mark-notification-read'){
       try{const targets=await call('ops_live_signal_targets',{p_id:body.id,p_actor:actor});

@@ -35,6 +35,17 @@ test('Live start Push sends a generic alert to claimed devices and opens Live',a
  assert.deepEqual(windows,['/live']);
  await fire('push',{data:{json:()=>({tag:'piste-coaching'})}});
  assert.equal(notices[1].options.data.url,'/notifications');
+ await notify({kind:'ops',id:'private-id',actor:'private-actor',commandId:'private-command',conductorName:'  Camille Martin  '});
+ assert.equal(sent[1].conductorName,'Camille Martin');
+ await fire('push',{data:{json:()=>sent[1]}});
+ assert.equal(notices[2].title,'Live OPS · PISTE Community');
+ assert.equal(notices[2].options.body,'Camille Martin vient de démarrer une piste opérationnelle.');
+ await fire('push',{data:{json:()=>({tag:'piste-live-coaching',conductorName:'Alex Dupont'})}});
+ assert.equal(notices[3].title,'Live Coaching · PISTE Community');
+ assert.equal(notices[3].options.body,'Alex Dupont et son chien viennent de démarrer la recherche.');
+ await fire('push',{data:{json:()=>({tag:'piste-live-coaching',conductorName:null})}});
+ assert.equal(notices[4].options.body,'Un Live Coaching vient de démarrer.');
+
 });
 
 test('Coaching stages send a neutral alert and open only the verified session route',async()=>{

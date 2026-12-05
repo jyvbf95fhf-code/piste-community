@@ -83,7 +83,7 @@ export function createOpsLiveRemote({ownerId,storage,call,locks=globalThis.navig
   if(state.pending)await command(state);
   if(!state.id||state.stopped){
    const ticket=await send({operation:'prepare-publication',localMissionId:state.wireMissionId||mission.id,...(state.id?{id:state.id}:{})});state.id=ticket.id;save();
-   await command(state,'publish',{...ticket,id:undefined,localMissionId:state.wireMissionId||mission.id,options:policy.projectionOptions,notifyObservers:policy.notify_observers,metadata:{state:frame.state==='Fin de piste'?'En cours':frame.state},captureStartedAt:new Date(frame.gpsTrack?.startedAt||Date.now()).toISOString()},ticket.creationExpectedVersion);
+   await command(state,'publish',{...ticket,id:undefined,localMissionId:state.wireMissionId||mission.id,options:policy.projectionOptions,notifyObservers:policy.notify_observers,metadata:{state:frame.state==='Fin de piste'?'En cours':frame.state,...(frame.handlerName?{handlerName:frame.handlerName}:{})},captureStartedAt:new Date(frame.gpsTrack?.startedAt||Date.now()).toISOString()},ticket.creationExpectedVersion);
    state.stopped=false;state.latest=null;save();
   }
   const queue=createOpsLiveQueue({storage,ownerId,missionId:state.wireMissionId||mission.id});const encoded=JSON.stringify([frame,policy.projectionOptions,policy.notify_observers]);
