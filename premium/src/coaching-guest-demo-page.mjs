@@ -2,6 +2,8 @@ const root=document.querySelector('#guest-coaching');
 const waiting=root.firstElementChild;
 const retry=waiting.querySelector('[data-demo-retry]');
 const token=location.hash.slice(1);
+const kind=new URLSearchParams(location.search).get('kind')==='ops'?'ops':'coaching';
+if(kind==='ops')waiting.querySelector('h1').textContent='Démo OPS';
 let timer,lastSuccess=0,finished=false,inflight=false,previousCourse='';
 let renderer,rendererRequest,guestMap,currentCourse=[],fitting=false,viewAdjusted=false;
 root.addEventListener('click',event=>{
@@ -58,7 +60,7 @@ function readOnlyCockpit(data){
  const segments=(data.reference||[]).map(segment=>segment.map(([latitude,longitude])=>({latitude,longitude})));
  const reference=segments.length?{name:'Parcours prévu',geometry:{provenance:'prepared-geographic',phase:'finished',segments}}:null;
  const projection={role:'coach',mode:'normal',id:'guest-demo',poseRecorder:'traceur',phase:data.phase,
-  dog:'Démo Coaching',reference,referenceStatus:data.referenceProposed?'proposed':'available',
+  dog:kind==='ops'?'Démo OPS':'Démo Coaching',reference,referenceStatus:data.referenceProposed?'proposed':'available',
   pose:data.poseGps??null,search:data.searchGps??null,searchActiveMs:data.searchActiveMs??null,trackingState:data.trackingState};
  const actions=GpsButton('guest','open-messages','Messages','disabled')+
   (data.phase==='SEARCH_RUNNING'?GpsButton('guest',data.trackingState==='paused'?'resume-search':'pause-search',data.trackingState==='paused'?'Reprendre':'Pause','disabled'):'');
@@ -67,6 +69,10 @@ function readOnlyCockpit(data){
  screen.classList.add('shared-terrain');
  const referenceLabel=screen.querySelector('[data-shared-reference]');
  if(referenceLabel&&data.referenceProposed)referenceLabel.textContent='Tracé proposé';
+ if(kind==='ops'){
+  screen.querySelector('.coaching-heading .eyebrow').textContent='LIVE · OPS';
+  screen.dataset.gpsCorridorAllowed='false';
+ }
  const camera=screen.querySelector('[data-coaching-video]');
  if(camera){
   const button=document.createElement('button');
@@ -148,7 +154,7 @@ async function refresh(){
  inflight=true;
  try{
   const response=await fetch('/api/coaching-guest-demo',{method:'POST',headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({action:'watch',token}),cache:'no-store',signal:AbortSignal.timeout(7000)});
+   body:JSON.stringify({action:'watch',token,...(kind==='ops'?{kind}:{})}),cache:'no-store',signal:AbortSignal.timeout(7000)});
   if(!response.ok)throw Error('Live indisponible');
   const data=await response.json();
   if(data.status==='waiting')showWaiting('En attente du début de la séance. Garde cette page ouverte.');

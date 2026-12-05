@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "revision": "36466a18c2ae89d1",
+  "revision": "e380d4d355aba0b4",
   "files": [
     "/index.html",
     "/src/account-analysis-sources.mjs",
@@ -250,6 +250,7 @@
     "/src/operational-time.mjs",
     "/src/operational-views.mjs",
     "/src/operational-weather.mjs",
+    "/src/ops-guest-demo-access.mjs",
     "/src/ops-live-bindings.mjs",
     "/src/ops-live-contract.mjs",
     "/src/ops-live-remote.mjs",
@@ -371,5 +372,5 @@
     "/src/vendor/supabase-client.mjs",
     "/src/web-push-client.mjs"
   ],
-  "bytes": 7060600
+  "bytes": 7061654
 }

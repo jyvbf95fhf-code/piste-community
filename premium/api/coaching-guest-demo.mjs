@@ -16,6 +16,23 @@ function makeRepository(secret){
   return (await response.json())[0]??null;
  }
  return {
+  opsLinkByToken:hash=>request('ops_guest_demo_links',{token_hash:equal(hash),limit:'1'}),
+  opsLinkForOwner:owner=>request('ops_guest_demo_links',{owner_id:equal(owner),limit:'1'}),
+  updateOpsLink:(row,patch)=>request('ops_guest_demo_links',{owner_id:equal(row.owner_id),token_hash:equal(row.token_hash),revoked_at:equal(row.revoked_at)},patch),
+  async createOpsLink(owner,values){
+   const url=new URL('/rest/v1/ops_guest_demo_links?on_conflict=owner_id',COACHING_REMOTE.url);
+   const response=await fetch(url,{headers:{...headers,Prefer:'resolution=ignore-duplicates,return=representation'},
+    method:'POST',body:JSON.stringify({owner_id:owner,...values}),signal:AbortSignal.timeout(6000)});
+   if(!response.ok)throw Error('Stockage de la démo OPS indisponible.');
+   return (await response.json())[0]??null;
+  },
+  async opsFrame(id,owner,generation=null){
+   const url=new URL('/rest/v1/rpc/ops_guest_demo_frame',COACHING_REMOTE.url);
+   const response=await fetch(url,{headers,method:'POST',body:JSON.stringify({p_id:id,p_owner:owner,p_generation:generation}),
+    signal:AbortSignal.timeout(6000)});
+   if(!response.ok)throw Error('Live OPS indisponible.');
+   return response.json();
+  },
   byToken:token=>request(links,{token_hash:equal(token),select:'owner_id,token_hash,session_id,bound_at,expires_at,revoked_at',limit:'1'}),
   forOwner:id=>request(links,{owner_id:equal(id),select:'owner_id,token_hash,session_id,bound_at,expires_at,revoked_at',limit:'1'}),
   async ensureOwner(id){

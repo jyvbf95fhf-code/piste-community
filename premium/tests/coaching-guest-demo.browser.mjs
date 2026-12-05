@@ -18,7 +18,7 @@ try{
  await page.route(`${origin}/**`,async route=>{
   const request=route.request(),pathname=new URL(request.url()).pathname;
   if(pathname==='/api/coaching-guest-demo'){
-   assert.deepEqual(request.postDataJSON(),{action:'watch',token});
+   assert.deepEqual(request.postDataJSON(),{action:'watch',token,...(new URL(page.url()).searchParams.get('kind')==='ops'?{kind:'ops'}:{})});
    assert.equal(request.headers().authorization,undefined);
    watches++;
    return route.fulfill({json:frame});
@@ -125,6 +125,13 @@ try{
  await page.getByRole('button',{name:'Recharger la démo'}).click();
  await page.getByText('Tracé intégré · Parcours prévu',{exact:true}).waitFor();
 
+ frame={status:'live',kind:'ops',phase:'SEARCH_RUNNING',searchGps:gps([first,second])};
+ await page.goto(`${origin}/coaching-demo.html?kind=ops#${token}`);
+ await page.getByText('LIVE · OPS',{exact:true}).waitFor();
+ assert.equal(await page.getByRole('button',{name:'Recentrer sur la piste',exact:true}).isEnabled(),true);
+ assert.equal(await page.locator('[data-gps-corridor-allowed="false"]').count(),1);
+ assert.ok(await page.locator('.leaflet-overlay-pane path[stroke="#62c6e5"]').count()>=1);
+
  const owner=await browser.newPage();
  const productionOrigin='https://piste-community-v2-premium.vercel.app';
  const actions=[];
@@ -136,7 +143,7 @@ try{
    actions.push(body);
    return route.fulfill({json:body.action==='create'?{token,expiresAt:'2026-12-05T12:00:00Z'}:{status:'inactive'}});
   }
-  if(pathname==='/src/coaching-guest-demo-controls.mjs')return route.fulfill({contentType:'text/javascript',body:await readFile(new URL('..'+pathname,import.meta.url))});
+  if(['/src/coaching-guest-demo-controls.mjs','/src/ops-guest-demo-access.mjs'].includes(pathname))return route.fulfill({contentType:'text/javascript',body:await readFile(new URL('..'+pathname,import.meta.url))});
   return route.fulfill({contentType:'text/html',body:'<main><section><header class="session-panel-heading"><h2>Session</h2></header></section></main>'});
  });
  await owner.goto(`${productionOrigin}/new-session?demo_access=unexpected-preview-link`);

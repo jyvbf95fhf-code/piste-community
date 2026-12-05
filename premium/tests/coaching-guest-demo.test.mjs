@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {OPS_GUEST_DEMO_OWNER_ID} from '../src/ops-guest-demo-access.mjs';
 import {createCoachingGuestDemo,hashDemoToken,projectGuestDemo} from '../src/server/coaching-guest-demo.mjs';
 import {createRemoteSession,joinRemoteSession,reduceRemoteSession} from '../src/server/coaching-service.mjs';
 
@@ -75,8 +76,8 @@ for(const type of ['prepared','gpx'])test(`guest follows the coach's ${type} ses
  assert.deepEqual((await demo.watch()).body,{status:'closed'});
  assert.equal((await demo.call({action:'status'},owner)).body.status,'closed');
 });
-test('wrong tokens and blind sessions stay closed to guests',async()=>{
- const coaching=scenario('prepared','simple_blind'),demo=fixture(coaching);
+test('wrong tokens and double blind sessions stay closed to guests',async()=>{
+ const coaching=scenario('prepared','full_blind'),demo=fixture(coaching);
  assert.equal(projectGuestDemo(coaching.row(),owner,start),null);
  assert.equal((await demo.call({action:'attach',sessionId},owner)).status,409);
  assert.equal((await demo.call({action:'create',sessionId,replaceWaiting:true},owner)).status,409);
@@ -131,4 +132,62 @@ test('organizers without administration rights cannot manage guest links',async(
   assert.equal((await demo.call({action:'status'},owner)).status,403);
   assert.equal((await demo.call({action:'create',sessionId},owner)).status,403);
  }
+});
+
+test('direct Coaching streams the pose and search without a prepared reference',async()=>{
+ const coaching=scenario('direct','normal','traceur'),demo=fixture(coaching,{seeded:false});
+ assert.equal((await demo.call({action:'create',sessionId},owner)).status,200);
+
+ coaching.send(owner,'start-pose',{fix:fix(1000)},1000);
+ assert.deepEqual((await demo.watch(newToken)).body.pose,[[[48.2,7.7]]]);
+ assert.deepEqual((await demo.watch(newToken)).body.reference,[]);
+});
+
+test('simple blind guest links only show the search and omit the proposed route and pose',async()=>{
+ const coaching=scenario('prepared','simple_blind'),demo=fixture(coaching,{seeded:false});
+ assert.equal((await demo.call({action:'create',sessionId},owner)).status,200);
+ coaching.send(owner,'propose-reference',{reference:{name:'PRIVATE Route',coordinates:[[7.7,48.2],[7.71,48.21]]}});
+ const before=(await demo.watch(newToken)).body;
+ assert.deepEqual(before.reference,[]);
+ assert.equal(before.referenceProposed,false);
+ coaching.send(traceur,'accept-reference');
+ for(const step of ['approach-start','arrive-start','ready-pose'])coaching.send(traceur,step);
+ coaching.send(traceur,'start-pose',{fix:fix(1000)},1000);
+ coaching.send(traceur,'finish-pose',{},2000);
+ coaching.send(traceur,'in-place',{},3000);
+ coaching.send(driver,'start-search',{fix:fix(4000)},4000);
+ const view=(await demo.watch(newToken)).body;
+ assert.deepEqual(view.reference,[]);
+ assert.equal(view.poseGps,null);
+ assert.deepEqual(view.search,[[[48.2,7.7]]]);
+});
+
+test('only the designated owner can share an active OPS generation with a minimal projection',async()=>{
+ const opsOwner=OPS_GUEST_DEMO_OWNER_ID;
+ let row,live=true,generation=1;
+ const repository={
+  opsLinkByToken:hash=>hash===row?.token_hash?row:null,
+  opsLinkForOwner:uid=>uid===opsOwner?row:null,
+  opsFrame:(id,uid,expected)=>id===sessionId&&uid===opsOwner&&live&&(expected==null||expected===generation)
+   ?{generation,paused:false,distance:32,seconds:10,points:[['a',48.2,7.7,4,start],['b',48.3,7.8,5,start+1000]],metadata:'PRIVATE'}:null,
+  createOpsLink:(uid,values)=>row={owner_id:uid,...values},
+  updateOpsLink:(previous,patch)=>row={...previous,...patch}
+ };
+ const call=createCoachingGuestDemo({repository,getIdentity:id=>id?{id,app_metadata:{admin_role:'owner_admin'}}:null,
+  clock:()=>start,generateToken:()=>token});
+ const create={kind:'ops',action:'create',sessionId},watch={kind:'ops',action:'watch',token};
+ assert.equal((await call(create,owner)).status,403);
+ assert.equal((await call(create,opsOwner)).status,200);
+ const snapshot=(await call(watch)).body;
+ assert.equal(snapshot.kind,'ops');
+ assert.equal(snapshot.searchGps.segments.length,2);
+ assert.doesNotMatch(JSON.stringify(snapshot),/PRIVATE|account-/);
+ live=false;
+ assert.deepEqual((await call(watch)).body,{status:'closed'});
+ live=true;
+ generation++;
+ assert.deepEqual((await call(watch)).body,{status:'closed'});
+ assert.equal((await call(create,opsOwner)).status,200);
+ assert.equal((await call({kind:'ops',action:'revoke',sessionId},opsOwner)).status,200);
+ assert.deepEqual((await call(watch)).body,{status:'closed'});
 });

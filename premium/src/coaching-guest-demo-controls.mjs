@@ -1,3 +1,4 @@
+import {OPS_GUEST_DEMO_OWNER_ID} from './ops-guest-demo-access.mjs';
 const tokenKey='piste.coaching-guest-demo.token';
 const accessKey='piste.coaching-guest-demo.preview';
 const preview=typeof window!=='undefined'&&window.location.hostname.endsWith('-projects.vercel.app');
@@ -6,14 +7,14 @@ if(preview){
  if(access&&/^[A-Za-z0-9_-]{12,100}$/.test(access))window.sessionStorage.setItem(accessKey,access);
 }
 
-export function createCoachingGuestDemoControls({getAccessToken}){
+export function createCoachingGuestDemoControls({getAccessToken,kind='coaching'}){
  let data=null,busy=false,error='',key=null,panel=null,context=null;
 
  async function call(action,details={}){
   const token=await getAccessToken();
   if(!token)throw Error('Reconnecte-toi à ton compte PISTE.');
   const response=await fetch('/api/coaching-guest-demo',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
-   body:JSON.stringify({action,...details}),signal:AbortSignal.timeout(10000)});
+   body:JSON.stringify({action,...details,...(kind==='ops'?{kind}:{})}),signal:AbortSignal.timeout(10000)});
   const result=await response.json();
   if(!response.ok)throw Error(result.error||'Démo temporairement indisponible.');
   return result;
@@ -22,7 +23,7 @@ export function createCoachingGuestDemoControls({getAccessToken}){
   if(!panel?.isConnected)return;
   panel.replaceChildren();
   const heading=document.createElement('h3');
-  heading.textContent='Lien invité · Démo Coaching';
+  heading.textContent=kind==='ops'?'Lien invité · Live OPS':'Lien invité · Démo Coaching';
   panel.append(heading);
   const text=document.createElement('p');
   const status=data?.status;
@@ -54,6 +55,7 @@ export function createCoachingGuestDemoControls({getAccessToken}){
    const url=new URL('/coaching-demo.html',window.location.origin);
    const access=preview&&window.sessionStorage.getItem(accessKey);
    if(access)url.searchParams.set('_vercel_share',access);
+   if(kind==='ops')url.searchParams.set('kind','ops');
    url.hash=ownToken;
    const link=document.createElement('a');
    link.className='button button-dark';link.href=url.href;
@@ -88,13 +90,16 @@ export function createCoachingGuestDemoControls({getAccessToken}){
   finally{if(target===key){busy=false;draw();}}
  }
  function mount(sheet,profile,projection){
+  const eligible=projection&&profile&&projection.ownerId===profile.id&&(kind==='ops'
+   ?profile.id===OPS_GUEST_DEMO_OWNER_ID
+   :['owner_admin','admin'].includes(profile.admin_role)&&['coach','traceur','driver'].includes(projection.role)&&['normal','simple_blind'].includes(projection.mode));
+  const next=eligible?profile.id+':'+projection.id:null;
+  if(next&&key===next&&sheet&&panel?.parentElement===sheet)return;
   panel?.remove();
   panel=null;
-  if(!['owner_admin','admin'].includes(profile?.admin_role)||!projection||projection.ownerId!==profile.id||
-     !['coach','traceur','driver'].includes(projection.role)||projection.mode!=='normal'||!['prepared','gpx'].includes(projection.traceType)){
+  if(!eligible){
    key=null;context=null;return;
   }
-  const next=profile.id+':'+projection.id;
   if(key!==next){key=next;data=null;busy=false;error='';}
   context=projection;
   if(!sheet)return;

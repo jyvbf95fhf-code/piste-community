@@ -1,3 +1,4 @@
+import {createCoachingGuestDemoControls} from './coaching-guest-demo-controls.mjs';
 import {mountFieldMedia} from './field-media.mjs';
 import {liveCameraTrack,syncCoachingVideo} from './coaching-video-pilot.mjs';
 import {retainLiveScreen} from './live-render.mjs';
@@ -322,7 +323,18 @@ function opsVideoPublicationId(missionId){
  const projection=missionId&&opsLiveRemote?.projection(missionId);
  return projection?.isOwner&&!projection.ended&&opsLivePolicy(missionId).share_live?projection.sessionId:null;
 }
+const opsGuestDemo=createCoachingGuestDemoControls({kind:'ops',getAccessToken:async()=>{
+ const {data}=await accountClient.auth.getSession();
+ return data?.session?.access_token||null;
+}});
+function mountOpsGuestDemo(){
+ const controls=document.querySelector('[data-live-policy-session][data-session-type="ops"]');
+ const owner=currentUser?.user_id;
+ const id=controls&&opsVideoPublicationId(controls.dataset.livePolicySession);
+ opsGuestDemo.mount(controls,{id:owner},id?{id,ownerId:owner}:null);
+}
 function refreshOpsVideoControl(){
+ mountOpsGuestDemo();
  if(!hasLivePremium(jumolfAccess()))return;
  const cockpit=document.querySelector('[data-gps-kind="ops"][data-operational-mission-id]');
  if(!cockpit)return;
@@ -1103,6 +1115,7 @@ function render(focus=false) {
  const restoredExport=document.querySelector('[data-data-exports]');if(restoredExport&&exportUi){restoredExport.open=exportUi.open;for(const name of ['domain','format']){const field=restoredExport.querySelector(`[name=${name}]`);if([...field.options].some(o=>o.value===exportUi[name]))field.value=exportUi[name];}}
  updateNotificationBadge();
  if(remoteCoaching){const slot=document.querySelector('[data-remote-premium-slot]');if(loboAccount.snapshot()?.status==='loading'&&!trackingDogs().length){slot.innerHTML='<p role="status">Chargement de votre chien autorisé…</p>';}else if(remoteCoachingRoot){slot.replaceWith(remoteCoachingRoot);remoteCoachingMount?.refreshReferences();}else {const index=sharedIndex,ownedDogs={get:id=>localDog(id)},wizardOwnerId=currentUser.user_id;remoteCoachingRoot=slot;remoteCoachingMount=mountRemoteCoaching({root:slot,client:accountClient,embedded:true,resumeStoredSession:route!=='/new-session',initialWizardState:coachingWizardState,resolveJumolfPreparation:p=>jumolfController.currentTrainingPreparation(p),getTracks:ownerId=>currentUser?.user_id===ownerId&&trackLibraryOwnerId===ownerId?trackLibrary.list():[],onWizardChange:value=>{if(currentUser?.user_id===wizardOwnerId){coachingWizardState=value;try{index?.saveTrainingDraft(value);}catch(error){Toast(error.message);}}},dogs:trackingDogs(),primaryDogId:profileStore.snapshot().primary_dog_id,entry:new URLSearchParams(location.search).has('join')?'list':'create',preferList:route!=='/coaching/session'||new URLSearchParams(location.search).has('join'),sessionId:new URLSearchParams(location.search).get('session'),initialTab:new URLSearchParams(location.search).get('tab')||'summary',onProjection:(p,id)=>{p?index?.accept(p):id&&index?.forget(id);void communityAutoPublication?.sync(jumolfRawSources());},onSessions:list=>{list.forEach(p=>{index?.accept(p);});void communityAutoPublication?.sync(jumolfRawSources());},onCreated:(p,dogId,memory)=>{if(currentUser?.user_id!==wizardOwnerId)return;index?.accept(p);const dog=ownedDogs.get(dogId);if(dog){index.linkDog(p.id,dog);if(memory)try{index.linkTraining(p.id,memory);}catch(error){Toast('Session créée, mémoire pédagogique non enregistrée : '+error.message);}}const request=coachingWizardState?.draft?.jumolfPreparation;if(currentUser?.user_id===wizardOwnerId&&(!request||resolveDogId(trackingDogs(),request.dogId)===dogId))jumolfController.confirmTrainingCreated({token:request?.token,dogId:request?.dogId||dogId,sessionId:'coaching:'+p.id});},onDogLink:(id,dogId)=>{const dog=ownedDogs.get(dogId);if(!dog)throw Error('Chien indisponible.');index.linkDog(id,dog);},associationMarkup:sharedDogAssociation});}}
+ mountOpsGuestDemo();
  mountScientificMap(document,{ownerId:currentUser?.user_id});
  syncCoachingVideo(document,{ownerId:auth.assurance==='supabase-auth'?currentUser?.user_id:null,getAccessToken:async()=>{
   const {data}=await accountClient.auth.getSession();

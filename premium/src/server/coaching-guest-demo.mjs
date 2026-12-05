@@ -1,5 +1,6 @@
 import {createHash,randomBytes} from 'node:crypto';
 import {projectRemoteSession} from './coaching-service.mjs';
+import {OPS_GUEST_DEMO_OWNER_ID} from '../ops-guest-demo-access.mjs';
 import {preparedReferenceGeometry} from '../coaching-geographic-reference.mjs';
 
 const hour=60*60*1000;
@@ -36,17 +37,18 @@ function guestGps(track){
 export function projectGuestDemo(row,ownerId,now){
  const state=row?.state,session=state?.session;
  if(row?.owner_id!==ownerId||state?.ownerId!==ownerId||!session||
-   session.mode!=='normal'||session.scenario!=='connected_traceur'||!['prepared','gpx'].includes(session.traceType))return null;
+   !['normal','simple_blind'].includes(session.mode))return null;
  const view=projectRemoteSession(state,ownerId,now);
  if(!['coach','traceur','driver'].includes(view.role)||session.roles?.[view.role]!==ownerId||!phases.has(view.phase)||view.liveEnded)return null;
- const proposed=view.phase==='PREPARATION'?preparedReferenceGeometry(view.referenceProposal?.reference?.geometry?.points):null;
- const reference=proposed||view.reference?.geometry;
+ const sharedPose=session.mode==='normal'?view.pose:null;
+ const proposed=session.mode==='normal'&&view.phase==='PREPARATION'?preparedReferenceGeometry(view.referenceProposal?.reference?.geometry?.points):null;
+ const reference=session.mode==='normal'?(proposed||view.reference?.geometry):null;
  return {status:'live',phase:view.phase,
   reference:guestGeometry(reference?.provenance==='prepared-geographic'?reference.segments:[]),
   referenceProposed:!!proposed,
-  pose:guestGeometry(view.pose?.provenance==='device-geolocation'?view.pose.segments:[]),
+  pose:guestGeometry(sharedPose?.provenance==='device-geolocation'?sharedPose.segments:[]),
   search:guestGeometry(view.search?.provenance==='device-geolocation'?view.search.segments:[]),
-  poseGps:guestGps(view.pose),searchGps:guestGps(view.search),
+  poseGps:guestGps(sharedPose),searchGps:guestGps(view.search),
   searchActiveMs:Number.isFinite(view.searchActiveMs)?metric(view.searchActiveMs):null,
   trackingState:view.trackingState==='paused'?'paused':'active'};
 }
@@ -61,7 +63,23 @@ function ok(body){return {status:200,body};}
 export function createCoachingGuestDemo({repository,getIdentity,clock=Date.now,generateToken=makeDemoToken}){
  async function readLink(body,now){
   if(typeof body.token!=='string'||!tokenPattern.test(body.token))return ok({status:'closed'});
-  const row=await repository.byToken(hashDemoToken(body.token));
+  const hash=hashDemoToken(body.token);
+  if(body.kind==='ops'){
+   const row=await repository.opsLinkByToken(hash);
+   if(row?.owner_id!==OPS_GUEST_DEMO_OWNER_ID||!active(row,now))return ok({status:'closed'});
+   const frame=await repository.opsFrame(row.session_id,row.owner_id,row.generation);
+   if(!frame)return ok({status:'closed'});
+   const segments=[];
+   let lastSegment;
+   for(const [segment,latitude,longitude,accuracy,timestamp] of frame.points){
+    if(lastSegment!==segment){segments.push([]);lastSegment=segment;}
+    segments.at(-1).push({latitude,longitude,accuracy,timestamp});
+   }
+   const seconds=Number.isFinite(frame.seconds)?metric(frame.seconds):null;
+   const searchGps=guestGps({provenance:'device-geolocation',phase:'active',segments,distanceM:frame.distance,elapsedMs:(seconds??0)*1000});
+   return ok({status:'live',kind:'ops',phase:'SEARCH_RUNNING',searchGps,searchActiveMs:seconds,trackingState:frame.paused?'paused':'active'});
+  }
+  const row=await repository.byToken(hash);
   if(!active(row,now))return ok({status:'closed'});
   if(!row.session_id)return ok({status:row.bound_at?'closed':'waiting'});
   const session=await repository.session(row.session_id,row.owner_id);
@@ -74,6 +92,25 @@ export function createCoachingGuestDemo({repository,getIdentity,clock=Date.now,g
   const identity=await getIdentity(authorization);
   if(!identity)return fail(401,'Connecte-toi à ton compte PISTE.');
   if(!['owner_admin','admin'].includes(identity.app_metadata?.admin_role))return fail(403,'Gestion de la démo réservée aux administrateurs.');
+  if(body.kind==='ops'){
+   if(identity.id!==OPS_GUEST_DEMO_OWNER_ID)return fail(403,'Lien invité OPS réservé au compte propriétaire.');
+   if(!uuid.test(body.sessionId||'')||!['status','create','revoke'].includes(body.action))return fail(400,'Mission invalide.');
+   const row=await repository.opsLinkForOwner(identity.id);
+   const live=active(row,now)&&await repository.opsFrame(row.session_id,identity.id,row.generation);
+   if(body.action==='status')return ok({status:live?'attached':'inactive',sessionId:row?.session_id,expiresAt:row?.expires_at});
+   if(body.action==='revoke'){
+    if(row?.session_id!==body.sessionId||!active(row,now))return fail(409,'Le lien actif appartient à une autre mission.');
+    return await repository.updateOpsLink(row,{revoked_at:new Date(now).toISOString()})
+     ?ok({status:'closed'}):fail(409,'Le lien a changé. Réessaie.');
+   }
+   if(live)return fail(409,'Un lien OPS est déjà actif. Ferme-le avant d’en créer un autre.');
+   const frame=await repository.opsFrame(body.sessionId,identity.id);
+   if(!frame)return fail(409,'Démarre le partage Live de cette mission.');
+   const token=generateToken(),expiresAt=new Date(now+3*hour).toISOString();
+   const values={session_id:body.sessionId,generation:frame.generation,token_hash:hashDemoToken(token),expires_at:expiresAt,revoked_at:null};
+   const saved=row?await repository.updateOpsLink(row,values):await repository.createOpsLink(identity.id,values);
+   return saved?ok({token,expiresAt}):fail(409,'Le lien a changé. Réessaie.');
+  }
   let row=await repository.forOwner(identity.id);
   if(!row&&body.action==='status')return ok({status:'inactive',sessionId:null,expiresAt:null});
   const current=active(row,now);
