@@ -34,12 +34,19 @@ function guestGps(track){
    timestamp:metric(point.timestamp),...(point.trackingState==='paused'?{trackingState:'paused'}:{})}))};
 }
 
-export function projectGuestDemo(row,ownerId,now){
+export function projectGuestDemo(row,managerId,now){
  const state=row?.state,session=state?.session;
- if(row?.owner_id!==ownerId||state?.ownerId!==ownerId||!session||
-   !['normal','simple_blind'].includes(session.mode))return null;
- const view=projectRemoteSession(state,ownerId,now);
- if(!['coach','traceur','driver'].includes(view.role)||session.roles?.[view.role]!==ownerId||!phases.has(view.phase)||view.liveEnded)return null;
+ const ownsSession=row?.owner_id===managerId;
+ const accountWideAccess=managerId===OPS_GUEST_DEMO_OWNER_ID;
+ if(!session||!row?.owner_id||state.ownerId!==row.owner_id||(!ownsSession&&!accountWideAccess)||
+    !['normal','simple_blind'].includes(session.mode))return null;
+ const member=state.members?.find(person=>person.id===managerId);
+ const assigned=member?.role==='observer'
+  ?accountWideAccess&&session.roles?.observers?.includes(managerId)
+  :['coach','traceur','driver'].includes(member?.role)&&session.roles?.[member.role]===managerId;
+ if(!assigned)return null;
+ const view=projectRemoteSession(state,managerId,now);
+ if(!phases.has(view.phase)||view.liveEnded)return null;
  const sharedPose=session.mode==='normal'?view.pose:null;
  const proposed=session.mode==='normal'&&view.phase==='PREPARATION'?preparedReferenceGeometry(view.referenceProposal?.reference?.geometry?.points):null;
  const reference=session.mode==='normal'?(proposed||view.reference?.geometry):null;

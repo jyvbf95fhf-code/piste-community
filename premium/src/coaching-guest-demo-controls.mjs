@@ -90,9 +90,12 @@ export function createCoachingGuestDemoControls({getAccessToken,kind='coaching'}
   finally{if(target===key){busy=false;draw();}}
  }
  function mount(sheet,profile,projection){
-  const eligible=projection&&profile&&projection.ownerId===profile.id&&(kind==='ops'
-   ?profile.id===OPS_GUEST_DEMO_OWNER_ID
-   :['owner_admin','admin'].includes(profile.admin_role)&&['coach','traceur','driver'].includes(projection.role)&&['normal','simple_blind'].includes(projection.mode));
+  const accountWideAccess=profile?.id===OPS_GUEST_DEMO_OWNER_ID;
+  const roles=accountWideAccess?['coach','traceur','driver','observer']:['coach','traceur','driver'];
+  const eligible=projection&&profile&&(kind==='ops'
+   ?accountWideAccess&&projection.ownerId===profile.id
+   :['owner_admin','admin'].includes(profile.admin_role)&&(accountWideAccess||projection.ownerId===profile.id)&&
+     roles.includes(projection.role)&&['normal','simple_blind'].includes(projection.mode));
   const next=eligible?profile.id+':'+projection.id:null;
   if(next&&key===next&&sheet&&panel?.parentElement===sheet)return;
   panel?.remove();

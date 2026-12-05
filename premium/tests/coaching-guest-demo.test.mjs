@@ -191,3 +191,33 @@ test('only the designated owner can share an active OPS generation with a minima
  assert.equal((await call({kind:'ops',action:'revoke',sessionId},opsOwner)).status,200);
  assert.deepEqual((await call(watch)).body,{status:'closed'});
 });
+
+test('the designated administrator can create a guest link for a Coaching session they joined',async()=>{
+ const manager=OPS_GUEST_DEMO_OWNER_ID;
+ const coaching=scenario('direct');
+ let state=coaching.row().state, managerLink, authRole='owner_admin';
+ joinRemoteSession(state,{id:manager,name:'PRIVATE ADMIN'},'observer');
+ const repository={
+  session:id=>id===sessionId?{owner_id:owner,state}:null,
+  forOwner:id=>id===manager?managerLink:null,
+  ensureOwner:id=>{if(id===manager)managerLink={owner_id:manager};},
+  update:(previous,patch)=>managerLink={...previous,...patch},
+  byToken:hash=>hash===managerLink?.token_hash?managerLink:null
+ };
+ const call=createCoachingGuestDemo({repository,getIdentity:id=>id?{id,app_metadata:{admin_role:authRole}}:null,
+  clock:()=>start,generateToken:()=>token});
+ const create={action:'create',sessionId},watch={action:'watch',token};
+ assert.equal((await call(create,traceur)).status,409);
+ authRole='support_admin';
+ assert.equal((await call(create,manager)).status,403);
+ authRole='owner_admin';
+ assert.equal((await call(create,manager)).status,200);
+ assert.equal((await call(watch)).body.phase,'PREPARATION');
+ assert.equal((await call({action:'status'},manager)).body.status,'attached');
+ state.session.mode='full_blind';
+ assert.deepEqual((await call(watch)).body,{status:'closed'});
+ state.session.mode='normal';
+ state.members=state.members.filter(member=>member.id!==manager);
+ assert.deepEqual((await call(watch)).body,{status:'closed'});
+ assert.equal((await call(create,manager)).status,409);
+});

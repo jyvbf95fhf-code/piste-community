@@ -175,6 +175,17 @@ try{
  assert.equal(link.search,'');
  assert.equal(link.hash,'#'+token);
  assert.deepEqual(actions,[{action:'status',sessionId:'created-session'},{action:'create',sessionId:'created-session'}]);
+ await owner.evaluate(async()=>{
+  const {createCoachingGuestDemoControls}=await import('/src/coaching-guest-demo-controls.mjs');
+  const {OPS_GUEST_DEMO_OWNER_ID}=await import('/src/ops-guest-demo-access.mjs');
+  const controls=createCoachingGuestDemoControls({getAccessToken:async()=> 'owner-fixture'});
+  const profile={id:OPS_GUEST_DEMO_OWNER_ID,admin_role:'owner_admin'};
+  const session={id:'joined-session',ownerId:'another-organizer',role:'traceur',mode:'normal',traceType:'direct'};
+  controls.mount(document.querySelector('main > section'),profile,session);
+ });
+ await owner.getByRole('button',{name:'Créer le lien invité',exact:true}).last().click();
+ await owner.getByText('Lien actif pour cette séance.',{exact:true}).last().waitFor();
+ assert.deepEqual(actions.slice(-2),[{action:'status',sessionId:'joined-session'},{action:'create',sessionId:'joined-session'}]);
  console.log('The administrator explicitly creates a guest link inside the selected Coaching session.');
 }finally{
  await browser.close();

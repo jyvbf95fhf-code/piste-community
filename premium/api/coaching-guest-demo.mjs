@@ -1,4 +1,5 @@
 import {COACHING_REMOTE} from '../src/coaching-remote-config.mjs';
+import {OPS_GUEST_DEMO_OWNER_ID} from '../src/ops-guest-demo-access.mjs';
 import {createCoachingGuestDemo} from '../src/server/coaching-guest-demo.mjs';
 
 const links='coaching_guest_demo_links';
@@ -42,7 +43,8 @@ function makeRepository(secret){
     method:'POST',body:JSON.stringify({owner_id:id}),signal:AbortSignal.timeout(6000)});
    if(!response.ok)throw Error('Stockage de la démo indisponible.');
   },
-  session:(id,owner)=>id?request(sessions,{id:equal(id),owner_id:equal(owner),select:'owner_id,state',limit:'1'}):null,
+  session:(id,owner)=>id?request(sessions,{id:equal(id),...(owner===OPS_GUEST_DEMO_OWNER_ID
+   ?{state:'cs.'+JSON.stringify({members:[{id:owner}]})}:{owner_id:equal(owner)}),select:'owner_id,state',limit:'1'}):null,
   update:(row,patch)=>request(links,{owner_id:equal(row.owner_id),token_hash:equal(row.token_hash),bound_at:equal(row.bound_at),revoked_at:equal(row.revoked_at)},patch)
  };
 }
