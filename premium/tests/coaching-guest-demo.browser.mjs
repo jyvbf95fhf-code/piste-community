@@ -8,6 +8,8 @@ const browser=await chromium.launch({executablePath:process.env.PISTE_CHROMIUM_P
 const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
 let frame={status:'waiting'};
 let watches=0;
+let rendererRequests=0;
+let failMap=false;
 try{
  await page.clock.install();
  await page.route('https://api.open-meteo.com/**',route=>route.fulfill({json:{current:{time:Math.floor(Date.now()/1000),wind_speed_10m:14,wind_direction_10m:260}}}));
@@ -21,6 +23,10 @@ try{
    watches++;
    return route.fulfill({json:frame});
   }
+  if(pathname==='/src/coaching-shared-cockpit.mjs'){
+   rendererRequests++;
+   if(failMap)return route.abort();
+  }
   if(pathname!=='/coaching-demo.html'&&!pathname.startsWith('/src/'))return route.abort();
   const type=pathname.endsWith('.html')?'text/html':pathname.endsWith('.css')?'text/css':'text/javascript';
   return route.fulfill({contentType:type,body:await readFile(new URL('..'+pathname,import.meta.url))});
@@ -28,6 +34,7 @@ try{
  await page.goto(`${origin}/coaching-demo.html#${token}`);
  await page.getByText('En attente du début de la séance.',{exact:false}).waitFor();
  assert.equal(await page.locator('[data-gps-map]').count(),0);
+ assert.equal(rendererRequests,0);
  const first=[48.2,7.7],second=[48.201,7.701],third=[48.202,7.702];
  const lastTime=Date.now()-4000;
  const gps=points=>({sessionId:'guest-demo',provenance:'device-geolocation',phase:'finished',distanceM:200,elapsedMs:3000,
@@ -71,6 +78,13 @@ try{
  assert.ok(zoom>=16,`A distant pose must not zoom away from the planned course (zoom ${zoom})`);
  assert.equal(await page.getByRole('button',{name:'Recentrer sur ma position',exact:true}).isDisabled(),true);
  assert.equal(await page.locator('.leaflet-control-zoom').count(),0);
+
+ failMap=true;
+ await page.reload();
+ await page.getByText('Séance reçue, mais la carte est momentanément indisponible.',{exact:true}).waitFor();
+ failMap=false;
+ await page.getByRole('button',{name:'Recharger la démo'}).click();
+ await page.getByText('Tracé intégré · Parcours prévu',{exact:true}).waitFor();
 
  const owner=await browser.newPage();
  const productionOrigin='https://piste-community-v2-premium.vercel.app';

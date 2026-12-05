@@ -15,8 +15,7 @@
  <link rel="stylesheet" href="/src/coaching-remote.css">
  <link rel="stylesheet" href="/src/iphone-global-fix.css">
  <link rel="stylesheet" href="/src/coaching-guest-demo.css">
- <script src="/src/vendor/leaflet.js"></script>
- <script type="module" src="/src/coaching-guest-demo-page.mjs"></script>
+ <script type="module" src="/src/coaching-guest-demo-page.mjs?v=2"></script>
 </head>
 <body>
  <div class="app-shell" data-module-theme="coaching">
@@ -25,6 +24,7 @@
     <p class="eyebrow">PISTE Community</p>
     <h1>Démo Coaching</h1>
     <p role="status" data-demo-status>Connexion à la démo…</p>
+    <button class="button button-dark" type="button" data-demo-retry hidden>Recharger la démo</button>
    </section>
   </main>
   <span class="guest-readonly">Lecture seule</span>

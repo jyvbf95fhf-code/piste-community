@@ -1,22 +1,45 @@
-import {SharedCoachingCockpit} from './coaching-shared-cockpit.mjs';
-import {mountGpsMaps,mountedGpsMap,destroyGpsMaps} from './coaching-gps-screen.mjs';
-import {GpsButton,gpsIcon} from './coaching-gps-ui.mjs';
-
 const root=document.querySelector('#guest-coaching');
 const waiting=root.firstElementChild;
+const retry=waiting.querySelector('[data-demo-retry]');
 const token=location.hash.slice(1);
 let timer,lastSuccess=0,finished=false,inflight=false,previousCourse='';
+let renderer,rendererRequest;
+retry.addEventListener('click',()=>location.reload());
 
-function showWaiting(value){
+function loadLeaflet(){
+ if(globalThis.L)return Promise.resolve();
+ return new Promise((resolve,reject)=>{
+  const script=document.createElement('script');
+  script.src='/src/vendor/leaflet.js';
+  script.onload=()=>globalThis.L?resolve():reject(Error('Carte indisponible'));
+  script.onerror=()=>{script.remove();reject(Error('Carte indisponible'));};
+  document.head.append(script);
+ });
+}
+
+async function loadRenderer(){
+ if(renderer)return;
+ rendererRequest??=Promise.all([
+  loadLeaflet(),import('./coaching-shared-cockpit.mjs'),import('./coaching-gps-screen.mjs'),import('./coaching-gps-ui.mjs')
+ ]).then(([,cockpit,map,controls])=>{renderer={...cockpit,...map,...controls};}).catch(error=>{rendererRequest=null;throw error;});
+ let timeout;
+ try{
+  await Promise.race([rendererRequest,new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('Carte indisponible')),9000);})]);
+ }finally{clearTimeout(timeout);}
+}
+
+function showWaiting(value,canRetry=false){
  if(waiting.parentNode!==root){
-  destroyGpsMaps();
+  renderer?.destroyGpsMaps();
   root.replaceChildren(waiting);
   previousCourse='';
  }
  waiting.querySelector('[data-demo-status]').textContent=value;
+ retry.hidden=!canRetry;
 }
 
 function readOnlyCockpit(data){
+ const {SharedCoachingCockpit,GpsButton,gpsIcon}=renderer;
  const template=document.createElement('template');
  const segments=(data.reference||[]).map(segment=>segment.map(([latitude,longitude])=>({latitude,longitude})));
  const reference=segments.length?{name:'Parcours prévu',geometry:{provenance:'prepared-geographic',phase:'finished',segments}}:null;
@@ -60,6 +83,7 @@ function readOnlyCockpit(data){
 }
 
 function redraw(data){
+ const {mountGpsMaps,mountedGpsMap}=renderer;
  const next=readOnlyCockpit(data);
  const current=root.querySelector('.shared-terrain');
  if(!current){root.replaceChildren(next);}
@@ -100,12 +124,19 @@ async function refresh(){
    body:JSON.stringify({action:'watch',token}),cache:'no-store',signal:AbortSignal.timeout(7000)});
   if(!response.ok)throw Error('Live indisponible');
   const data=await response.json();
-  lastSuccess=Date.now();
   if(data.status==='waiting')showWaiting('En attente du début de la séance. Garde cette page ouverte.');
-  else if(data.status==='live')redraw(data);
+  else if(data.status==='live'){
+   if(waiting.parentNode===root)showWaiting('Séance reçue · chargement de la carte…');
+   try{await loadRenderer();redraw(data);}
+   catch{
+    if(Date.now()-lastSuccess>15000)showWaiting('Séance reçue, mais la carte est momentanément indisponible.',true);
+    return;
+   }
+  }
   else{finished=true;showWaiting('La démonstration est terminée ou ce lien est fermé.');}
+  lastSuccess=Date.now();
  }catch{
-  if(Date.now()-lastSuccess>15000)showWaiting('Connexion interrompue · nouvelle tentative automatique.');
+  if(Date.now()-lastSuccess>15000)showWaiting('Connexion interrompue · nouvelle tentative automatique.',true);
  }finally{
   inflight=false;
   if(!finished&&!document.hidden)timer=setTimeout(refresh,5000);
