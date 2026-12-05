@@ -1,3 +1,4 @@
+import {formatLiveTrackAge} from './coaching-time.mjs';
 import {DepartureNavigation,operationalDeparture} from './operational-intake.mjs';
 import {coachingVideoSlot} from './coaching-video-pilot.mjs';
 import {ReadOnlyRealMap} from './read-only-real-map.mjs';
@@ -64,7 +65,7 @@ export function LiveDetailScreen(projection,{wide=false,now=Date.now(),refreshin
  const metrics=[
   ['Distance',Number.isFinite(distance)?`${Math.round(distance)} m`:null],
   ['Durée',Number.isFinite(seconds)?`${Math.floor(seconds/60)} min ${seconds%60} s`:null],
-  ['Âge de piste',ops?projection.trackAge:null]
+  [ops?'Âge de piste':'Âge au départ',ops?projection.trackAge:formatLiveTrackAge(projection.trackAgeAtSearchStart)]
  ].filter(([,value])=>value!==null&&value!==undefined&&value!=='Non renseigné');
  const details=ops?projection.handlerName:projection.mode!=='full_blind'&&projection.ownerDisplayName;
  return `<section class="live-page live-detail live-observer-view${expanded?' live-observer-wide live-observer-map-fullscreen':''}" data-live-role="${ops?'ops_trace_observer':'observer'}" data-live-view-session="${e(sessionId)}">

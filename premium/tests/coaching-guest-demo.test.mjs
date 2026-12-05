@@ -67,6 +67,7 @@ for(const type of ['prepared','gpx'])test(`guest follows the coach's ${type} ses
  coaching.send(driver,'start-search',{fix:fix(4000)},4000);
  const searching=(await demo.watch()).body;
  assert.equal(searching.phase,'SEARCH_RUNNING');
+ assert.equal(searching.trackAgeAtSearchStart,2);
  assert.deepEqual(searching.pose,[[[48.2,7.7]]]);
  assert.deepEqual(searching.search,[[[48.2,7.7]]]);
  assert.equal(searching.poseGps.segments[0][0].timestamp,start+1000);
@@ -76,6 +77,7 @@ for(const type of ['prepared','gpx'])test(`guest follows the coach's ${type} ses
  demo.advance(5000);
  const recap=(await demo.watch()).body;
  assert.equal(recap.status,'finished');
+ assert.equal(recap.trackAgeAtSearchStart,2);
  assert.equal(recap.activeMs,1000);
  assert.equal(recap.recapUntil,start+605000);
  assert.ok(!('poseGps' in recap));
@@ -166,6 +168,7 @@ test('simple blind guest links only show the search and omit the proposed route 
  const view=(await demo.watch(newToken)).body;
  assert.deepEqual(view.reference,[]);
  assert.equal(view.poseGps,null);
+ assert.equal(view.trackAgeAtSearchStart,null);
  assert.deepEqual(view.search,[[[48.2,7.7]]]);
 });
 

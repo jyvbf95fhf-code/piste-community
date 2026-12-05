@@ -1,3 +1,4 @@
+import {trackAgeAtRelief} from '../coaching-time.mjs';
 import {createHash,randomBytes} from 'node:crypto';
 import {projectRemoteSession} from './coaching-service.mjs';
 import {OPS_GUEST_DEMO_OWNER_ID} from '../ops-guest-demo-access.mjs';
@@ -56,14 +57,15 @@ export function projectGuestDemo(row,managerId,now,{includeRecap=false}={}){
  const pausedAt=paused?Date.parse(search.searchPausedAt||''):NaN;
  const pauseMs=metric(search.searchTotalPausedMs)+(Number.isFinite(pausedAt)?Math.max(0,now-pausedAt):0);
  const searching=ended||view.phase==='SEARCH_RUNNING';
+ const trackAgeAtSearchStart=searching&&session.mode==='normal'&&view.pose?trackAgeAtRelief(search):null;
  const weather=selectHistoricalWeather((view.weatherHistory||[]).filter(row=>session.mode==='normal'||row.kind==='search'),ended?finishedAt:now);
- if(ended)return {status:'finished',recapUntil:finishedAt+recapWindow,distanceM:view.search?.distanceM??null,
+ if(ended)return {status:'finished',recapUntil:finishedAt+recapWindow,distanceM:view.search?.distanceM??null,trackAgeAtSearchStart,
   activeMs:search.searchActiveDurationMs??view.searchActiveMs,pauseMs,weather:guestWeather(weather)};
 
  const sharedPose=session.mode==='normal'?view.pose:null;
  const proposed=session.mode==='normal'&&view.phase==='PREPARATION'?preparedReferenceGeometry(view.referenceProposal?.reference?.geometry?.points):null;
  const reference=session.mode==='normal'?(proposed||view.reference?.geometry):null;
- return {status:'live',phase:view.phase,blind:session.mode==='simple_blind',directSearch:session.scenario==='external_traceur',
+ return {status:'live',phase:view.phase,blind:session.mode==='simple_blind',trackAgeAtSearchStart,directSearch:session.scenario==='external_traceur',
   traceurInPlace:session.mode==='normal'&&session.scenario==='connected_traceur'&&view.phase==='SEARCH_READY',weather:guestWeather(weather),pauseMs:searching?pauseMs:null,
   reference:guestGeometry(reference?.provenance==='prepared-geographic'?reference.segments:[]),
   referenceProposed:!!proposed,

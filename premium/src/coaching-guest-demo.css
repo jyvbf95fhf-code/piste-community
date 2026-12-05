@@ -34,3 +34,5 @@ body .app-shell { width:100%; min-height:100dvh; max-width:none; background:#0b1
 .guest-metrics dd { margin:3px 0 0; font-size:clamp(13px,3.8vw,19px); font-weight:700; color:#f7fdff; font-variant-numeric:tabular-nums; }
 
 .guest-corridor-note { margin:0; padding:4px 8px; border-radius:8px; font-size:.72rem; color:#eadbff; background:#22183be8; }
+
+.guest-metrics.guest-metrics-with-age { grid-template-columns:repeat(4,minmax(0,1fr)); }

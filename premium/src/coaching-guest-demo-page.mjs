@@ -1,3 +1,4 @@
+import {formatLiveTrackAge} from './coaching-time.mjs';
 const root=document.querySelector('#guest-coaching');
 const waiting=root.firstElementChild;
 const retry=waiting.querySelector('[data-demo-retry]');
@@ -76,7 +77,8 @@ function mountScreen(){
   </ul></div>
   <div class="guest-bottom-notes"><p class="guest-corridor-note" hidden>Violet · dispersion estimée de l’odeur selon le vent</p><p class="guest-freshness"></p></div>
   <dl class="guest-metrics"><div><dt>Distance</dt><dd data-distance></dd></div><div><dt>Temps actif</dt><dd data-active></dd></div>
-   <div><dt>Pauses <span data-approximate hidden>estimées</span></dt><dd data-pause></dd></div></dl>`;
+   <div><dt>Pauses <span data-approximate hidden>estimées</span></dt><dd data-pause></dd></div>
+   <div data-track-age hidden><dt>Âge au départ</dt><dd></dd></div></dl>`;
  root.replaceChildren(screen);
  mapElement=by('[data-gps-map]');
 }
@@ -101,6 +103,11 @@ function paintMetrics(){
  const canTick=Date.now()-frameAt<=15000;
  by('[data-distance]').textContent=distance(track?.distanceM);
  by('[data-active]').textContent=duration(pose?track?.elapsedMs:number(frame.searchActiveMs)===null?null:frame.searchActiveMs+(running&&!paused&&canTick?age:0));
+ const trackAge=kind==='coaching'?formatLiveTrackAge(frame.trackAgeAtSearchStart):null;
+ const ageMetric=by('[data-track-age]');
+ ageMetric.hidden=trackAge===null;
+ ageMetric.querySelector('dd').textContent=trackAge||'';
+ by('.guest-metrics').classList.toggle('guest-metrics-with-age',trackAge!==null);
  by('[data-pause]').textContent=duration(number(frame.pauseMs)===null?null:frame.pauseMs+(running&&paused&&canTick?age:0));
  by('[data-approximate]').hidden=!frame.pauseEstimated||number(frame.pauseMs)===null;
  by('.guest-freshness').textContent=ago>=15&&(pose||running)?`Dernière position GPS reçue il y a ${duration(ago*1000)}`:'';
@@ -170,8 +177,9 @@ function showRecap(data){
  const weather=data.weather||lastWeather;
  const conditions=[Number.isFinite(weather?.temperature_c)?Math.round(weather.temperature_c)+' °C':null,
   Number.isFinite(weather?.wind_speed_kmh)?'Vent '+Math.round(weather.wind_speed_kmh)+' km/h':null].filter(Boolean).join(' · ');
+ const trackAge=kind==='coaching'?formatLiveTrackAge(data.trackAgeAtSearchStart):null;
  for(const [name,value] of [['Distance',distance(data.distanceM)],['Temps actif',duration(data.activeMs)],
-  [data.pauseEstimated?'Pauses estimées':'Pauses',duration(data.pauseMs)],['Météo estimée',conditions||'Indisponible']]){
+  [data.pauseEstimated?'Pauses estimées':'Pauses',duration(data.pauseMs)],...(trackAge===null?[]:[['Âge au départ',trackAge]]),['Météo estimée',conditions||'Indisponible']]){
   const label=document.createElement('dt'),measure=document.createElement('dd');
   label.textContent=name;measure.textContent=value;card.querySelector('dl').append(label,measure);
  }

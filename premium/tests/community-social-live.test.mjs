@@ -40,3 +40,19 @@ for(const mode of ['simple_blind','full_blind'])test(`${mode}: Live shares terra
  r.state.session.control={departures:[{participantId:actor}]};
  assert.equal(projectCommunityLive(r,actor).map.gpsPose,null);
 });
+
+test('track age at the start of search is frozen and follows pose visibility',()=>{
+ const normal=row('normal');
+ normal.state.search.phase='SEARCH_RUNNING';
+ normal.state.search.trackAgeAtSearchStart=125;
+ assert.equal(projectCommunityLive(normal,actor).trackAgeAtSearchStart,125);
+ normal.state.session.mode='full_blind';
+ assert.equal(projectCommunityLive(normal,owner).trackAgeAtSearchStart,null);
+ normal.state.session.mode='normal';
+ delete normal.state.search.trackAgeAtSearchStart;
+ normal.state.search.track_finished_at='2026-12-05T10:00:00Z';
+ normal.state.search.search_started_at='2026-12-05T10:02:05Z';
+ assert.equal(projectCommunityLive(normal,actor).trackAgeAtSearchStart,125);
+ normal.state.search.phase='SEARCH_READY';
+ assert.equal(projectCommunityLive(normal,actor).trackAgeAtSearchStart,null);
+});

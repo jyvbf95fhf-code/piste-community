@@ -10,6 +10,19 @@ export function elapsedSeconds(start,end=Date.now()){
  return Number.isFinite(from)&&Number.isFinite(to)?Math.max(0,Math.floor((to-from)/1000)):null;
 }
 
+export function trackAgeAtRelief(search){
+ const recorded=search?.trackAgeAtSearchStart;
+ if(Number.isFinite(recorded)&&recorded>=0)return Math.floor(recorded);
+ const laid=Date.parse(search?.track_finished_at||'');
+ const started=Date.parse(search?.search_started_at||'');
+ return Number.isFinite(laid)&&Number.isFinite(started)&&started>=laid?Math.floor((started-laid)/1000):null;
+}
+
+export function formatLiveTrackAge(seconds){
+ if(!Number.isFinite(seconds)||seconds<0)return null;
+ return seconds<60?`${Math.floor(seconds)} s`:formatTrackAge(seconds);
+}
+
 export function formatElapsed(seconds){
  if(!Number.isFinite(seconds)||seconds<0)return 'Indisponible';
  const value=Math.floor(seconds),hours=Math.floor(value/3600),minutes=Math.floor(value%3600/60),remaining=value%60;

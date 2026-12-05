@@ -70,10 +70,11 @@ try{
  assert.equal(await page.locator('[data-gps-map]').evaluate((node,initial)=>node===initial,map),true);
  await page.getByRole('button',{name:'Recentrer sur la piste',exact:true}).tap();
  assert.equal((await mapView()).zoom,initial.zoom);
- frame={...frame,phase:'SEARCH_RUNNING',searchGps:gps([first,second]),trackingState:'paused',searchActiveMs:12000,pauseMs:4000};
+ frame={...frame,phase:'SEARCH_RUNNING',searchGps:gps([first,second]),trackingState:'paused',searchActiveMs:12000,pauseMs:4000,trackAgeAtSearchStart:305};
  await page.clock.fastForward(5100);
  await page.locator('.guest-stage').getByText('Recherche en pause',{exact:true}).waitFor();
  assert.equal(await page.locator('[data-active]').textContent(),'0 min 12 s');
+ assert.equal(await page.locator('[data-track-age] dd').textContent(),'5 min');
  await page.clock.runFor(2100);
  assert.equal(await page.locator('[data-active]').textContent(),'0 min 12 s');
  assert.notEqual(await page.locator('[data-pause]').textContent(),'0 min 04 s');
@@ -89,6 +90,7 @@ try{
  await page.reload();
  await page.locator('.guest-stage').getByText('Le chien suit la piste',{exact:true}).waitFor();
  assert.equal(await page.locator('[data-legend-corridor]').isVisible(),false);
+ assert.equal(await page.locator('[data-track-age]').isVisible(),false);
  assert.equal(await page.locator('.leaflet-gpsCorridor-pane path').count(),0);
  frame={status:'live',kind:'ops',phase:'SEARCH_RUNNING',searchGps:gps([first,second]),pauseMs:1500,pauseEstimated:true};
  await page.goto(`${origin}/coaching-demo.html?kind=ops#${token}`);

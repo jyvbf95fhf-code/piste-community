@@ -1,3 +1,4 @@
+import {trackAgeAtRelief} from '../coaching-time.mjs';
 import {searchGpsActiveMs} from '../coaching-driver-gps-model.mjs';
 import {liveViewerHasBlindTerrain} from '../coaching-terrain-access.mjs';
 import {liveActivity} from '../live-activity.mjs';
@@ -19,6 +20,7 @@ export function projectCommunityLive(row,viewerId){
  }
  const trackingState=s.search.phase==='SEARCH_RUNNING'&&s.search.searchTrackingState==='paused'?'paused':null;
  return {id:row.id,ownerId:mode==='full_blind'?null:row.owner_id,isOwner:viewerId===row.owner_id,title:'Coaching en direct',mode,phase:s.search.phase,trackingState,version:row.version,
+  trackAgeAtSearchStart:pose&&s.search.phase==='SEARCH_RUNNING'?trackAgeAtRelief(s.search):null,
   activity:activityFor(row,[pose,search],supervise),readOnly:true,role:'observer',pose,search,
   map:{gpsPose:pose,gpsSearch:search,events:[],showTracerMarker:supervise,endpointVisibility:{start:false,arrival:false}}};
 }
