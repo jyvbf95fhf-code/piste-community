@@ -37,7 +37,7 @@ export function retainLiveScreen(root,markup,ownerId){
  const nextVideo=nextView.querySelector('[data-coaching-video="viewer"]');
  const anchors=[];
  if(currentMap?.querySelector('[data-gps-map]')&&nextMap?.querySelector('[data-gps-map]')&&
-  ['gpsKind','gpsFollowSession','gpsCorridorAllowed'].every(key=>currentMap.dataset[key]===nextMap.dataset[key])){
+  ['gpsFollowSession','gpsCorridorAllowed'].every(key=>currentMap.dataset[key]===nextMap.dataset[key])){
   anchors.push([currentMap,nextMap,syncMap]);
  }
  if(currentVideo&&nextVideo&&matchesLiveViewer(currentVideo,nextVideo,ownerId))anchors.push([currentVideo,nextVideo,()=>{}]);

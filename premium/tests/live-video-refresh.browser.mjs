@@ -50,7 +50,7 @@ try{
   }
   selectGpsBaseLayer('plan');
   render(markup());
-  window.liveTest={root,markup,retainLiveScreen,options,second,first,render,mountedGpsMap};
+  window.liveTest={root,markup,LiveDetailScreen,retainLiveScreen,options,second,first,render,mountedGpsMap};
  });
  await page.getByRole('button',{name:'Ouvrir la vidéo'}).click();
  await page.getByRole('button',{name:'Agrandir'}).click();
@@ -85,6 +85,25 @@ try{
   return {removedMedia,stable,sameMap,updated,switched,otherAccount,ended,stableWithoutVideo,followsPosition,disconnects:window.videoDisconnects};
  });
  assert.deepEqual(output,{removedMedia:false,stable:true,sameMap:true,updated:true,switched:false,otherAccount:false,ended:true,stableWithoutVideo:true,followsPosition:true,disconnects:1});
+ const coaching=await page.evaluate(()=>{
+  const {root,first,second,render,mountedGpsMap}=window.liveTest;
+  const {LiveDetailScreen}=window.liveTest;
+  const gps=points=>({provenance:'device-geolocation',segments:[points],distanceM:215,elapsedMs:64000});
+  const markup=search=>'<div><main>'+LiveDetailScreen({id:'coach-1',sessionType:'coaching',mode:'normal',
+    phase:search?'SEARCH_RUNNING':'LAYING',map:{gpsPose:gps([first]),...(search?{gpsSearch:gps([second])}:{})}},{wide:true})+'</main></div>';
+  render(markup(false));
+  const map=root.querySelector('[data-gps-map]'),row=mountedGpsMap(map);
+  const startedAerial=row.base==='aerial';
+  row.map.setView(row.map.getCenter(),15,{animate:false});
+  render(markup(true));
+  return {startedAerial,same:root.querySelector('[data-gps-map]')===map,zoom:row.map.getZoom(),
+   marker:!!root.querySelector('.gps-conductor-badge'),metrics:root.querySelector('.live-observer-metrics').textContent};
+ });
+ assert.equal(coaching.startedAerial,true);
+ assert.equal(coaching.same,true);
+ assert.equal(coaching.zoom,15);
+ assert.equal(coaching.marker,true);
+ assert.match(coaching.metrics,/215 m/);
  console.log('The Live map and video stay mounted while new points and status are displayed.');
 }finally{
  await browser.close();

@@ -1,4 +1,4 @@
-/* OPS observer immersive map — isolated to wide view. */
+/* Live observer immersive map — isolated to wide view. */
 .gps-conductor-badge{display:flex;align-items:center;justify-content:center;width:36px;height:36px;border:3px solid #38bdf8;border-radius:50%;background:#07141d;color:white;font:800 20px system-ui,sans-serif;box-shadow:0 2px 10px #000a}
 .live-observer-map-fullscreen{position:fixed!important;inset:0!important;z-index:9990!important;width:100vw!important;height:100dvh!important;max-width:none!important;margin:0!important;padding:0!important;overflow:hidden!important;background:#08130f}
 .live-observer-map-fullscreen>.live-observer-header,.live-observer-map-fullscreen>.live-estimated-corridor,.live-observer-map-fullscreen>.live-observer-events{display:none!important}
@@ -15,3 +15,5 @@
 .live-map-overlay-top span{font-size:11px;opacity:.8}
 .live-map-close{margin-left:auto;padding:11px 12px;background:#13273c;color:white;border:1px solid #ffffff40;border-radius:12px;white-space:nowrap;font-size:13px;font-weight:700}
 .live-observer-map-fullscreen .gps-map-controls{top:calc(env(safe-area-inset-top) + 140px)!important}
+
+.live-observer-map-fullscreen .leaflet-touch-drag.leaflet-touch-zoom{touch-action:none}

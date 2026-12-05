@@ -50,9 +50,9 @@ export function LiveDetailScreen(projection,{wide=false,now=Date.now()}={}){
  const distance=ops?projection.distance:track?.distanceM;
  const seconds=ops?projection.trackingSeconds:Number.isFinite(track?.elapsedMs)?Math.floor(track.elapsedMs/1000):null;
  const dog=ops?projection.dogName:typeof projection.dog==='string'?projection.dog:projection.dog?.name;
- const phase=resultScreen?'Mission terminée':ops&&projection.state==='Pause'?'En pause':ops&&projection.state==='En cours'?'Pistage en cours':stateLabel(ops?projection.state:projection.phase);
+ const phase=!ops&&projection.trackingState==='paused'?'En pause':resultScreen?'Mission terminée':ops&&projection.state==='Pause'?'En pause':ops&&projection.state==='En cours'?'Pistage en cours':stateLabel(ops?projection.state:projection.phase);
  const outcome=resultScreen&&Object.hasOwn(opsResultLabels,projection.outcome)?opsResultLabels[projection.outcome]:null;
- const expanded=ops&&wide;
+ const expanded=wide;
  const last=projection.lastPositionAt;
  const gps=ops&&!resultScreen&&Number.isFinite(last)&&now-last>15000
   ? `Position GPS non actualisée · dernier point à ${new Date(last).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})}`
@@ -71,21 +71,21 @@ export function LiveDetailScreen(projection,{wide=false,now=Date.now()}={}){
   <header class="live-observer-header">
    <div class="live-observer-navigation">
     <a class="back-link" href="/live">← Live</a><span class="live-observer-chip">Lecture seule</span>
-    ${ops?`<a class="button button-dark" href="${expanded?'?ecran=0':'?ecran=1'}">${expanded?'Fermer la carte':'Grand écran'}</a><button type="button" class="button button-dark" data-copy-ops-screen>Copier le lien grand écran</button>`:''}
+    <a class="button button-dark" href="${expanded?'?ecran=0':'?ecran=1'}">${expanded?'Fermer la carte':'Grand écran'}</a>${ops?'<button type="button" class="button button-dark" data-copy-ops-screen>Copier le lien grand écran</button>':''}
    </div>
    <div class="live-observer-title"><h1>${e(dog||`Live ${type}`)}</h1>${dog?StatusBadge(type,ops?'terrain':'cyan'):''}${coachingModeBadge(projection)}</div>
    ${details?`<p>Organisé par ${e(details)}</p>`:''}
    ${ops&&!expanded?DepartureNavigation(operationalDeparture(projection)):''}
   </header>
   ${resultScreen?`<div class="live-observer-result" role="status"><span>Mission terminée</span><strong>${e(outcome||'Résultat en attente')}</strong></div>`:''}
-  ${!ops&&projection.phase==='SEARCH_RUNNING'?coachingVideoSlot(projection.id,'viewer'):''}
   <div class="live-observer-map">
-   ${expanded?`<div class="live-map-overlay-top"><strong>${e(dog||'Live OPS')}</strong><span>Lecture seule</span><a href="?ecran=0" class="live-map-close" aria-label="Fermer la carte">✕ Fermer la carte</a></div>`:''}
+   ${expanded?`<div class="live-map-overlay-top"><strong>${e(dog||`Live ${type}`)}</strong><span>Lecture seule</span>${coachingModeBadge(projection)}<a href="?ecran=0" class="live-map-close" aria-label="Fermer la carte">✕ Fermer la carte</a></div>`:''}
    <div class="live-observer-status" data-observer-activity="${activityState}" ${!resultScreen&&(phase||gps)?'':'hidden'}>
     ${phase?`<strong>${e(phase)}</strong>`:''}
     ${gps?`<span role="status">${e(gps)}</span>`:''}
    </div>
-   ${ReadOnlyRealMap(map,{label:`Carte Live ${type} · lecture seule`,followSessionId:sessionId,conductorMarker:ops})}
+   ${ReadOnlyRealMap(map,{label:`Carte Live ${type} · lecture seule`,followSessionId:sessionId,conductorMarker:ops||!!map.gpsSearch,defaultBase:ops?null:'aerial'})}
+   ${!ops&&projection.phase==='SEARCH_RUNNING'?coachingVideoSlot(projection.id,'viewer'):''}
   ${ops&&!resultScreen&&projection.isOwner===false&&['En cours','Pause'].includes(projection.state)?coachingVideoSlot(projection.sessionId,'viewer','ops'):''}
    ${metrics.length?`<dl class="live-observer-metrics">${metrics.map(([label,value])=>`<div><dt>${label}</dt><dd>${e(value)}</dd></div>`).join('')}</dl>`:''}
   </div>

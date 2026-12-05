@@ -34,7 +34,7 @@ test('OPS wall display separates a declared pause from stale GPS and shows the s
  assert.match(final,/Personne retrouvée par le chien/);
  assert.match(final,/125 m/);
  assert.doesNotMatch(LiveDetailScreen({...base,ended:true}),/Résultat en attente/);
- assert.doesNotMatch(LiveDetailScreen({sessionType:'coaching'},{wide:true}),/live-observer-wide/);
+
 });
 
 test('Coaching mode badges are explicit in the Live directory and detail, with no OPS badge',()=>{
@@ -61,4 +61,15 @@ test('Live cards show a shared organizer and replace the empty inactive Coaching
  assert.doesNotMatch(html,/Nom confidentiel|href="\/live\/coaching\/empty"/);
  assert.match(html,/data-hide-coaching-live="empty">Masquer de ma liste/);
  assert.match(html,/href="\/live\/ops\/ops"/);
+});
+
+test('Coaching has the OPS fullscreen layout and displays authorized distance and active time',()=>{
+ const track={provenance:'device-geolocation',distanceM:215,elapsedMs:64000,segments:[[{latitude:48,longitude:7}]]};
+ const html=LiveDetailScreen({id:'coach-1',sessionType:'coaching',phase:'SEARCH_RUNNING',trackingState:'paused',mode:'simple_blind',map:{gpsSearch:track}},{wide:true});
+ for(const fragment of ['live-observer-map-fullscreen','data-gps-default-base="aerial"','data-gps-follow-session="coach-1"','data-observer-conductor-marker="true"','215 m','1 min 4 s','En pause','?ecran=0']){
+  assert.ok(html.includes(fragment),fragment);
+ }
+ assert.doesNotMatch(html,/data-copy-ops-screen/);
+ const blind=LiveDetailScreen({id:'blind',sessionType:'coaching',phase:'SEARCH_RUNNING',mode:'full_blind',map:{}},{wide:true});
+ assert.doesNotMatch(blind,/data-observer-conductor-marker|live-observer-metrics/);
 });
