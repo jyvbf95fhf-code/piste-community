@@ -3,7 +3,18 @@ const waiting=root.firstElementChild;
 const retry=waiting.querySelector('[data-demo-retry]');
 const token=location.hash.slice(1);
 let timer,lastSuccess=0,finished=false,inflight=false,previousCourse='';
-let renderer,rendererRequest;
+let renderer,rendererRequest,guestMap,currentCourse=[],fitting=false,viewAdjusted=false;
+root.addEventListener('click',event=>{
+ if(event.target.closest('[data-gps-center]')&&guestMap&&currentCourse.length)fitCourse();
+});
+
+function fitCourse(){
+ fitting=true;
+ try{
+  guestMap.stop();
+  guestMap.fitBounds(currentCourse,{maxZoom:17,paddingTopLeft:[29,118],paddingBottomRight:[64,135],animate:false});
+ }finally{fitting=false;}
+}
 retry.addEventListener('click',()=>location.reload());
 
 function loadLeaflet(){
@@ -33,6 +44,9 @@ function showWaiting(value,canRetry=false){
   renderer?.destroyGpsMaps();
   root.replaceChildren(waiting);
   previousCourse='';
+  guestMap=null;
+  currentCourse=[];
+  viewAdjusted=false;
  }
  waiting.querySelector('[data-demo-status]').textContent=value;
  retry.hidden=!canRetry;
@@ -79,6 +93,9 @@ function readOnlyCockpit(data){
  }
  screen.querySelector('.gps-touch-lock-panel')?.remove();
  for(const button of screen.querySelectorAll('button'))button.disabled=true;
+ const recenter=screen.querySelector('[data-gps-center]');
+ recenter.setAttribute('aria-label','Recentrer sur la piste');
+ recenter.title='Recentrer sur la piste';
  return screen;
 }
 
@@ -86,6 +103,7 @@ function redraw(data){
  const {mountGpsMaps,mountedGpsMap}=renderer;
  const next=readOnlyCockpit(data);
  const current=root.querySelector('.shared-terrain');
+ const restoreFocus=document.activeElement?.matches('[data-gps-center]');
  if(!current){root.replaceChildren(next);}
  else{
   // Keep the Leaflet node attached while the phase and map data change.
@@ -106,14 +124,23 @@ function redraw(data){
    else current.append(child);
   }
  }
- mountGpsMaps({readOnly:true});
- const route=(data.reference||[]).flat();
- const key=JSON.stringify(route);
- const map=mountedGpsMap(root.querySelector('[data-gps-map]'))?.map;
- if(map&&route.length&&key!==previousCourse){
-  previousCourse=key;
-  map.fitBounds(route,{maxZoom:17,paddingTopLeft:[29,118],paddingBottomRight:[64,135],animate:false});
+ mountGpsMaps({readOnly:true,allowMapNavigation:true});
+ const row=mountedGpsMap(root.querySelector('[data-gps-map]'));
+ const reference=(data.reference||[]).flat();
+ const gps=(data.poseGps?.segments.flat().length?data.poseGps:data.searchGps)?.segments.flat()||[];
+ currentCourse=reference.length?reference:gps.map(({latitude,longitude})=>[latitude,longitude]);
+ const recenter=root.querySelector('[data-gps-center]');
+ recenter.disabled=!row||!currentCourse.length;
+ if(restoreFocus&&!recenter.disabled)recenter.focus({preventScroll:true});
+ if(!row)return;
+ const key=JSON.stringify(reference);
+ if(guestMap!==row.map){
+  guestMap=row.map;
+  row.L.control.zoom({position:'bottomleft',zoomInTitle:'Zoom avant',zoomOutTitle:'Zoom arrière'}).addTo(guestMap);
+  guestMap.on('dragstart zoomstart',()=>{if(!fitting)viewAdjusted=true;});
  }
+ if(!viewAdjusted&&reference.length&&key!==previousCourse)fitCourse();
+ previousCourse=key;
 }
 
 async function refresh(){

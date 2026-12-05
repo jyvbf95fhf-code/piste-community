@@ -20,3 +20,8 @@ body .app-shell { width:100%; min-height:100dvh; max-width:none; background:#0b1
 #guest-coaching .gps-tools > button { border:0; background:none; color:inherit; font:inherit; }
 #guest-coaching .guest-corridor-on { color:#bca7ef; }
 #guest-coaching .guest-corridor-notice { margin-top:auto; }
+#guest-coaching .leaflet-control-zoom a {
+ width:44px;
+ height:44px;
+ line-height:44px;
+}

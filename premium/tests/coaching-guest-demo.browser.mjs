@@ -48,6 +48,39 @@ try{
  assert.equal(await page.locator('.gps-endpoint-marker').count(),2);
  const map=await page.locator('[data-gps-map]').elementHandle();
  assert.ok((await map.boundingBox()).height>=835);
+ const mapView=()=>page.evaluate(async()=>{
+  const {mountedGpsMap}=await import('/src/coaching-gps-screen.mjs');
+  const map=mountedGpsMap(document.querySelector('[data-gps-map]')).map;
+  return {center:map.getCenter(),zoom:map.getZoom(),touch:map.touchZoom.enabled(),drag:map.dragging.enabled()};
+ });
+ const initialView=await mapView();
+ assert.equal(initialView.touch,true);
+ assert.equal(initialView.drag,true);
+ await page.getByRole('button',{name:'Zoom arrière',exact:true}).tap();
+ await page.clock.runFor(450);
+ assert.equal((await mapView()).zoom,initialView.zoom-1);
+ await page.getByRole('button',{name:'Zoom avant',exact:true}).tap();
+ await page.clock.runFor(450);
+ assert.equal((await mapView()).zoom,initialView.zoom);
+ const beforeDrag=await mapView();
+ await page.mouse.move(110,390);
+ await page.mouse.down();
+ await page.mouse.move(180,420,{steps:10});
+ await page.mouse.up();
+ await page.clock.runFor(750);
+ assert.notDeepEqual((await mapView()).center,beforeDrag.center);
+ const touch=await page.context().newCDPSession(page);
+ const touchPoints=(left,right)=>[{x:left,y:480,id:0},{x:right,y:480,id:1}];
+ await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:touchPoints(124,174)});
+ for(const spread of [10,20,30,40]){
+  await touch.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:touchPoints(124-spread,174+spread)});
+  await page.clock.runFor(35);
+ }
+ await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+ await page.clock.runFor(550);
+ const chosenView=await mapView();
+ assert.ok(chosenView.zoom>beforeDrag.zoom);
+
  frame={status:'live',phase:'LAYING',reference:[[first,third]],poseGps:gps([first,second]),search:[]};
  await page.clock.fastForward(5100);
  await page.getByText('Pose en cours',{exact:false}).first().waitFor();
@@ -61,7 +94,13 @@ try{
  assert.ok(await page.locator('.leaflet-overlay-pane path[stroke="#62c6e5"]').count()>=1);
  assert.equal(await page.locator('form,video').count(),0);
  assert.equal(await page.getByRole('button',{name:'Caméra',exact:true}).isDisabled(),true);
- assert.equal(await page.locator('button:not(:disabled)').count(),0);
+ assert.deepEqual(await mapView(),chosenView);
+ assert.deepEqual(await page.locator('button:not(:disabled)').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label'))),['Recentrer sur la piste']);
+ await page.getByRole('button',{name:'Recentrer sur la piste',exact:true}).tap();
+ const recentered=await mapView();
+ assert.equal(recentered.zoom,initialView.zoom);
+ assert.ok(Math.abs(recentered.center.lat-initialView.center.lat)<0.00002);
+ assert.ok(Math.abs(recentered.center.lng-initialView.center.lng)<0.00002);
  frame={status:'closed'};
  await page.clock.fastForward(5100);
  await page.getByText('La démonstration est terminée ou ce lien est fermé.',{exact:true}).waitFor();
@@ -76,8 +115,8 @@ try{
  await page.getByText('Tracé intégré · Parcours prévu',{exact:true}).waitFor();
  const zoom=await page.locator('img.leaflet-tile').first().evaluate(tile=>Number(new URL(tile.src).searchParams.get('TILEMATRIX')));
  assert.ok(zoom>=16,`A distant pose must not zoom away from the planned course (zoom ${zoom})`);
- assert.equal(await page.getByRole('button',{name:'Recentrer sur ma position',exact:true}).isDisabled(),true);
- assert.equal(await page.locator('.leaflet-control-zoom').count(),0);
+ assert.equal(await page.getByRole('button',{name:'Recentrer sur la piste',exact:true}).isEnabled(),true);
+ assert.equal(await page.locator('.leaflet-control-zoom').count(),1);
 
  failMap=true;
  await page.reload();
