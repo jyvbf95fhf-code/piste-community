@@ -1,6 +1,7 @@
 const tokenKey='piste.coaching-guest-demo.token';
 const accessKey='piste.coaching-guest-demo.preview';
-if(typeof window!=='undefined'){
+const preview=typeof window!=='undefined'&&window.location.hostname.endsWith('-projects.vercel.app');
+if(preview){
  const access=new URLSearchParams(window.location.search).get('demo_access');
  if(access&&/^[A-Za-z0-9_-]{12,100}$/.test(access))window.sessionStorage.setItem(accessKey,access);
 }
@@ -51,7 +52,7 @@ export function createCoachingGuestDemoControls({getAccessToken}){
   }
   if(ownToken){
    const url=new URL('/coaching-demo.html',window.location.origin);
-   const access=window.sessionStorage.getItem(accessKey);
+   const access=preview&&window.sessionStorage.getItem(accessKey);
    if(access)url.searchParams.set('_vercel_share',access);
    url.hash=ownToken;
    const link=document.createElement('a');
@@ -89,8 +90,7 @@ export function createCoachingGuestDemoControls({getAccessToken}){
  function mount(sheet,profile,projection){
   panel?.remove();
   panel=null;
-  if(window.location.hostname==='piste-community-v2-premium.vercel.app'||
-     profile?.admin_role!=='owner_admin'||!projection||projection.ownerId!==profile.id||
+  if(profile?.admin_role!=='owner_admin'||!projection||projection.ownerId!==profile.id||
      projection.role!=='coach'||projection.mode!=='normal'||!['prepared','gpx'].includes(projection.traceType)){
    key=null;context=null;return;
   }

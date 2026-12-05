@@ -73,8 +73,9 @@ try{
  assert.equal(await page.locator('.leaflet-control-zoom').count(),0);
 
  const owner=await browser.newPage();
+ const productionOrigin='https://piste-community-v2-premium.vercel.app';
  const actions=[];
- await owner.route(`${origin}/**`,async route=>{
+ await owner.route(`${productionOrigin}/**`,async route=>{
   const {pathname}=new URL(route.request().url());
   if(pathname==='/api/coaching-guest-demo'){
    const body=route.request().postDataJSON();
@@ -85,7 +86,7 @@ try{
   if(pathname==='/src/coaching-guest-demo-controls.mjs')return route.fulfill({contentType:'text/javascript',body:await readFile(new URL('..'+pathname,import.meta.url))});
   return route.fulfill({contentType:'text/html',body:'<main><section><header class="session-panel-heading"><h2>Session</h2></header></section></main>'});
  });
- await owner.goto(`${origin}/new-session`);
+ await owner.goto(`${productionOrigin}/new-session?demo_access=unexpected-preview-link`);
  await owner.evaluate(async()=>{
   const {createCoachingGuestDemoControls}=await import('/src/coaching-guest-demo-controls.mjs');
   const controls=createCoachingGuestDemoControls({getAccessToken:async()=> 'owner-fixture'});
@@ -102,7 +103,10 @@ try{
  });
  await owner.getByRole('button',{name:'Créer le lien invité',exact:true}).click();
  await owner.getByText('Lien actif pour cette séance.',{exact:true}).waitFor();
- assert.equal(new URL(await owner.getByRole('link',{name:'Ouvrir le lien invité'}).getAttribute('href')).hash,'#'+token);
+ const link=new URL(await owner.getByRole('link',{name:'Ouvrir le lien invité'}).getAttribute('href'));
+ assert.equal(link.origin,productionOrigin);
+ assert.equal(link.search,'');
+ assert.equal(link.hash,'#'+token);
  assert.deepEqual(actions,[{action:'status',sessionId:'created-session'},{action:'create',sessionId:'created-session'}]);
  console.log('The administrator explicitly creates a guest link inside the selected Coaching session.');
 }finally{

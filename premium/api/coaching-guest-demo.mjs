@@ -34,7 +34,7 @@ async function getIdentity(authorization){
 export default async function handler(req,res){
  res.setHeader('Cache-Control','no-store');
  const secret=process.env.SUPABASE_V2_SERVICE_ROLE_KEY;
- if(process.env.VERCEL_ENV!=='preview'||!secret)return res.status(404).json({error:'Démo indisponible.'});
+ if(!['preview','production'].includes(process.env.VERCEL_ENV)||!secret)return res.status(404).json({error:'Démo indisponible.'});
  if(req.method!=='POST')return res.status(405).json({error:'Méthode invalide.'});
  try{
   const handle=createCoachingGuestDemo({repository:makeRepository(secret),getIdentity});
