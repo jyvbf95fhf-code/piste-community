@@ -10,7 +10,7 @@ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const hashDemoToken=token=>createHash('sha256').update(token).digest('hex');
 export const makeDemoToken=()=>randomBytes(32).toString('base64url');
 
-function guestGeometry(segments){
+function guestGeometry(segments,format=(latitude,longitude)=>[latitude,longitude]){
  if(!Array.isArray(segments))return [];
  return segments.flatMap(segment=>{
   if(!Array.isArray(segment))return [];
@@ -20,10 +20,18 @@ function guestGeometry(segments){
    if(!point||point.space&&point.space!=='wgs84')return [];
    const latitude=point.latitude??point.y,longitude=point.longitude??point.x;
    return Number.isFinite(latitude)&&Math.abs(latitude)<=90&&Number.isFinite(longitude)&&Math.abs(longitude)<=180
-    ?[[latitude,longitude]]:[];
+    ?[format(latitude,longitude,point)]:[];
   });
   return points.length?[points]:[];
  });
+}
+
+const metric=value=>Number.isFinite(value)&&value>=0?value:0;
+function guestGps(track){
+ if(track?.provenance!=='device-geolocation')return null;
+ return {sessionId:'guest-demo',provenance:track.provenance,phase:track.phase,distanceM:metric(track.distanceM),elapsedMs:metric(track.elapsedMs),
+  segments:guestGeometry(track.segments,(latitude,longitude,point)=>({latitude,longitude,accuracy:metric(point.accuracy),
+   timestamp:metric(point.timestamp),...(point.trackingState==='paused'?{trackingState:'paused'}:{})}))};
 }
 
 export function projectGuestDemo(row,ownerId,now){
@@ -38,7 +46,10 @@ export function projectGuestDemo(row,ownerId,now){
   reference:guestGeometry(reference?.provenance==='prepared-geographic'?reference.segments:[]),
   referenceProposed:!!proposed,
   pose:guestGeometry(view.pose?.provenance==='device-geolocation'?view.pose.segments:[]),
-  search:guestGeometry(view.search?.provenance==='device-geolocation'?view.search.segments:[])};
+  search:guestGeometry(view.search?.provenance==='device-geolocation'?view.search.segments:[]),
+  poseGps:guestGps(view.pose),searchGps:guestGps(view.search),
+  searchActiveMs:Number.isFinite(view.searchActiveMs)?metric(view.searchActiveMs):null,
+  trackingState:view.trackingState==='paused'?'paused':'active'};
 }
 
 function active(row,now){

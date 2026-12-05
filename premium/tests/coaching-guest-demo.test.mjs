@@ -67,8 +67,9 @@ for(const type of ['prepared','gpx'])test(`guest follows the coach's ${type} ses
  assert.equal(searching.phase,'SEARCH_RUNNING');
  assert.deepEqual(searching.pose,[[[48.2,7.7]]]);
  assert.deepEqual(searching.search,[[[48.2,7.7]]]);
- assert.deepEqual(Object.keys(searching).sort(),['phase','pose','reference','referenceProposed','search','status']);
- assert.doesNotMatch(JSON.stringify(searching),/PRIVATE|account-|accuracy/);
+ assert.equal(searching.poseGps.segments[0][0].timestamp,start+1000);
+ assert.equal(searching.searchGps.segments[0][0].timestamp,start+4000);
+ assert.doesNotMatch(JSON.stringify(searching),/PRIVATE|account-/);
  coaching.send(driver,'finish-search',{},5000);
  assert.deepEqual((await demo.watch()).body,{status:'closed'});
  assert.equal((await demo.call({action:'status'},owner)).body.status,'closed');

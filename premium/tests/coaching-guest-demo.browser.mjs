@@ -10,6 +10,7 @@ let frame={status:'waiting'};
 let watches=0;
 try{
  await page.clock.install();
+ await page.route('https://api.open-meteo.com/**',route=>route.fulfill({json:{current:{time:Math.floor(Date.now()/1000),wind_speed_10m:14,wind_direction_10m:260}}}));
  await page.route('https://data.geopf.fr/**',route=>route.fulfill({status:200,contentType:'image/png',
   body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0y8AAAAASUVORK5CYII=','base64')}));
  await page.route(`${origin}/**`,async route=>{
@@ -26,45 +27,49 @@ try{
  });
  await page.goto(`${origin}/coaching-demo.html#${token}`);
  await page.getByText('En attente du début de la séance.',{exact:false}).waitFor();
- assert.equal(await page.locator('[data-demo-map-panel]').isVisible(),false);
+ assert.equal(await page.locator('[data-gps-map]').count(),0);
  const first=[48.2,7.7],second=[48.201,7.701],third=[48.202,7.702];
+ const lastTime=Date.now()-4000;
+ const gps=points=>({sessionId:'guest-demo',provenance:'device-geolocation',phase:'finished',distanceM:200,elapsedMs:3000,
+  segments:[points.map(([latitude,longitude],index)=>({latitude,longitude,accuracy:5,timestamp:lastTime+index*1000}))]});
  frame={status:'live',phase:'PREPARATION',referenceProposed:true,reference:[[first,third]],pose:[],search:[]};
  await page.clock.fastForward(5100);
- await page.getByText('Parcours proposé',{exact:true}).waitFor();
- assert.equal(await page.locator('[data-demo-map-panel]').isVisible(),true);
+ await page.getByText('Tracé proposé',{exact:true}).waitFor();
  await page.locator('img.leaflet-tile[src*="ORTHOIMAGERY.ORTHOPHOTOS"]').first().waitFor({state:'attached'});
- assert.equal(await page.getByText('Tracé proposé',{exact:true}).isVisible(),true);
  assert.equal(await page.getByRole('button',{name:'Session',exact:false}).isDisabled(),true);
- assert.equal(await page.getByRole('button',{name:'Couloir olfactif',exact:true}).isDisabled(),true);
- assert.equal(await page.locator('.guest-point-label').count(),2);
- assert.ok((await page.locator('.leaflet-overlay-pane svg').boundingBox()).width>300);
- const map=await page.locator('[data-demo-map]').elementHandle();
- frame={status:'live',phase:'LAYING',reference:[[first,third]],pose:[[first,second]],search:[]};
+ assert.equal(await page.getByRole('button',{name:'Couloir olfactif',exact:false}).isDisabled(),true);
+ assert.equal(await page.locator('.gps-endpoint-marker').count(),2);
+ const map=await page.locator('[data-gps-map]').elementHandle();
+ assert.ok((await map.boundingBox()).height>=835);
+ frame={status:'live',phase:'LAYING',reference:[[first,third]],poseGps:gps([first,second]),search:[]};
  await page.clock.fastForward(5100);
- await page.getByText('Pose de la piste en cours',{exact:true}).waitFor();
- assert.ok(await page.locator('.leaflet-overlay-pane path').count()>=3);
- frame={...frame,phase:'SEARCH_RUNNING',search:[[first,second]]};
+ await page.getByText('Pose en cours',{exact:false}).first().waitFor();
+ await page.locator('.leaflet-gpsCorridor-pane path').first().waitFor({state:'attached'});
+ assert.ok(await page.locator('.leaflet-overlay-pane path[stroke="#63ff70"]').count()>=1);
+ assert.ok(await page.locator('.leaflet-overlay-pane path[stroke="#ff405d"]').count()>=1);
+ frame={...frame,phase:'SEARCH_RUNNING',searchGps:gps([first,second])};
  await page.clock.fastForward(5100);
- await page.getByText('Piste relevée par le conducteur',{exact:true}).waitFor();
- assert.equal(await page.locator('[data-demo-map]').evaluate((node,initial)=>node===initial,map),true);
+ await page.getByText('Recherche en cours',{exact:false}).first().waitFor();
+ assert.equal(await page.locator('[data-gps-map]').evaluate((node,initial)=>node===initial,map),true);
+ assert.ok(await page.locator('.leaflet-overlay-pane path[stroke="#62c6e5"]').count()>=1);
  assert.equal(await page.locator('form,video').count(),0);
  assert.equal(await page.getByRole('button',{name:'Caméra',exact:true}).isDisabled(),true);
  assert.equal(await page.locator('button:not(:disabled)').count(),0);
  frame={status:'closed'};
  await page.clock.fastForward(5100);
  await page.getByText('La démonstration est terminée ou ce lien est fermé.',{exact:true}).waitFor();
- assert.equal(await page.locator('[data-demo-map-panel]').isVisible(),false);
+ assert.equal(await page.locator('[data-gps-map]').count(),0);
  const requestsAtEnd=watches;
  await page.clock.fastForward(18000);
  assert.equal(watches,requestsAtEnd);
 
  const distant=[48.56,7.7];
- frame={status:'live',phase:'TRACK_FINISHED',reference:[[first,third]],pose:[[distant]],search:[]};
+ frame={status:'live',phase:'TRACK_FINISHED',reference:[[first,third]],poseGps:gps([distant]),search:[]};
  await page.reload();
- await page.getByText('Piste posée · le conducteur se prépare',{exact:true}).waitFor();
+ await page.getByText('Tracé intégré · Parcours prévu',{exact:true}).waitFor();
  const zoom=await page.locator('img.leaflet-tile').first().evaluate(tile=>Number(new URL(tile.src).searchParams.get('TILEMATRIX')));
  assert.ok(zoom>=16,`A distant pose must not zoom away from the planned course (zoom ${zoom})`);
- assert.equal(await page.getByRole('button',{name:'Recentrer',exact:true}).isDisabled(),true);
+ assert.equal(await page.getByRole('button',{name:'Recentrer sur ma position',exact:true}).isDisabled(),true);
  assert.equal(await page.locator('.leaflet-control-zoom').count(),0);
 
  const owner=await browser.newPage();

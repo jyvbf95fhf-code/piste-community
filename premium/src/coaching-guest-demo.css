@@ -1,133 +1,22 @@
-:root {
- color-scheme:dark;
- background:#08151e;
- color:#f0f5f7;
- font:16px/1.45 system-ui,sans-serif;
-}
-body { margin:0; }
-[hidden] { display:none !important; }
-.guest-demo {
- --side:clamp(14px,3vw,30px);
- position:relative;
- isolation:isolate;
- min-height:100dvh;
- background:radial-gradient(ellipse at 50% 30%,#1d3345,#08151e 75%);
-}
-.guest-map-surface { position:absolute; inset:0; z-index:0; }
-[data-demo-map] { position:absolute; inset:0; z-index:0; background:#142935; }
-.guest-map-surface::after {
- position:absolute;
- inset:0;
- z-index:1;
- pointer-events:none;
- content:'';
- background:linear-gradient(180deg,#071620de 0%,#0716204d 22%,transparent 42%,transparent 65%,#071620a8 83%,#071620ed 100%);
-}
-.guest-coach-heading {
- position:relative;
- z-index:2;
- display:flex;
- justify-content:space-between;
- gap:12px;
- padding:calc(env(safe-area-inset-top,0px) + 18px) var(--side) 8px;
-}
-.guest-eyebrow {
- margin:0 0 4px;
- color:#d5e0e8;
- font-size:11px;
- font-weight:700;
- letter-spacing:.14em;
- text-transform:uppercase;
-}
-.guest-coach-heading h1 { margin:0; font-size:clamp(20px,4vw,36px); line-height:1.15; }
-.guest-phase { margin:6px 0 0; color:#e4edf3; font-size:clamp(13px,3.8vw,17px); text-shadow:0 1px 5px #06121a; }
-.guest-reference,.guest-readonly,.guest-session {
- border:1px solid #6f8998;
+html,body { margin:0; overflow:hidden; background:#0b1c28; }
+body .app-shell { width:100%; min-height:100dvh; max-width:none; background:#0b1c28; }
+#guest-coaching { padding:0; }
+.guest-waiting { padding:calc(env(safe-area-inset-top,0px) + 32px) 18px; color:#e7edf3; }
+.guest-waiting h1 { margin:.25rem 0 1rem; }
+.guest-readonly {
+ position:fixed;
+ z-index:90;
+ top:calc(env(safe-area-inset-top,0px) + 59px);
+ right:16px;
+ padding:2px 8px;
+ border:1px solid #9dbad66b;
  border-radius:999px;
- background:#112737ed;
-}
-.guest-reference { display:table; margin:9px 0 0; padding:6px 10px; color:#f1d48b; font-size:13px; }
-.guest-top-actions { display:grid; justify-items:end; align-content:start; gap:7px; }
-.guest-readonly { padding:4px 9px; white-space:nowrap; font-size:11px; }
-.guest-session { padding:7px 10px; white-space:nowrap; }
-.guest-session:disabled,.guest-options:disabled,.guest-terrain-actions button:disabled,.guest-map-tools button:disabled {
- color:#e1e9ee;
- opacity:1;
- cursor:default;
- font:inherit;
-}
-.guest-session:disabled { font-size:13px; }
-.guest-map-tools {
- position:absolute;
- z-index:3;
- right:var(--side);
- top:clamp(145px,36dvh,350px);
- display:grid;
- gap:7px;
-}
-.guest-map-tools button,.guest-terrain-actions button span {
- display:grid;
- place-items:center;
- width:clamp(38px,6dvh,50px);
- height:clamp(38px,6dvh,50px);
- border:1px solid #567083;
- border-radius:50%;
- background:#102a3bec;
- box-shadow:0 3px 8px #0005;
-}
-.guest-map-tools svg,.guest-terrain-actions svg { width:21px; height:21px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
-.guest-sun { color:#ffd568; font-size:23px; line-height:1; }
-.guest-coach-footer {
- position:absolute;
- z-index:2;
- right:var(--side);
- bottom:calc(env(safe-area-inset-bottom,0px) + 25px);
- left:var(--side);
- display:grid;
- justify-items:center;
- gap:6px;
-}
-.guest-terrain-actions { display:flex; justify-content:center; gap:15px; }
-.guest-terrain-actions button {
- display:grid;
- justify-items:center;
- gap:2px;
- border:0;
- background:none;
- padding:0;
-}
-.guest-terrain-actions button:disabled { font-size:12px; }
-.guest-demo ul {
- display:flex;
- flex-wrap:wrap;
- justify-content:center;
- gap:4px 11px;
- margin:3px 0;
- padding:5px 9px;
- border-radius:12px;
- background:#071c2bbd;
- list-style:none;
+ background:#0b202aeb;
+ color:#f0f7fa;
  font-size:11px;
 }
-.guest-demo li::before { content:''; display:inline-block; width:12px; height:4px; background:var(--line-color); margin-right:4px; vertical-align:middle; }
-.guest-route { --line-color:#7eea5f; }
-.guest-pose { --line-color:#32c9ff; }
-.guest-search { --line-color:#fa7b63; }
-.guest-options { padding:3px 10px; border:0; background:transparent; }
-.guest-options:disabled { font-size:12px; }
-[data-demo-map-status] { color:#def0fa; margin:0; font-size:12px; text-align:center; }
-.guest-point-label {
- display:grid;
- place-items:center;
- width:23px;
- height:23px;
- box-sizing:border-box;
- border:2px solid currentColor;
- border-radius:50%;
- background:#0b1c28;
- font-weight:700;
- font-size:12px;
-}
-.guest-point-start { color:#7eea5f; }
-.guest-point-end { color:#fa7b63; }
-[data-demo-map] .leaflet-control-attribution { position:relative; z-index:2; font-size:9px; }
+#guest-coaching [data-gps-live] button:disabled { opacity:1; cursor:default; }
+#guest-coaching .gps-tools { pointer-events:none; }
+#guest-coaching .gps-tools > button { border:0; background:none; color:inherit; font:inherit; }
+#guest-coaching .guest-corridor-on { color:#bca7ef; }
+#guest-coaching .guest-corridor-notice { margin-top:auto; }
