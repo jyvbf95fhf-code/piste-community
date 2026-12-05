@@ -1,5 +1,6 @@
 import {GPS_BASE_LAYERS} from './coaching-gps-screen.mjs';
 const mounted=new Map();
+const boundExpand=new WeakSet();
 let overlay=null;
 let escapeHandler=null;
 function paint(element,L,geometry,{fullscreen=false}={}){
@@ -35,8 +36,8 @@ function paint(element,L,geometry,{fullscreen=false}={}){
  const switchLayer=id=>{const next=GPS_BASE_LAYERS[id];if(!next)return;const newTiles=L.tileLayer(next.url,{maxZoom:next.maxZoom,attribution:next.attribution});newTiles.addTo(map);map.removeLayer(tiles);tiles=newTiles;};
  return {map,switchLayer};
 }
-function closeOverlay(){if(escapeHandler){document.removeEventListener('keydown',escapeHandler);escapeHandler=null;}if(!overlay)return;overlay.row.map.remove();overlay.element.remove();overlay=null;}
-function openOverlay(element,L){
+function closeOverlay(){if(escapeHandler){document.removeEventListener('keydown',escapeHandler);escapeHandler=null;}if(!overlay)return;const {row,element,trigger}=overlay;overlay=null;row.map.remove();element.remove();if(trigger.isConnected)trigger.focus({preventScroll:true});}
+function openOverlay(element,L,trigger){
  closeOverlay();let geometry;try{geometry=JSON.parse(element.dataset.communityMap);}catch{return;}
  const panel=document.createElement('section');panel.className='community-map-fullscreen';panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-label','Carte de la publication en grand écran');
  const toolbar=document.createElement('div');toolbar.className='community-map-fullscreen-toolbar';
@@ -49,24 +50,29 @@ function openOverlay(element,L){
  const attachment=element.closest('.community-attachment');
  const fields=[...attachment?.querySelectorAll('.community-attachment-copy span')||[]].filter(el=>/Distance|Âge de piste|Durée|Temps|Délai/i.test(el.textContent||''));
  for(const field of fields){const item=document.createElement('span');item.textContent=field.textContent;stats.append(item);}
- const present=fields.map(el=>el.textContent||'').join(' ').toLowerCase();
+ const present=fields.filter(el=>!el.textContent?.startsWith('Temps de pause')).map(el=>el.textContent||'').join(' ').toLowerCase();
  for(const [label,pattern] of [['Durée',/durée|temps/],['Délai',/délai|âge de piste/]]){
   if(!pattern.test(present)){const item=document.createElement('span');item.textContent=label+' : non renseigné';stats.append(item);}
  }
  const corridor=document.createElement('span');corridor.textContent=geometry.corridor?.polygons?.length?'Couloir olfactif estimé · données explicitement partagées':'Couloir olfactif : indisponible dans les données partagées';stats.append(corridor);
  panel.append(mapElement,toolbar,stats);document.body.append(panel);
- overlay={element:panel,row:paint(mapElement,L,geometry,{fullscreen:true})};
+ overlay={element:panel,source:element,trigger,row:paint(mapElement,L,geometry,{fullscreen:true})};
+ close.focus({preventScroll:true});
  requestAnimationFrame(()=>overlay?.row.map.invalidateSize());
  escapeHandler=e=>{if(e.key==='Escape')closeOverlay();};document.addEventListener('keydown',escapeHandler);
 }
 export function mountCommunityMaps(root=globalThis.document,{L=globalThis.L,IntersectionObserver=globalThis.IntersectionObserver}={}){
+ if(overlay&&!overlay.source.isConnected)closeOverlay();
  for(const [element,row] of mounted)if(!element.isConnected){row.observer?.disconnect();row.map?.remove();mounted.delete(element);}
  for(const element of root.querySelectorAll('[data-community-map]')){
+  const button=element.parentElement?.querySelector('[data-community-map-expand]');
+  if(button&&!boundExpand.has(button)){
+   boundExpand.add(button);
+   button.addEventListener('click',()=>{if(L)openOverlay(element,L,button);});
+  }
   if(mounted.has(element))continue;const row={};mounted.set(element,row);
   const mount=()=>{if(!element.isConnected||row.map)return;let geometry;try{geometry=JSON.parse(element.dataset.communityMap);}catch{return;}if(!L){element.textContent='Carte indisponible. Réessayez après actualisation.';return;}
    row.map=paint(element,L,geometry).map;row.map.invalidateSize();};
-  const button=document.createElement('button');button.type='button';button.className='community-map-expand';button.textContent='⛶ Agrandir la carte';button.addEventListener('click',()=>openOverlay(element,L));
-  element.parentElement?.insertBefore(button,element.nextSibling);
   if(IntersectionObserver){row.observer=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting)){row.observer.disconnect();mount();}},{rootMargin:'200px'});row.observer.observe(element);}else mount();
  }
 }

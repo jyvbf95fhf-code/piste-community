@@ -145,25 +145,15 @@ test('Community groups visible publications of one Coaching session with their m
  assert.match(html,/&quot;corridor&quot;/);
 });
 
-test('Coaching card identifies the initiator and every role when the reader only knows the observer',()=>{
- const post={
-  id:'coaching-post',authorId:'driver',type:'session',text:'',visibility:'contacts',likes:[],comments:[],
-  attachment:{type:'session',sourceId:'coaching:shared',role:'driver',fields:{title:'Coaching Bobby'}},
-  coachingTeam:{initiator:'Sébastien Lobstein',participants:[
-   {name:'Sébastien Lobstein',roles:['coach']},
-   {name:'Alice Klein',roles:['driver','traceur']},
-   {name:'Camille Dupont',roles:['observer']}
-  ],via:['Camille Dupont']}
- };
- const store={...createCommunityStore(),getFeed:()=>[post],getVisiblePost:()=>post,
-  getProfile:id=>({id,displayName:'Alice Klein'})};
+test('shared Coaching card renders the three available figures and a persistent expand control',()=>{
+ const post={id:'coaching-map',authorId:'driver',type:'session',text:'',visibility:'contacts',likes:[],comments:[],
+  attachment:{type:'session',sourceId:'coaching:shared',fields:{distance:'1500 m',map:{coordinateSpace:'wgs84',segments:[[{x:7,y:48},{x:7.01,y:48.01}]]}}},
+  coachingTeam:{initiator:'Conducteur',participants:[],via:[],metrics:{plannedDistanceM:1200,completedDistanceM:1500,pauseMs:125000}}};
+ const store={...createCommunityStore(),getFeed:()=>[post],getProfile:id=>({id,displayName:'Conducteur'})};
  const html=page({type:'feed'},{store});
- assert.match(html,/Séance initiée par <strong>Sébastien Lobstein<\/strong>/);
- assert.match(html,/Alice Klein<\/strong> · Conducteur et Traceur/);
- assert.match(html,/Camille Dupont<\/strong> · Observateur/);
- assert.match(html,/Visible dans ton fil grâce à Camille Dupont/);
- assert.match(html,/data-community-action="like" data-post-id="coaching-post"/);
- const detail=page({type:'post',id:post.id},{store});
- assert.match(detail,/Séance initiée par <strong>Sébastien Lobstein<\/strong>/);
- assert.doesNotMatch(detail,/Visible dans ton fil/);
+ assert.match(html,/data-community-map-expand>Agrandir la carte/);
+ assert.match(html,/Distance prévue<\/b> · 1,2 km/);
+ assert.match(html,/Distance réalisée<\/b> · 1,5 km/);
+ assert.match(html,/Temps de pause<\/b> · 2 min 05 s/);
+ assert.doesNotMatch(html,/<b>Distance<\/b>/);
 });

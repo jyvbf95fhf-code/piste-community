@@ -23,20 +23,35 @@ function dogCard(dog){
  return `<a class="community-dog-card" href="${dogUrl(dog.id)}">${DogPhotoMarkup(dog,'community-dog-photo')}<span><strong>${e(dog.name)}</strong><small>${e(labels.length?labels.join(' · '):'Discipline indisponible')}</small></span></a>`;
 }
 function visibilityBadge(value){return `<span class="community-visibility">${e(visibilityLabels[value]||'Visibilité indisponible')}</span>`;}
-function attachmentMarkup(attachment){
+const meters=new Intl.NumberFormat('fr-FR',{maximumFractionDigits:2});
+const distanceLabel=value=>value<1000?`${Math.round(value)} m`:`${meters.format(value/1000)} km`;
+function coachingMetricMarkup(metrics){
+ const values=[
+  ['Distance prévue',metrics?.plannedDistanceM,distanceLabel],
+  ['Distance réalisée',metrics?.completedDistanceM,distanceLabel],
+  ['Temps de pause',metrics?.pauseMs,value=>{
+   const seconds=Math.floor(value/1000);
+   return seconds<60?`${seconds} s`:`${Math.floor(seconds/60)} min ${String(seconds%60).padStart(2,'0')} s`;
+  }]
+ ];
+ return values.filter(([,value])=>Number.isFinite(value)&&value>=0).map(([label,value,format])=>
+  `<span><b>${label}</b> · ${e(format(value))}</span>`).join('');
+}
+function attachmentMarkup(attachment,metrics){
  if(!attachment?.fields)return '';
  const fields=attachment.fields,entries=[];
- for(const field of ['title',...COMMUNITY_SHARE_FIELDS]){const value=fields[field];if(value===undefined)continue;
+ for(const field of ['title',...COMMUNITY_SHARE_FIELDS]){const value=fields[field];if(value===undefined||field==='distance'&&Number.isFinite(metrics?.completedDistanceM))continue;
   const legacyMinutes=field==='trackAge'&&typeof value==='string'?value.match(/^(\d+) min$/):null;
   if(legacyMinutes){entries.push(`<span><b>Âge de piste</b> · ${e(formatTrackAge(Number(legacyMinutes[1])*60))}</span>`);continue;}
   if(field==='dog')entries.push(`<span><b>Chien</b> · ${e(value.name||'Aucune donnée disponible')}</span>`);else if(field!=='map'&&field!=='points')entries.push(`<span><b>${e(fieldLabels[field]||field)}</b> · ${e(String(value))}</span>`);}
  let trace='';
  if(fields.map?.paths?.length){trace=fields.map.paths.map(path=>`<path d="${e(path.d)}"></path>`).join('');}
  else if(fields.points?.length>1){const groups=[];for(const point of fields.points){if(!groups.length||point.breakBefore)groups.push([]);groups.at(-1).push(point);}trace=groups.filter(group=>group.length>1).map(group=>`<path d="${group.map((point,index)=>`${index?'L':'M'} ${point.x} ${point.y}`).join(' ')}"></path>`).join('');}
- const realMap=fields.map?.coordinateSpace==='wgs84'&&(fields.map.segments?.length||fields.map.poseSegments?.length)?`<div class="community-real-map" data-community-map="${e(JSON.stringify(fields.map))}" role="region" aria-label="Carte de la piste partagée"></div>`:'';
+ const realMap=fields.map?.coordinateSpace==='wgs84'&&(fields.map.segments?.length||fields.map.poseSegments?.length)?`<div class="community-real-map" data-community-map="${e(JSON.stringify(fields.map))}" role="region" aria-label="Carte de la piste partagée"></div><button type="button" class="community-map-expand" data-community-map-expand>Agrandir la carte</button>`:'';
  const map=realMap|| (trace?`<svg class="community-trace-map" viewBox="0 0 360 260" role="img" aria-label="Aperçu de tracé partagé en lecture seule"><path class="community-map-grid" d="M0 65h360M0 130h360M0 195h360M90 0v260M180 0v260M270 0v260"></path><g>${trace}</g></svg>`:'');
- if(!entries.length&&!map)return '';
- return `<section class="community-attachment" aria-label="Données choisies pour le partage"><div class="community-attachment-copy">${entries.join('')}</div>${map}<small>Lecture seule · données explicitement partagées</small></section>`;
+ const coachingMetrics=coachingMetricMarkup(metrics);
+ if(!entries.length&&!map&&!coachingMetrics)return '';
+ return `<section class="community-attachment" aria-label="Données choisies pour le partage"><div class="community-attachment-copy">${entries.join('')}${coachingMetrics}</div>${map}<small>Lecture seule · données explicitement partagées</small></section>`;
 }
 const teamRoles={driver:'Conducteur',traceur:'Traceur',coach:'Coach',observer:'Observateur'};
 function sharedCoachingCards(posts){
@@ -59,7 +74,9 @@ function sharedCoachingCards(posts){
   if(card.team.length<2)return card;
   const post=card.team.find(post=>post.attachment.role==='driver')||card.team.find(post=>post.attachment.fields?.map?.poseSegments?.length)||card.post;
   const fields={...post.attachment.fields};
+  const metrics={...post.coachingTeam?.metrics};
   for(const entry of card.team){
+   for(const [key,value] of Object.entries(entry.coachingTeam?.metrics||{}))metrics[key]??=value;
    const shared=entry.attachment.fields;
    if(!shared)continue;
    for(const field of ['title','dog','distance','trackAge'])fields[field]??=shared[field];
@@ -71,7 +88,7 @@ function sharedCoachingCards(posts){
     corridor:fields.map.corridor?.polygons?.length?fields.map.corridor:shared.map.corridor
    };
   }
-  return {...card,post:{...post,attachment:{...post.attachment,fields}}};
+  return {...card,post:{...post,...(post.coachingTeam?{coachingTeam:{...post.coachingTeam,metrics}}:{}),attachment:{...post.attachment,fields}}};
  });
 }
 function coachingTeamMarkup(team,showReason){
@@ -97,7 +114,7 @@ function postCard(post,store,dogs,{detail=false,shareMode='post',team=[]}={}){
   const member=store.getProfile(entry.authorId),role=teamRoles[entry.attachment.role];
   return `<li><a href="/community/post/${encodeURIComponent(entry.id)}">${e(member?.displayName||'Membre')}${role?` · ${e(role)}`:''}</a></li>`;
  }).join('')}</ul>`:'';
- const body=`${photo}${text}${dog?dogCard(dog):''}${teamLinks}${attachmentMarkup(post.attachment)}`;
+ const body=`${photo}${text}${dog?dogCard(dog):''}${teamLinks}${attachmentMarkup(post.attachment,coachingTeam?.metrics)}`;
  const menu=`<details class="community-post-menu"><summary aria-label="Actions de modération">···</summary><div>${htmlButton('report-post','Signaler',`data-post-id="${e(post.id)}"`)}${htmlButton('hide-post','Masquer',`data-post-id="${e(post.id)}"`)}${post.authorId===store.viewerId&&post.attachment?.type==='session'&&post.visibility!=='private'&&store.makeOwnPostPrivate?htmlButton('make-private','Rendre privée',`data-post-id="${e(post.id)}"`):''}${post.authorId===store.viewerId?htmlButton('delete-post','Supprimer ma publication',`data-post-id="${e(post.id)}"`):''}</div></details>`;
  const actions=`<div class="community-post-actions">${htmlButton('like',liked?'Ne plus aimer':'J’aime',`data-post-id="${e(post.id)}" aria-pressed="${liked}"`)}<span class="community-like-count">${post.likes.length} J’aime</span><a class="community-comment-link" href="/community/post/${encodeURIComponent(post.id)}">${post.comments.length} commentaire${post.comments.length===1?'':'s'}</a><button type="button" class="button button-subtle" data-community-action="share-post" data-post-id="${e(post.id)}">Partager la publication</button>${post.attachment?.type==='track'?`<button type="button" class="button button-subtle" data-community-action="share-track" data-post-id="${e(post.id)}">Partager la piste</button>`:''}</div>`;
  const commentBlock=detail?`<section class="community-comments"><h2>Commentaires <span>${post.comments.length}</span></h2>${comments?`<ul>${comments}</ul>`:EmptyState('Pas encore de commentaire','Les retours publiés apparaîtront ici.','users')}<form data-community-form="comment" data-post-id="${e(post.id)}"><label for="community-comment-${e(post.id)}">Ajouter un commentaire</label><textarea id="community-comment-${e(post.id)}" name="text" maxlength="600" required></textarea><button class="button button-gold" type="submit">Publier le commentaire</button></form></section>`:'';
