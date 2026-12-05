@@ -1321,6 +1321,10 @@ main { padding-top:8px; }
 .community-post-menu summary { padding:4px 8px; color:var(--theme-text-muted); cursor:pointer; }
 .community-post-menu>div { position:absolute; z-index:2; right:0; display:grid; min-width:190px; padding:8px; border:1px solid var(--theme-border); border-radius:14px; background:var(--theme-surface-raised); box-shadow:0 12px 24px rgba(20,34,46,.16); }
 .community-post-body { display:grid; gap:12px; }
+.community-coaching-credit,.community-coaching-team { display:grid; gap:6px; min-width:0; overflow-wrap:anywhere; }
+.community-coaching-credit small,.community-coaching-team small { color:var(--theme-text-muted); }
+.community-coaching-team { margin:0 16px; }
+.community-coaching-team ul { display:grid; gap:4px; margin:0; padding:0; list-style:none; }
 .community-post-photo { display:block; width:100%; max-height:420px; object-fit:cover; background:var(--theme-canvas-soft); }
 .community-post-text { margin:0; padding:0 16px; color:var(--theme-text); line-height:1.65; white-space:pre-wrap; overflow-wrap:anywhere; }
 .community-post-body>.community-dog-card,.community-post-body>.community-attachment { margin:0 16px; }

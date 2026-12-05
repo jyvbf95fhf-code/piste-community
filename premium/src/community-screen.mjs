@@ -74,12 +74,26 @@ function sharedCoachingCards(posts){
   return {...card,post:{...post,attachment:{...post.attachment,fields}}};
  });
 }
+function coachingTeamMarkup(team,showReason){
+ const participants=team.participants.map(member=>{
+  const roles=member.roles.map(role=>teamRoles[role]).filter(Boolean);
+  return `<li><strong>${e(member.name)}</strong> · ${e(roles.join(' et '))}</li>`;
+ }).join('');
+ const friends=new Intl.ListFormat('fr',{style:'long',type:'conjunction'}).format(team.via);
+ const reason=showReason&&friends?`<small>Visible dans ton fil grâce à ${e(friends)}.</small>`:'';
+ return `<div class="community-coaching-team"><ul class="community-session-team" aria-label="Participants à la séance">${participants}</ul>${reason}</div>`;
+}
 function postCard(post,store,dogs,{detail=false,shareMode='post',team=[]}={}){
  const state=store.getState(),person=store.getProfile(post.authorId)||{id:post.authorId,displayName:'Membre'},dog=selectedDog(dogs,post.dogId),liked=post.likes.includes(store.viewerId);
  const comments=detail?post.comments.map(comment=>{const author=store.getProfile(comment.authorId)||{displayName:'Membre'};return `<li>${profileLink(author)}<p>${e(comment.text)}</p>${comment.authorId===store.viewerId?htmlButton('delete-comment','Supprimer',`data-post-id="${e(post.id)}" data-comment-id="${e(comment.id)}"`):''}</li>`;}).join(''):'';
  const photo=post.photo?`<img class="community-post-photo" src="${e(post.photo)}" alt="Photo terrain partagée" loading="lazy">`:'';
  const text=post.text?`<p class="community-post-text">${e(post.text)}</p>`:'';
- const teamLinks=team.length>1?`<ul class="community-session-team" aria-label="Participants ayant partagé la piste">${team.map(entry=>{
+ const coachingTeam=post.coachingTeam;
+ const authorLabel=coachingTeam?.initiator
+  ?`<div class="community-coaching-credit"><div>Séance initiée par <strong>${e(coachingTeam.initiator)}</strong></div><small>Partagée par <a href="/community/profile/${encodeURIComponent(person.id)}">${e(person.displayName||'Membre')}</a></small></div>`
+  :profileLink(person);
+ const legacyTeam=team.length>1?team:(teamRoles[post.attachment?.role]?[post]:[]);
+ const teamLinks=coachingTeam?coachingTeamMarkup(coachingTeam,post.visibility==='contacts'&&team.length>0&&post.authorId!==store.viewerId):legacyTeam.length?`<ul class="community-session-team" aria-label="Participants ayant partagé la piste">${legacyTeam.map(entry=>{
   const member=store.getProfile(entry.authorId),role=teamRoles[entry.attachment.role];
   return `<li><a href="/community/post/${encodeURIComponent(entry.id)}">${e(member?.displayName||'Membre')}${role?` · ${e(role)}`:''}</a></li>`;
  }).join('')}</ul>`:'';
@@ -87,7 +101,7 @@ function postCard(post,store,dogs,{detail=false,shareMode='post',team=[]}={}){
  const menu=`<details class="community-post-menu"><summary aria-label="Actions de modération">···</summary><div>${htmlButton('report-post','Signaler',`data-post-id="${e(post.id)}"`)}${htmlButton('hide-post','Masquer',`data-post-id="${e(post.id)}"`)}${post.authorId===store.viewerId&&post.attachment?.type==='session'&&post.visibility!=='private'&&store.makeOwnPostPrivate?htmlButton('make-private','Rendre privée',`data-post-id="${e(post.id)}"`):''}${post.authorId===store.viewerId?htmlButton('delete-post','Supprimer ma publication',`data-post-id="${e(post.id)}"`):''}</div></details>`;
  const actions=`<div class="community-post-actions">${htmlButton('like',liked?'Ne plus aimer':'J’aime',`data-post-id="${e(post.id)}" aria-pressed="${liked}"`)}<span class="community-like-count">${post.likes.length} J’aime</span><a class="community-comment-link" href="/community/post/${encodeURIComponent(post.id)}">${post.comments.length} commentaire${post.comments.length===1?'':'s'}</a><button type="button" class="button button-subtle" data-community-action="share-post" data-post-id="${e(post.id)}">Partager la publication</button>${post.attachment?.type==='track'?`<button type="button" class="button button-subtle" data-community-action="share-track" data-post-id="${e(post.id)}">Partager la piste</button>`:''}</div>`;
  const commentBlock=detail?`<section class="community-comments"><h2>Commentaires <span>${post.comments.length}</span></h2>${comments?`<ul>${comments}</ul>`:EmptyState('Pas encore de commentaire','Les retours publiés apparaîtront ici.','users')}<form data-community-form="comment" data-post-id="${e(post.id)}"><label for="community-comment-${e(post.id)}">Ajouter un commentaire</label><textarea id="community-comment-${e(post.id)}" name="text" maxlength="600" required></textarea><button class="button button-gold" type="submit">Publier le commentaire</button></form></section>`:'';
- return `<article class="community-post-card" data-community-post="${e(post.id)}" data-visibility="${e(post.visibility)}"><header>${profileLink(person)}<div class="community-post-meta"><span>${e(typeLabels[post.type]||'Publication')}</span>${visibilityBadge(post.visibility)}<time datetime="${e(post.createdAt||'')}">${e(formatDate(post.createdAt))}</time></div>${menu}</header><div class="community-post-body">${body}</div>${actions}${commentBlock}</article>`;
+ return `<article class="community-post-card" data-community-post="${e(post.id)}" data-visibility="${e(post.visibility)}"><header>${authorLabel}<div class="community-post-meta"><span>${e(typeLabels[post.type]||'Publication')}</span>${visibilityBadge(post.visibility)}<time datetime="${e(post.createdAt||'')}">${e(formatDate(post.createdAt))}</time></div>${menu}</header><div class="community-post-body">${body}</div>${actions}${commentBlock}</article>`;
 }
 function relationActions(store,targetId){
  const relation=store.getRelation(targetId);if(relation.isSelf)return '';

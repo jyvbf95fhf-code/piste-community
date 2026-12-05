@@ -144,3 +144,26 @@ test('Community groups visible publications of one Coaching session with their m
  assert.match(html,/&quot;poseSegments&quot;/);
  assert.match(html,/&quot;corridor&quot;/);
 });
+
+test('Coaching card identifies the initiator and every role when the reader only knows the observer',()=>{
+ const post={
+  id:'coaching-post',authorId:'driver',type:'session',text:'',visibility:'contacts',likes:[],comments:[],
+  attachment:{type:'session',sourceId:'coaching:shared',role:'driver',fields:{title:'Coaching Bobby'}},
+  coachingTeam:{initiator:'Sébastien Lobstein',participants:[
+   {name:'Sébastien Lobstein',roles:['coach']},
+   {name:'Alice Klein',roles:['driver','traceur']},
+   {name:'Camille Dupont',roles:['observer']}
+  ],via:['Camille Dupont']}
+ };
+ const store={...createCommunityStore(),getFeed:()=>[post],getVisiblePost:()=>post,
+  getProfile:id=>({id,displayName:'Alice Klein'})};
+ const html=page({type:'feed'},{store});
+ assert.match(html,/Séance initiée par <strong>Sébastien Lobstein<\/strong>/);
+ assert.match(html,/Alice Klein<\/strong> · Conducteur et Traceur/);
+ assert.match(html,/Camille Dupont<\/strong> · Observateur/);
+ assert.match(html,/Visible dans ton fil grâce à Camille Dupont/);
+ assert.match(html,/data-community-action="like" data-post-id="coaching-post"/);
+ const detail=page({type:'post',id:post.id},{store});
+ assert.match(detail,/Séance initiée par <strong>Sébastien Lobstein<\/strong>/);
+ assert.doesNotMatch(detail,/Visible dans ton fil/);
+});
