@@ -9,11 +9,11 @@ const token='a'.repeat(43),newToken='b'.repeat(43);
 const start=Date.parse('2026-12-05T12:00:00Z');
 const fix=offset=>({timestamp:start+offset,coords:{latitude:48.2,longitude:7.7,accuracy:7}});
 
-function scenario(type='prepared',mode='normal'){
- let state=createRemoteSession({id:sessionId,owner:{id:owner,name:'PRIVATE COACH'},role:'coach',mode,dogName:'PRIVATE DOG',
+function scenario(type='prepared',mode='normal',role='coach'){
+ let state=createRemoteSession({id:sessionId,owner:{id:owner,name:'PRIVATE OWNER'},role,mode,dogName:'PRIVATE DOG',
   scenario:'connected_traceur',traceType:type,now:start});
- joinRemoteSession(state,{id:traceur,name:'PRIVATE TRACEUR'},'traceur');
- joinRemoteSession(state,{id:driver,name:'PRIVATE DRIVER'},'driver');
+ if(role!=='traceur')joinRemoteSession(state,{id:traceur,name:'PRIVATE TRACEUR'},'traceur');
+ if(role!=='driver')joinRemoteSession(state,{id:driver,name:'PRIVATE DRIVER'},'driver');
  return {
   row:()=>({owner_id:owner,state}),
   send(userId,type,payload={},delta=0){
@@ -21,13 +21,14 @@ function scenario(type='prepared',mode='normal'){
   }
  };
 }
-function fixture(flow){
+function fixture(flow,{seeded=true,adminRole='owner_admin'}={}){
  let now=start;
- let row={owner_id:owner,token_hash:hashDemoToken(token),expires_at:new Date(start+86400000).toISOString(),
-  session_id:null,bound_at:null,revoked_at:null};
+ let row=seeded?{owner_id:owner,token_hash:hashDemoToken(token),expires_at:new Date(start+86400000).toISOString(),
+  session_id:null,bound_at:null,revoked_at:null}:null;
  const repository={
-  byToken:hash=>hash===row.token_hash?structuredClone(row):null,
+  byToken:hash=>hash===row?.token_hash?structuredClone(row):null,
   forOwner:id=>id===owner?structuredClone(row):null,
+  ensureOwner:id=>{if(id===owner)row??={owner_id:owner,token_hash:null,expires_at:null,session_id:null,bound_at:null,revoked_at:null};},
   session:(id,uid)=>id===sessionId&&uid===owner?flow.row():null,
   update:(previous,patch)=>{
    if(['token_hash','bound_at','revoked_at'].some(key=>row[key]!==previous[key]))return null;
@@ -35,14 +36,14 @@ function fixture(flow){
    return structuredClone(row);
   }
  };
- const call=createCoachingGuestDemo({repository,getIdentity:auth=>auth?{id:auth}:null,clock:()=>now,generateToken:()=>newToken});
+ const call=createCoachingGuestDemo({repository,getIdentity:auth=>auth?{id:auth,app_metadata:{admin_role:auth===owner?adminRole:'admin'}}:null,clock:()=>now,generateToken:()=>newToken});
  return {call,watch:key=>call({action:'watch',token:key??token}),advance:time=>{now+=time;}};
 }
 for(const type of ['prepared','gpx'])test(`guest follows the coach's ${type} session from the waiting room to the end`,async()=>{
  const coaching=scenario(type),demo=fixture(coaching);
  assert.deepEqual((await demo.watch()).body,{status:'waiting'});
  assert.equal((await demo.call({action:'attach',sessionId})).status,401);
- assert.equal((await demo.call({action:'attach',sessionId},driver)).status,403);
+ assert.equal((await demo.call({action:'attach',sessionId},driver)).status,409);
  assert.equal((await demo.call({action:'attach',sessionId},owner)).status,200);
  assert.equal((await demo.call({action:'attach',sessionId},owner)).status,200);
  assert.equal((await demo.call({action:'attach',sessionId:'22222222-2222-4222-8222-222222222222'},owner)).status,409);
@@ -85,7 +86,7 @@ test('wrong tokens and blind sessions stay closed to guests',async()=>{
 test('the organizer creates and revokes a link from the chosen session',async()=>{
  const coaching=scenario(),demo=fixture(coaching);
  const create={action:'create',sessionId,replaceWaiting:true};
- assert.equal((await demo.call(create,driver)).status,403);
+ assert.equal((await demo.call(create,driver)).status,409);
  assert.equal((await demo.call({action:'create'},owner)).status,400);
  assert.equal((await demo.call({action:'create',sessionId},owner)).status,409);
  assert.equal((await demo.call(create,owner)).body.token,newToken);
@@ -98,4 +99,36 @@ test('the organizer creates and revokes a link from the chosen session',async()=
  assert.equal((await demo.call(create,owner)).body.token,newToken);
  demo.advance(3*60*60*1000);
  assert.deepEqual((await demo.watch(newToken)).body,{status:'closed'});
+});
+
+for(const role of ['traceur','driver'])test(`admin organizer can share as ${role} without a pre-existing link row`,async()=>{
+ const coaching=scenario('prepared','normal',role);
+ const demo=fixture(coaching,{seeded:false,adminRole:'admin'});
+ assert.deepEqual((await demo.call({action:'status'},owner)).body,{status:'inactive',sessionId:null,expiresAt:null});
+ assert.equal((await demo.call({action:'create',sessionId},driver)).status,409);
+ assert.equal((await demo.call({action:'create',sessionId},owner)).body.token,newToken);
+ const poseActor=role==='traceur'?owner:traceur;
+ const searchActor=role==='driver'?owner:driver;
+ coaching.send(owner,'propose-reference',{reference:{name:'PRIVATE Reference',coordinates:[[7.7,48.2],[7.71,48.21]]}});
+ assert.equal((await demo.watch(newToken)).body.referenceProposed,true);
+ coaching.send(poseActor,'accept-reference');
+ for(const step of ['approach-start','arrive-start','ready-pose'])coaching.send(poseActor,step);
+ coaching.send(poseActor,'start-pose',{fix:fix(1000)},1000);
+ coaching.send(poseActor,'finish-pose',{},2000);
+ coaching.send(poseActor,'in-place',{},3000);
+ coaching.send(searchActor,'start-search',{fix:fix(4000)},4000);
+ const view=(await demo.watch(newToken)).body;
+ assert.equal(view.phase,'SEARCH_RUNNING');
+ assert.deepEqual(view.pose,[[[48.2,7.7]]]);
+ assert.deepEqual(view.search,[[[48.2,7.7]]]);
+ assert.equal((await demo.call({action:'revoke',sessionId},owner)).status,200);
+ assert.deepEqual((await demo.watch(newToken)).body,{status:'closed'});
+});
+
+test('organizers without administration rights cannot manage guest links',async()=>{
+ for(const adminRole of [null,'support_admin','readonly_admin']){
+  const demo=fixture(scenario(),{seeded:false,adminRole});
+  assert.equal((await demo.call({action:'status'},owner)).status,403);
+  assert.equal((await demo.call({action:'create',sessionId},owner)).status,403);
+ }
 });

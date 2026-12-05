@@ -18,6 +18,13 @@ function makeRepository(secret){
  return {
   byToken:token=>request(links,{token_hash:equal(token),select:'owner_id,token_hash,session_id,bound_at,expires_at,revoked_at',limit:'1'}),
   forOwner:id=>request(links,{owner_id:equal(id),select:'owner_id,token_hash,session_id,bound_at,expires_at,revoked_at',limit:'1'}),
+  async ensureOwner(id){
+   const url=new URL('/rest/v1/'+links,COACHING_REMOTE.url);
+   url.searchParams.set('on_conflict','owner_id');
+   const response=await fetch(url,{headers:{...headers,Prefer:'resolution=ignore-duplicates,return=minimal'},
+    method:'POST',body:JSON.stringify({owner_id:id}),signal:AbortSignal.timeout(6000)});
+   if(!response.ok)throw Error('Stockage de la démo indisponible.');
+  },
   session:(id,owner)=>id?request(sessions,{id:equal(id),owner_id:equal(owner),select:'owner_id,state',limit:'1'}):null,
   update:(row,patch)=>request(links,{owner_id:equal(row.owner_id),token_hash:equal(row.token_hash),bound_at:equal(row.bound_at),revoked_at:equal(row.revoked_at)},patch)
  };
@@ -27,8 +34,7 @@ async function getIdentity(authorization){
  if(typeof authorization!=='string'||!/^Bearer [A-Za-z0-9._-]+$/i.test(authorization))return null;
  const response=await fetch(COACHING_REMOTE.url+'/auth/v1/user',{headers:{apikey:COACHING_REMOTE.publishableKey,Authorization:authorization},signal:AbortSignal.timeout(6000)});
  if(!response.ok)return null;
- const identity=await response.json();
- return identity.app_metadata?.admin_role==='owner_admin'?identity:null;
+ return response.json();
 }
 
 export default async function handler(req,res){

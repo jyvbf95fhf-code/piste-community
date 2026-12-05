@@ -90,8 +90,8 @@ export function createCoachingGuestDemoControls({getAccessToken}){
  function mount(sheet,profile,projection){
   panel?.remove();
   panel=null;
-  if(profile?.admin_role!=='owner_admin'||!projection||projection.ownerId!==profile.id||
-     projection.role!=='coach'||projection.mode!=='normal'||!['prepared','gpx'].includes(projection.traceType)){
+  if(!['owner_admin','admin'].includes(profile?.admin_role)||!projection||projection.ownerId!==profile.id||
+     !['coach','traceur','driver'].includes(projection.role)||projection.mode!=='normal'||!['prepared','gpx'].includes(projection.traceType)){
    key=null;context=null;return;
   }
   const next=profile.id+':'+projection.id;

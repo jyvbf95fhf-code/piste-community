@@ -152,7 +152,14 @@ try{
   if(sheet.querySelector('.coaching-guest-demo-controls'))throw Error('Link creation exposed to a non-admin');
   controls.mount(null,profile,session);
   if(sheet.querySelector('.coaching-guest-demo-controls'))throw Error('Link creation exposed outside Session');
-  controls.mount(sheet,profile,session);
+  controls.mount(sheet,{id:'owner',admin_role:'readonly_admin'},session);
+  if(sheet.querySelector('.coaching-guest-demo-controls'))throw Error('Link creation exposed to a read-only admin');
+  controls.mount(sheet,profile,{...session,ownerId:'another-organizer',role:'driver'});
+  if(sheet.querySelector('.coaching-guest-demo-controls'))throw Error('Link creation exposed on another organizer’s session');
+  for(const role of ['coach','traceur','driver']){
+   controls.mount(sheet,{...profile,admin_role:role==='driver'?'admin':'owner_admin'},{...session,role});
+   if(!sheet.querySelector('.coaching-guest-demo-controls'))throw Error('Link controls missing for '+role);
+  }
  });
  await owner.getByRole('button',{name:'Créer le lien invité',exact:true}).click();
  await owner.getByText('Lien actif pour cette séance.',{exact:true}).waitFor();

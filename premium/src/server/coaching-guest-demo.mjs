@@ -35,10 +35,10 @@ function guestGps(track){
 
 export function projectGuestDemo(row,ownerId,now){
  const state=row?.state,session=state?.session;
- if(row?.owner_id!==ownerId||state?.ownerId!==ownerId||session?.roles?.coach!==ownerId||
+ if(row?.owner_id!==ownerId||state?.ownerId!==ownerId||!session||
    session.mode!=='normal'||session.scenario!=='connected_traceur'||!['prepared','gpx'].includes(session.traceType))return null;
  const view=projectRemoteSession(state,ownerId,now);
- if(view.role!=='coach'||!phases.has(view.phase)||view.liveEnded)return null;
+ if(!['coach','traceur','driver'].includes(view.role)||session.roles?.[view.role]!==ownerId||!phases.has(view.phase)||view.liveEnded)return null;
  const proposed=view.phase==='PREPARATION'?preparedReferenceGeometry(view.referenceProposal?.reference?.geometry?.points):null;
  const reference=proposed||view.reference?.geometry;
  return {status:'live',phase:view.phase,
@@ -73,8 +73,9 @@ export function createCoachingGuestDemo({repository,getIdentity,clock=Date.now,g
   if(!['status','create','attach','revoke'].includes(body?.action))return fail(400,'Action inconnue.');
   const identity=await getIdentity(authorization);
   if(!identity)return fail(401,'Connecte-toi à ton compte PISTE.');
-  const row=await repository.forOwner(identity.id);
-  if(!row)return fail(403,'Gestion de la démo réservée à l’organisateur.');
+  if(!['owner_admin','admin'].includes(identity.app_metadata?.admin_role))return fail(403,'Gestion de la démo réservée aux administrateurs.');
+  let row=await repository.forOwner(identity.id);
+  if(!row&&body.action==='status')return ok({status:'inactive',sessionId:null,expiresAt:null});
   const current=active(row,now);
   if(body.action==='status'){
    const session=current&&row.session_id?await repository.session(row.session_id,row.owner_id):null;
@@ -88,6 +89,11 @@ export function createCoachingGuestDemo({repository,getIdentity,clock=Date.now,g
    }
    const session=await repository.session(body.sessionId,identity.id);
    if(!projectGuestDemo(session,identity.id,now))return fail(409,'Cette séance n’est pas compatible avec le lien invité.');
+   if(!row){
+    await repository.ensureOwner(identity.id);
+    row=await repository.forOwner(identity.id);
+    if(!row||active(row,now))return fail(409,'Le lien a changé. Réessaie.');
+   }
    const token=generateToken(),expiresAt=new Date(now+3*hour).toISOString();
    const updated=await repository.update(row,{token_hash:hashDemoToken(token),expires_at:expiresAt,session_id:body.sessionId,bound_at:new Date(now).toISOString(),revoked_at:null});
    return updated?ok({token,expiresAt}):fail(409,'Le lien a changé. Réessaie.');
