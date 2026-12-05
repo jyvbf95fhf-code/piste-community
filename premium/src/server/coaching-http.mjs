@@ -7,6 +7,7 @@ import {createCommunityLiveService} from './community-live-service.mjs';
 import {canJoinCoaching,targetedCoachingExpiresAt} from '../coaching-invitation-policy.mjs';
 import {createWebPushService} from './web-push-service.mjs';
 import {createLiveStartPush} from './live-start-push.mjs';
+import {createCoachingStagePush} from './coaching-stage-push.mjs';
 import {createPreparedTrackShareService} from './prepared-track-share-service.mjs';
 import {createCommunityFriendshipService} from './community-friendship-service.mjs';
 import {createCoachingInboxService} from './coaching-inbox-service.mjs';
@@ -58,6 +59,7 @@ async function contactDogMileage(admin,ownerId,dogs,now){
 export function createCoachingHandler({admin,authClient,clock=Date.now,giftCodesEnabled=false,accountDeletionEnabled=false,teamContactsProvider=null,friendshipsEnabled=false,socialLiveEnabled=false,coachingInboxEnabled=false,pushDelivery=null,liveStartPushEnabled=false,background=work=>{void work.catch(()=>{});}}={}){
  const friendships=createCommunityFriendshipService(admin,{socialLiveEnabled});
  const push=createWebPushService(admin,pushDelivery);
+ const coachingStagePush=createCoachingStagePush({admin,push,delivery:pushDelivery});
  const liveStartPush=createLiveStartPush({admin,delivery:pushDelivery,enabled:liveStartPushEnabled&&socialLiveEnabled});
  return async request=>{
  const origin=request.headers.get('origin')||'',allowed=!origin||/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin)||/^https:\/\/piste-community-v2-premium(?:-[a-z0-9-]+-mw2f59b8p2-4030s-projects)?\.vercel\.app$/.test(origin);const headers={'Content-Type':'application/json','Cache-Control':'no-store','Vary':'Origin',...(allowed&&origin?{'Access-Control-Allow-Origin':origin}:{}),'Access-Control-Allow-Headers':'authorization,apikey,content-type,x-client-info','Access-Control-Allow-Methods':'POST,OPTIONS'};
@@ -190,7 +192,11 @@ export function createCoachingHandler({admin,authClient,clock=Date.now,giftCodes
  }else if(row.state.pendingTeam?.some(a=>a.status==='pending'&&a.role===body.role))error('Choisissez l’invitation du participant déjà affecté.',403);
  const token=crypto.randomUUID()+crypto.randomUUID();assertResult(await admin.from('coaching_remote_invites').insert({token_hash:await hash(token),session_id:id,role:body.role,...(recipientId?{recipient_id:recipientId,expires_at:targetedCoachingExpiresAt}:{})}));if(recipientId)background(push.notify(recipientId,{body:'Vous avez reçu une invitation Coaching.',tag:'piste-coaching'}));return respond({token,sessionId:id,role:body.role,...(recipientId?{recipientId}:{})});}
  if(!uuid(body.commandId))error('Identifiant de commande invalide.');const payload=body.payload||{},fingerprint=await hash(JSON.stringify({operation:body.operation,type:body.type,payload,token:body.token||null}));
- if(row){const previous=assertResult(await admin.from('coaching_remote_commands').select('actor_id,fingerprint,accepted_version').eq('session_id',id).eq('command_id',body.commandId).maybeSingle());if(previous){if(previous.actor_id!==uid||previous.fingerprint!==fingerprint)error('Identifiant de commande réutilisé.',409);return respond({acknowledgedVersion:previous.accepted_version,projection:projectRemoteSession(row.state,uid,clock())});}}
+ const notifyStage=()=>{
+  if(coachingStagePush&&body.operation==='command'&&['start-pose','in-place'].includes(body.type))
+   background(coachingStagePush({id,actor:uid,commandId:body.commandId,command:body.type}));
+ };
+ if(row){const previous=assertResult(await admin.from('coaching_remote_commands').select('actor_id,fingerprint,accepted_version').eq('session_id',id).eq('command_id',body.commandId).maybeSingle());if(previous){if(previous.actor_id!==uid||previous.fingerprint!==fingerprint)error('Identifiant de commande réutilisé.',409);notifyStage();return respond({acknowledgedVersion:previous.accepted_version,projection:projectRemoteSession(row.state,uid,clock())});}}
  if(row&&body.operation==='command'&&(!Number.isSafeInteger(body.expectedVersion)||body.expectedVersion!==row.version))error('Session mise à jour ailleurs : actualisez puis réessayez.',409);
  let state,inviteHash=null;
  if(body.operation==='create'){if(row)error('Session déjà créée.',409);state=createRemoteSession({id,owner:{id:uid,name:profile.display_name},role:payload.role,mode:payload.mode,dogName:payload.dogName,scenario:payload.scenario,traceType:payload.traceType,reference:payload.reference,now:clock(),...(payload.teamAssignments!==undefined?{teamAssignments:payload.teamAssignments,teamContacts:await teamContacts(uid)}:{})});state.qa=profile.qa;}
@@ -199,8 +205,15 @@ export function createCoachingHandler({admin,authClient,clock=Date.now,giftCodes
  else error('Opération inconnue.');
  if(body.operation==='command'&&(!Number.isSafeInteger(body.expectedVersion)||body.expectedVersion!==row.version))error('Session mise à jour ailleurs : actualisez puis réessayez.',409);
  const accepted=assertResult(await admin.rpc('coaching_commit',{p_session_id:id,p_actor_id:uid,p_command_id:body.commandId,p_fingerprint:fingerprint,p_expected:body.operation==='create'?-1:body.operation==='join'?row.version:body.expectedVersion,p_state:state,p_invite:inviteHash,p_batch:body.type==='gps-batch'?payload:null}));
- if(liveStartPush&&body.operation==='command'&&['start-pose','start-search'].includes(body.type))
-  background(liveStartPush({kind:'coaching',id,actor:uid,commandId:body.commandId}));
+ notifyStage();
+ if(liveStartPush&&body.operation==='command'&&['start-pose','start-search'].includes(body.type)){
+  // Session members already receive the more precise pose notification.
+  const excludeRecipientIds=coachingStagePush&&body.type==='start-pose'&&state.session.scenario==='connected_traceur'
+   ?state.members.filter(member=>['driver','coach','observer'].includes(member.role)&&
+     !state.session.control?.departures?.some(departure=>departure.participantId===member.id)).map(member=>member.id)
+   :[];
+  background(liveStartPush({kind:'coaching',id,actor:uid,commandId:body.commandId,excludeRecipientIds}));
+ }
  row=await load();let invitationsPending=false;if(coachingInboxEnabled&&body.operation==='create')try{await inbox.issue({...row,id});}catch{invitationsPending=true;}if(coachingInboxEnabled&&body.operation==='create')for(const member of row.state.pendingTeam||[])if(member.recipientId!==uid)background(push.notify(member.recipientId,{body:'Vous avez reçu une invitation Coaching.',tag:'piste-coaching'}));return respond({...(invitationsPending?{invitationsPending:true}:{}),acknowledgedVersion:accepted,projection:projectRemoteSession(row.state,uid,clock())});
  }catch(e){return respond({error:e.status?e.message:'Service temporairement indisponible.'},e.status||503);}
  };

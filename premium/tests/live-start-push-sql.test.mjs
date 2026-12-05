@@ -61,3 +61,47 @@ test('Live start Push claims one alert and only returns eligible subscribed obse
   assert.deepEqual(await claim('ops',ops,startOps),[]);
  }finally{await db.close();}
 });
+
+test('Coaching stage push reaches the joined team once per committed stage',async()=>{
+ const db=new PGlite();
+ const [coach,traceur,driver,observer,left,pending,unsubscribed,session,start,finish]=
+  Array.from({length:10},(_,i)=>'12345678-1000-4000-8000-'+String(i+1).padStart(12,'0'));
+ try{
+  await db.exec(`create role anon;create role authenticated;create role service_role;
+   create schema private;grant usage on schema private to service_role;
+   create table coaching_remote_sessions(id uuid primary key,owner_id uuid,state jsonb,updated_at timestamptz default now());
+   create table coaching_remote_commands(session_id uuid,command_id uuid,actor_id uuid);
+   create table coaching_remote_users(id uuid primary key,enabled boolean);
+   create table v2_push_subscriptions(owner_id uuid);
+   grant select on coaching_remote_sessions,coaching_remote_commands,coaching_remote_users,v2_push_subscriptions to service_role;`);
+  await db.exec(await readFile(new URL('../supabase/migrations/20261205150000_coaching_stage_push.sql',import.meta.url),'utf8'));
+  const members=[[coach,'coach'],[traceur,'traceur'],[driver,'driver'],[observer,'observer'],[left,'observer'],[unsubscribed,'observer']].map(([id,role])=>({id,role}));
+  const state={members,pendingTeam:[{role:'observer',recipientId:pending,status:'pending'}],session:{mode:'full_blind',scenario:'connected_traceur',roles:{traceur},control:{departures:[{participantId:left}]}},search:{phase:'LAYING'}};
+  for(const id of [coach,traceur,driver,observer,left,pending,unsubscribed]){
+   await db.query('insert into coaching_remote_users values($1,true)',[id]);
+   if(id!==unsubscribed)await db.query('insert into v2_push_subscriptions values($1)',[id]);
+  }
+  await db.query('insert into coaching_remote_sessions(id,owner_id,state) values($1,$2,$3)',[session,coach,state]);
+  await db.query('insert into coaching_remote_commands values($1,$2,$3)',[session,start,traceur]);
+  const claim=async(stage,command=start,actor=traceur)=>(await db.query(
+   'select claim_coaching_stage_push($1,$2,$3,$4) value',[session,actor,command,stage]
+  )).rows[0].value;
+  await db.exec('set role authenticated');
+  await assert.rejects(claim('pose-started'),{code:'42501'});
+  await db.exec('reset role; set role service_role');
+  assert.deepEqual(await claim('pose-started',start,coach),[]);
+  assert.deepEqual(await claim('traceur-ready'),[]);
+  assert.deepEqual((await claim('pose-started')).sort(),[coach,driver,observer]);
+  assert.deepEqual(await claim('pose-started'),[]);
+  await db.exec('reset role');
+  await db.query('update coaching_remote_sessions set state=$2 where id=$1',[session,{...state,search:{phase:'TRACK_FINISHED'}}]);
+  await db.exec('set role service_role');
+  assert.deepEqual(await claim('traceur-ready'),[]);
+  await db.exec('reset role');
+  await db.query('update coaching_remote_sessions set state=$2 where id=$1',[session,{...state,search:{phase:'SEARCH_READY'}}]);
+  await db.query('insert into coaching_remote_commands values($1,$2,$3)',[session,finish,traceur]);
+  await db.exec('set role service_role');
+  assert.deepEqual((await claim('traceur-ready',finish)).sort(),[coach,driver,observer]);
+  assert.deepEqual(await claim('traceur-ready',finish),[]);
+ }finally{await db.close();}
+});

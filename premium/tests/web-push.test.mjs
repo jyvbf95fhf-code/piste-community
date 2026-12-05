@@ -36,3 +36,32 @@ test('Live start Push sends a generic alert to claimed devices and opens Live',a
  await fire('push',{data:{json:()=>({tag:'piste-coaching'})}});
  assert.equal(notices[1].options.data.url,'/notifications');
 });
+
+test('Coaching stages send a neutral alert and open only the verified session route',async()=>{
+ const {createCoachingStagePush}=await import('../src/server/coaching-stage-push.mjs');
+ const {readFile}=await import('node:fs/promises');
+ const {runInNewContext}=await import('node:vm');
+ const id='12345678-1000-4000-8000-000000000001';
+ const sent=[],rpcCalls=[],events=new Map(),notices=[],windows=[];
+ const notify=createCoachingStagePush({delivery:{},admin:{async rpc(method,args){
+  assert.equal(method,'claim_coaching_stage_push');
+  rpcCalls.push(args);
+  return {data:['participant']};
+ }},push:{async notify(member,payload){assert.equal(member,'participant');sent.push(payload);}}});
+ await notify({id,actor:'hidden-traceur',commandId:'private',command:'finish-pose'});
+ await notify({id,actor:'hidden-traceur',commandId:'private',command:'start-pose'});
+ await notify({id,actor:'hidden-traceur',commandId:'private',command:'in-place'});
+ assert.deepEqual(rpcCalls.map(call=>call.p_stage),['pose-started','traceur-ready']);
+ assert.doesNotMatch(JSON.stringify(sent),/hidden-traceur|private/);
+ const self={location:{origin:'https://piste.test'},registration:{async showNotification(title,options){notices.push(options);}},
+  clients:{async matchAll(){return [];},async openWindow(url){windows.push(url);}},
+  addEventListener(type,callback){events.set(type,callback);}};
+ runInNewContext(await readFile(new URL('../sw.js',import.meta.url),'utf8'),{self,URL});
+ const fire=async(type,data)=>{let pending;events.get(type)({...data,waitUntil:work=>{pending=work;}});await pending;};
+ await fire('push',{data:{json:()=>sent[1]}});
+ assert.equal(notices[0].body,'La piste est prête. Le conducteur peut démarrer.');
+ await fire('notificationclick',{notification:{data:notices[0].data,close(){}}});
+ assert.deepEqual(windows,['/coaching/session?session='+id]);
+ await fire('push',{data:{json:()=>({...sent[0],url:'https://wrong.test'})}});
+ assert.equal(notices[1].data.url,'/notifications');
+});

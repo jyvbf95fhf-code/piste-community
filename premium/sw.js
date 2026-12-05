@@ -1,7 +1,7 @@
 /* Static shell only. Never cache account API responses, GPS, reports or tokens. */
 const CACHE='piste-v2-static-f5d3b5981ce6a900';
-const RELEASE={id:'live-push-notifications',action:'notifications',items:[
- 'Recevoir les alertes Live : soyez averti quand un Live Coaching ou OPS auquel vous avez accès démarre, même quand PISTE est fermée.',
+const RELEASE={id:'coaching-stage-push',action:'notifications',items:[
+ 'Alertes Coaching : soyez averti quand la pose commence et quand la piste est prête, même quand PISTE est fermée.',
  'Activez ou désactivez les alertes à tout moment dans Profil → Notifications.'
 ]};
 self.addEventListener('install',event=>event.waitUntil((async()=>{const response=await fetch('/offline-assets.json',{cache:'no-store'});if(!response.ok)throw Error('Offline asset list unavailable.');const manifest=await response.json();if(manifest.version!==1||!Array.isArray(manifest.files)||manifest.files.some(url=>typeof url!=='string'||!url.startsWith('/')||url.startsWith('//')||url.includes('?')||url.includes('/api/')))throw Error('Invalid static asset list.');const cache=await caches.open(CACHE);await cache.addAll(manifest.files);})()));
@@ -25,27 +25,33 @@ self.addEventListener('fetch',event=>{
 const PUSH_MESSAGES={
  'piste-contact':'Vous avez reçu une demande de contact.',
  'piste-coaching':'Vous avez reçu une invitation Coaching.',
+ 'piste-coaching-pose-started':'La pose de la piste vient de commencer.',
+ 'piste-coaching-traceur-ready':'La piste est prête. Le conducteur peut démarrer.',
  'piste-live-ops':'Un Live OPS vient de démarrer.',
  'piste-live-coaching':'Un Live Coaching vient de démarrer.'
 };
+const coachingPushRoute=value=>typeof value==='string'&&/^\/coaching\/session\?session=[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
 self.addEventListener('push',event=>event.waitUntil((async()=>{
  let payload={};
  try{payload=event.data?.json()||{};}catch{}
  const type=Object.hasOwn(PUSH_MESSAGES,payload.tag)?payload.tag:null;
  const live=type?.startsWith('piste-live-');
+ const stage=type==='piste-coaching-pose-started'||type==='piste-coaching-traceur-ready';
+ const sessionRoute=stage&&coachingPushRoute(payload.url)?payload.url:null;
  await self.registration.showNotification('PISTE COMMUNITY',{
   body:PUSH_MESSAGES[type]||'Une notification vous attend dans PISTE.',
   icon:'/src/assets/brand/icons/icon-192.png',
-  ...(live?{}:{tag:type||'piste-coaching'}),
-  data:{url:live?'/live':'/notifications'}
+  ...(live?{}:{tag:sessionRoute?type+':'+sessionRoute:type||'piste-coaching'}),
+  data:{url:sessionRoute||(live?'/live':'/notifications')}
  });
 })()));
 self.addEventListener('notificationclick',event=>{
  event.notification.close();
- const destination=event.notification.data?.url==='/live'?'/live':'/notifications';
+ const route=event.notification.data?.url;
+ const destination=route==='/live'||coachingPushRoute(route)?route:'/notifications';
  event.waitUntil((async()=>{
   const windows=await self.clients.matchAll({type:'window',includeUncontrolled:true});
-  const current=windows.find(w=>{const url=new URL(w.url);return url.origin===self.location.origin&&url.pathname===destination;});
+  const current=windows.find(w=>{const url=new URL(w.url);return url.origin===self.location.origin&&url.pathname+url.search===destination;});
   if(current)return current.focus();
   return self.clients.openWindow(destination);
  })());
