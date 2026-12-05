@@ -74,17 +74,28 @@ for(const type of ['prepared','gpx'])test(`guest follows the coach's ${type} ses
  assert.deepEqual((await demo.watch()).body,{status:'closed'});
  assert.equal((await demo.call({action:'status'},owner)).body.status,'closed');
 });
-test('wrong tokens, expiry, revocation, rotation, and blind sessions stay closed to guests',async()=>{
+test('wrong tokens and blind sessions stay closed to guests',async()=>{
  const coaching=scenario('prepared','simple_blind'),demo=fixture(coaching);
  assert.equal(projectGuestDemo(coaching.row(),owner,start),null);
  assert.equal((await demo.call({action:'attach',sessionId},owner)).status,409);
+ assert.equal((await demo.call({action:'create',sessionId,replaceWaiting:true},owner)).status,409);
  assert.deepEqual((await demo.watch('x'.repeat(43))).body,{status:'closed'});
- assert.equal((await demo.call({action:'create'},owner)).status,409);
- assert.equal((await demo.call({action:'revoke'},owner)).status,200);
+});
+
+test('the organizer creates and revokes a link from the chosen session',async()=>{
+ const coaching=scenario(),demo=fixture(coaching);
+ const create={action:'create',sessionId,replaceWaiting:true};
+ assert.equal((await demo.call(create,driver)).status,403);
+ assert.equal((await demo.call({action:'create'},owner)).status,400);
+ assert.equal((await demo.call({action:'create',sessionId},owner)).status,409);
+ assert.equal((await demo.call(create,owner)).body.token,newToken);
  assert.deepEqual((await demo.watch()).body,{status:'closed'});
- assert.equal((await demo.call({action:'create'},owner)).body.token,newToken);
- assert.deepEqual((await demo.watch()).body,{status:'closed'});
- assert.deepEqual((await demo.watch(newToken)).body,{status:'waiting'});
- demo.advance(2*86400000);
+ assert.equal((await demo.watch(newToken)).body.phase,'PREPARATION');
+ assert.equal((await demo.call(create,owner)).status,409);
+ assert.equal((await demo.call({action:'revoke',sessionId:'22222222-2222-4222-8222-222222222222'},owner)).status,409);
+ assert.equal((await demo.call({action:'revoke',sessionId},owner)).status,200);
+ assert.deepEqual((await demo.watch(newToken)).body,{status:'closed'});
+ assert.equal((await demo.call(create,owner)).body.token,newToken);
+ demo.advance(3*60*60*1000);
  assert.deepEqual((await demo.watch(newToken)).body,{status:'closed'});
 });

@@ -2,7 +2,6 @@ import {createHash,randomBytes} from 'node:crypto';
 import {projectRemoteSession} from './coaching-service.mjs';
 import {preparedReferenceGeometry} from '../coaching-geographic-reference.mjs';
 
-const day=24*60*60*1000;
 const hour=60*60*1000;
 const phases=new Set(['PREPARATION','LAYING','TRACK_FINISHED','LAYING_WAIT','SEARCH_READY','SEARCH_RUNNING']);
 const tokenPattern=/^[0-9A-Za-z_-]{43}$/;
@@ -82,24 +81,27 @@ export function createCoachingGuestDemo({repository,getIdentity,clock=Date.now,g
    const status=!current?'inactive':row.bound_at?(projectGuestDemo(session,row.owner_id,now)?'attached':'closed'):'waiting';
    return ok({status,sessionId:row.session_id,expiresAt:row.expires_at});
   }
+  if(typeof body.sessionId!=='string'||!uuid.test(body.sessionId))return fail(400,'Session invalide.');
   if(body.action==='create'){
-   if(current&&(!row.bound_at||projectGuestDemo(await repository.session(row.session_id,row.owner_id),row.owner_id,now))){
+   if(current&&(row.bound_at?projectGuestDemo(await repository.session(row.session_id,row.owner_id),row.owner_id,now):body.replaceWaiting!==true)){
     return fail(409,'Un lien est déjà actif. Ferme-le avant d’en créer un autre.');
    }
-   const token=generateToken(),expiresAt=new Date(now+2*day).toISOString();
-   const updated=await repository.update(row,{token_hash:hashDemoToken(token),expires_at:expiresAt,session_id:null,bound_at:null,revoked_at:null});
+   const session=await repository.session(body.sessionId,identity.id);
+   if(!projectGuestDemo(session,identity.id,now))return fail(409,'Cette séance n’est pas compatible avec le lien invité.');
+   const token=generateToken(),expiresAt=new Date(now+3*hour).toISOString();
+   const updated=await repository.update(row,{token_hash:hashDemoToken(token),expires_at:expiresAt,session_id:body.sessionId,bound_at:new Date(now).toISOString(),revoked_at:null});
    return updated?ok({token,expiresAt}):fail(409,'Le lien a changé. Réessaie.');
   }
   if(!current)return fail(409,'Prépare un lien invité actif.');
   if(body.action==='revoke'){
+   if(row.session_id!==body.sessionId)return fail(409,'Le lien actif appartient à une autre séance.');
    const updated=await repository.update(row,{revoked_at:new Date(now).toISOString()});
    return updated?ok({status:'closed'}):fail(409,'Le lien a changé. Réessaie.');
   }
-  if(typeof body.sessionId!=='string'||!uuid.test(body.sessionId))return fail(400,'Session invalide.');
   if(row.bound_at)return row.session_id===body.sessionId?ok({status:'attached'}):fail(409,'Le lien est déjà associé à une séance.');
   const session=await repository.session(body.sessionId,identity.id);
   const projection=projectGuestDemo(session,identity.id,now);
-  if(projection?.phase!=='PREPARATION')return fail(409,'Associe une session Coaching Normal avec tracé préparé, avant de démarrer la pose.');
+  if(!projection)return fail(409,'Cette séance n’est pas compatible avec le lien invité.');
   const expiresAt=new Date(Math.min(Date.parse(row.expires_at),now+3*hour)).toISOString();
   const updated=await repository.update(row,{session_id:body.sessionId,bound_at:new Date(now).toISOString(),expires_at:expiresAt});
   return updated?ok({status:'attached'}):fail(409,'Le lien a changé. Réessaie.');

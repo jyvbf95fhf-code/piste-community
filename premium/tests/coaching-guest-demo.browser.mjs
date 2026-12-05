@@ -80,23 +80,31 @@ try{
    const body=route.request().postDataJSON();
    assert.equal(route.request().headers().authorization,'Bearer owner-fixture');
    actions.push(body);
-   return route.fulfill({json:{status:body.action==='attach'?'attached':'waiting'}});
+   return route.fulfill({json:body.action==='create'?{token,expiresAt:'2026-12-05T12:00:00Z'}:{status:'inactive'}});
   }
   if(pathname==='/src/coaching-guest-demo-controls.mjs')return route.fulfill({contentType:'text/javascript',body:await readFile(new URL('..'+pathname,import.meta.url))});
-  return route.fulfill({contentType:'text/html',body:'<main><button data-coaching="create">Créer la session</button></main>'});
+  return route.fulfill({contentType:'text/html',body:'<main><section><header class="session-panel-heading"><h2>Session</h2></header></section></main>'});
  });
- await owner.goto(`${origin}/new-session?demo=1`);
+ await owner.goto(`${origin}/new-session`);
  await owner.evaluate(async()=>{
   const {createCoachingGuestDemoControls}=await import('/src/coaching-guest-demo-controls.mjs');
   const controls=createCoachingGuestDemoControls({getAccessToken:async()=> 'owner-fixture'});
-  controls.mount(document.querySelector('main'),{id:'owner',admin_role:'owner_admin'},null);
-  document.querySelector('[data-coaching="create"]').addEventListener('click',()=>void controls.linkOnCreate('created-session'));
+  const sheet=document.querySelector('main > section');
+  const profile={id:'owner',admin_role:'owner_admin'};
+  const session={id:'created-session',ownerId:'owner',role:'coach',mode:'normal',traceType:'prepared'};
+  controls.mount(sheet,profile,null);
+  if(sheet.querySelector('.coaching-guest-demo-controls'))throw Error('Link creation exposed in wizard');
+  controls.mount(sheet,{id:'owner'},session);
+  if(sheet.querySelector('.coaching-guest-demo-controls'))throw Error('Link creation exposed to a non-admin');
+  controls.mount(null,profile,session);
+  if(sheet.querySelector('.coaching-guest-demo-controls'))throw Error('Link creation exposed outside Session');
+  controls.mount(sheet,profile,session);
  });
- await owner.getByText('Lien prêt. Crée la séance depuis cet écran',{exact:false}).waitFor();
- await owner.getByRole('button',{name:'Créer la session et ouvrir la démo'}).click();
- await owner.getByText('Lien associé à une séance Coaching.',{exact:true}).waitFor();
- assert.deepEqual(actions,[{action:'status'},{action:'attach',sessionId:'created-session'}]);
- console.log('The owner links the exercise when creating it; the guest sees the proposal and follows without logging in.');
+ await owner.getByRole('button',{name:'Créer le lien invité',exact:true}).click();
+ await owner.getByText('Lien actif pour cette séance.',{exact:true}).waitFor();
+ assert.equal(new URL(await owner.getByRole('link',{name:'Ouvrir le lien invité'}).getAttribute('href')).hash,'#'+token);
+ assert.deepEqual(actions,[{action:'status',sessionId:'created-session'},{action:'create',sessionId:'created-session'}]);
+ console.log('The administrator explicitly creates a guest link inside the selected Coaching session.');
 }finally{
  await browser.close();
 }
