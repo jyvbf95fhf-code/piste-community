@@ -1,8 +1,8 @@
 import {OutcomeBadge} from './search-outcome.mjs';
 import {SessionRemovalMenu} from './session-removal.mjs';
 import {CoachingClosureScreen} from './coaching-closure-screen.mjs';
-import {escapeHTML as e,StatusBadge,EmptyState,SessionResumeCard} from './components.mjs';
-import {isSessionDraft,primarySessionToResume} from './session-views.mjs';
+import {escapeHTML as e,StatusBadge,EmptyState,SessionResumeGroup,SessionResumeCard} from './components.mjs';
+import {isSessionDraft,sessionResumePriority,sessionsToResume} from './session-views.mjs';
 import {Icon} from './icons.mjs';
 
 const filters=['Toutes','En cours','Terminées','Archivées'];
@@ -28,21 +28,27 @@ function card(row){
 
 const item=row=>row.removal?`<div class="session-history-item">${card(row)}${SessionRemovalMenu(row.removal)}</div>`:card(row);
 
-export function SessionListResults(rows){
+export function SessionListResume(rows){
+ return SessionResumeGroup(sessionsToResume(rows),{renderCard:row=>{
+  const resume=SessionResumeCard(row);
+  return row.removal?.canRemoveLocal||row.removal?.canRemoveCloud
+   ?`<div class="session-history-item">${resume}${SessionRemovalMenu(row.removal)}</div>`:resume;
+ }});
+}
+
+export function SessionListResults(rows,{historyOnly=false}={}){
  if(!rows.length)return EmptyState('Aucune session','Aucune session ne correspond à ces filtres.','route');
- const resume=primarySessionToResume(rows);
  const drafts=rows.filter(isSessionDraft);
- const remaining=rows.filter(row=>row!==resume&&!isSessionDraft(row));
- const resumeCard=SessionResumeCard(resume);
- const featured=resume?.removal?`<div class="session-history-item">${resumeCard}${SessionRemovalMenu(resume.removal)}</div>`:resumeCard;
+ const remaining=rows.filter(row=>!sessionResumePriority(row)&&!isSessionDraft(row));
  const collections=[{id:'coaching',title:'Coaching',icon:'navSessions',rows:remaining.filter(r=>r.kind!=='operational')},{id:'ops',title:'Opérationnel',icon:'navLive',rows:remaining.filter(r=>r.kind==='operational')}].filter(g=>g.rows.length).map(g=>`<section class="sessions-collection" data-session-collection="${g.id}" aria-label="${g.title}"><header class="sessions-collection-heading"><span class="sessions-collection-icon" aria-hidden="true">${Icon(g.icon)}</span><h2>${g.title}</h2><span class="sessions-collection-count" aria-label="${g.rows.length} session(s) affichée(s)">${g.rows.length}</span></header><div class="sessions-collection-list">${g.rows.map(item).join('')}</div></section>`).join('');
  const draftList=drafts.length?`<details class="card sessions-drafts"${drafts.length===rows.length?' open':''}><summary>Brouillons (${drafts.length})</summary><div class="sessions-collection-list">${drafts.map(item).join('')}</div></details>`:'';
- return featured+collections+draftList;
+ return (historyOnly?'':SessionListResume(rows))+collections+draftList;
 }
 
 export function SessionListScreen(rows,{filter='Toutes',query='',dogId='',dogName='',invitationsMarkup='',loadError=''}={}){
  return `<section class="sessions-page" data-consultation-view="sessions">
   <header class="sessions-heading"><h1>Sessions</h1><button type="button" class="button button-dark sessions-refresh" aria-label="Actualiser les sessions" data-refresh-shared-sessions>Actualiser</button></header>
+  <div id="session-resume" aria-live="polite">${SessionListResume(rows)}</div>
   <div class="sessions-controls">
    <label class="sessions-search">${Icon('search')}<input type="search" data-session-query value="${e(query)}" placeholder="Chien, date ou session" aria-label="Rechercher une session"></label>
    <div class="sessions-filters" role="group" aria-label="Filtrer les sessions">${filters.map(value=>`<button type="button" data-session-filter="${value}" aria-controls="session-results" aria-pressed="${value===filter}">${value}</button>`).join('')}</div>
@@ -53,7 +59,7 @@ export function SessionListScreen(rows,{filter='Toutes',query='',dogId='',dogNam
    <a class="sessions-join" href="/coaching/session?join=1" aria-label="Rejoindre ou retrouver une session Coaching">${Icon('users')}<span>Rejoindre un Coaching</span>${Icon('arrow')}</a>
    ${invitationsMarkup}
   </div>
-  <div class="sessions-results" id="session-results" aria-live="polite">${SessionListResults(rows)}</div>
+  <div class="sessions-results" id="session-results" aria-live="polite">${SessionListResults(rows,{historyOnly:true})}</div>
  </section>`;
 }
 

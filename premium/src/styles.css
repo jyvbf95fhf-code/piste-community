@@ -2507,11 +2507,19 @@ main { padding-top:8px; }
 .sessions-results,.tracks-results { display:grid; gap:9px; min-width:0; }
 .session-history-card { display:grid; grid-template-columns:34px minmax(0,1fr) 18px; align-items:center; gap:9px; min-width:0; padding:11px; border-color:#bac9d01d; border-radius:15px; background:radial-gradient(ellipse at 0 0,#d3ae5620,transparent 60%),linear-gradient(145deg,#162736,#0d1925 80%); box-shadow:inset 0 1px #ffffff09,0 9px 20px #0003; }
 .session-history-card:focus-visible,.session-history-card:hover,.track-record-card:focus-visible,.track-record-card:hover { border-color:#e5c17c73; }
-.session-resume-card { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; min-width:0; padding:16px; border-color:#61c7db; background:#142c39; }
+.session-resume-group { position:relative; z-index:1; display:grid; gap:8px; margin:0 0 16px; }
+.session-resume-group h2 { display:flex; align-items:center; gap:8px; margin:0; font-size:1rem; }
+.session-resume-count { display:inline-grid; place-items:center; min-width:24px; min-height:24px; padding:0 5px; background:#bd263f; color:#fff; border-radius:999px; font-size:.8rem; }
+.session-resume-list { display:grid; gap:8px; min-width:0; }
+.session-resume-card { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 12px; min-width:0; padding:12px; border-color:#61c7db; background:#142c39; }
+button.session-resume-card { width:100%; text-align:left; color:inherit; }
 .session-resume-copy { display:grid; justify-items:start; gap:5px; min-width:0; overflow-wrap:anywhere; }
 .session-resume-copy strong { font-size:1.05rem; }
 .session-resume-copy small { color:#bed1db; }
 .session-resume-action { pointer-events:none; }
+.session-resume-more summary { padding:8px 4px; cursor:pointer; color:#d5edf3; font-weight:700; }
+.session-resume-more[open] summary { margin-bottom:4px; }
+#session-resume:empty,.sessions-results:empty { display:none; }
 .sessions-drafts { padding:12px 14px; }
 .sessions-drafts summary { cursor:pointer; padding:6px 0; font-weight:700; }
 .sessions-drafts[open] summary { margin-bottom:8px; }

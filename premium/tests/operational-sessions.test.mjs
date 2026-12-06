@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { createOperationalMissionStore } from '../src/operational-missions.mjs';
 import { sessionListView, resolveConsultationRoute } from '../src/session-views.mjs';
 import { SessionListResults } from '../src/sessions-screen.mjs';
-import { OperationalSessionDetailScreen } from '../src/operational-screen.mjs';
+import { OperationalScreen, OperationalSessionDetailScreen } from '../src/operational-screen.mjs';
+import { operationalMissionView } from '../src/operational-views.mjs';
 
 const dog = { id: 'nox', name: 'Nox', breed: 'Malinois' };
 const handler = { id: 'driver-1', name: 'Sébastien' };
@@ -60,6 +61,16 @@ test('l’écran Sessions identifie la provenance opérationnelle', () => {
   assert.match(html, /Mission opérationnelle/);
   assert.match(html, /data-session-kind="operational"/);
   assert.match(html, /Nox/);
+});
+
+test('le raccourci de reprise ouvre la fiche à compléter avant la carte', () => {
+  const { toComplete, completed } = missions();
+  const route = {type:'mission',missionId:toComplete.id};
+  const html = OperationalScreen({route,view:operationalMissionView(toComplete),ui:{realMode:true,openCompletion:true}});
+  assert.match(html, /data-operational-details open/);
+  assert.ok(html.indexOf('data-operational-details')<html.indexOf('operational-map-panel'));
+  const finalized = OperationalScreen({route,view:operationalMissionView(completed),ui:{realMode:true,openCompletion:true}});
+  assert.doesNotMatch(finalized, /data-operational-details open/);
 });
 
 test('la consultation active renvoie seulement vers Pistage opérationnel; aucune commande Coaching', () => {

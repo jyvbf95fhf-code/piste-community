@@ -17,23 +17,26 @@ const encode=id=>encodeURIComponent(id);
 
 export const isSessionDraft=row=>row.status==='Brouillon';
 
-export function primarySessionToResume(rows){
- const priority=row=>{
-  if(isSessionDraft(row)||!row.href)return 0;
-  if(row.kind==='operational'&&!row.readOnly){
-   if(['active','paused'].includes(row.trackingState))return 3;
-   return row.status==='En cours'?2:0;
-  }
-  if(!row.canResume)return 0;
-  if(['LAYING','SEARCH_RUNNING'].includes(row.phase))return 3;
-  return row.phase==='PREPARATION'?1:2;
- };
+export function sessionResumePriority(row){
+ if(isSessionDraft(row)||!row.href)return 0;
+ if(row.kind==='operational'){
+  if(row.readOnly)return 0;
+  if(row.status==='À compléter')return 1;
+  if(row.cloudReadOnly)return 0;
+  if(['active','paused'].includes(row.trackingState))return 3;
+  return row.status==='En cours'?2:0;
+ }
+ if(!row.canResume)return 0;
+ return ['LAYING','SEARCH_RUNNING','LAYING_WAIT'].includes(row.phase)?3:2;
+}
+
+export function sessionsToResume(rows){
  const time=row=>{
   const value=typeof row.sortAt==='number'?row.sortAt:Date.parse(row.sortAt||'');
   return Number.isFinite(value)?value:0;
  };
- return rows.filter(row=>priority(row)>0)
-  .sort((a,b)=>priority(b)-priority(a)||time(b)-time(a))[0]||null;
+ return rows.filter(row=>sessionResumePriority(row)>0)
+  .sort((a,b)=>sessionResumePriority(b)-sessionResumePriority(a)||time(b)-time(a));
 }
 
 function liveRow(record,currentSessionId){
@@ -50,6 +53,8 @@ function liveRow(record,currentSessionId){
   href:canResume?'/coaching/session':`/sessions/${encode(session.id)}`,
   title:session.title||`Session ${session.code||session.id}`,
   status:statusFor(phase),phase,
+  trackingState:searchState?.searchTrackingState,
+  team:viewer?.team,viewerId:viewer?.viewerId,
   dogId:dog.id||null,dogName:dog.name||unavailable,
   modeLabel:modeLabel(mode),roleLabel:viewer?.team?.find(person=>person.id===viewer.viewerId)?.roleLabel||unavailable,
   sortAt:session.createdAt??searchState?.search_started_at??null,
@@ -74,9 +79,9 @@ function demoRows(){
  }));
 }
 
-export function sessionListView(catalog,{filter='Toutes',query='',dogId='',currentSessionId='',demoRows:includeDemoRows=true,operationalMissions=[],sharedSessions=[],dogIds={}}={}){
+export function sessionListView(catalog,{filter='Toutes',query='',dogId='',currentSessionId='',demoRows:includeDemoRows=true,operationalMissions=[],sharedSessions=[],dogIds={},viewerId}={}){
  const records=catalog.list().map(record=>liveRow(record,currentSessionId));
- const combined=[...records,...sharedSessionRows(sharedSessions,dogIds),...operationalSessionRows(operationalMissions),...(includeDemoRows?demoRows():[])];
+ const combined=[...records,...sharedSessionRows(sharedSessions,dogIds,viewerId),...operationalSessionRows(operationalMissions),...(includeDemoRows?demoRows():[])];
  const rows=[...new Map(combined.map(row=>[row.kind+':'+row.id,row])).values()];
  const normalized=String(query).trim().toLocaleLowerCase('fr');
  return rows.filter(row=>{
@@ -88,8 +93,8 @@ export function sessionListView(catalog,{filter='Toutes',query='',dogId='',curre
  });
 }
 
-export function homeActiveSessionView(catalog,fallbackRows=[] ,{currentSessionId='',sharedSessions,operationalMissions=[],dogIds={},includeDemoRows=true}={}){
- if(sharedSessions!==undefined)return sessionListView(catalog,{demoRows:includeDemoRows,currentSessionId,sharedSessions,operationalMissions,dogIds}).filter(row=>['En cours','En pause','En préparation','Brouillon','À reprendre','À compléter'].includes(row.status));
+export function homeActiveSessionView(catalog,fallbackRows=[] ,{currentSessionId='',sharedSessions,operationalMissions=[],dogIds={},includeDemoRows=true,viewerId}={}){
+ if(sharedSessions!==undefined)return sessionListView(catalog,{demoRows:includeDemoRows,currentSessionId,sharedSessions,operationalMissions,dogIds,viewerId}).filter(row=>['En cours','En pause','En préparation','Brouillon','À reprendre','À compléter'].includes(row.status));
  const records=catalog.list();
  if(!records.length)return [...fallbackRows];
  return records.map(record=>liveRow(record,currentSessionId))

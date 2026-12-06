@@ -28,16 +28,29 @@ test('session list shows dog filter and a real empty state',()=>{
 });
 
 test('Home and Sessions prioritize terrain activity over a newer preparation and drafts',()=>{
- const applying={...rows[0],id:'prepared',phase:'PREPARATION',sortAt:'2026-12-06T10:00:00Z'};
+ const applying={...rows[0],id:'prepared',phase:'PREPARATION',sortAt:'2026-12-06T10:00:00Z',modeLabel:'Double aveugle',viewerId:'self',
+  team:[{id:'self',name:'Moi'},{id:'coach',name:'Gaspard'},{id:'observer',name:'Timothée'},{id:'traceur',name:'Traceur — masqué'},{id:'former',name:'Ancien contact',left:true}]};
  const tracking={...rows[0],id:'ops',kind:'operational',href:'/operational/missions/ops',trackingState:'paused',placeLabel:'Colmar',sortAt:'2026-12-06T09:00:00Z'};
  const draft={...tracking,id:'draft',status:'Brouillon',trackingState:'ready',href:'/operational/missions/draft',sortAt:'2026-12-06T11:00:00Z'};
- const sessions=[draft,applying,tracking,rows[1]];
+ const completion={...tracking,id:'aegon',status:'À compléter',trackingState:'stopped',dogName:'Aegon',href:'/operational/missions/aegon'};
+ const sessions=[draft,applying,tracking,rows[1],completion];
  const home=HomeScreen(mock.user,sessions);
+ assert.match(home,/class="session-resume-count">3</);
+ assert.ok(home.indexOf('data-session-resume="ops"')>home.indexOf('class="greeting"'));
  assert.ok(home.indexOf('data-session-resume="ops"')<home.indexOf('class="discovery-hero'));
+ assert.match(home,/<details class="session-resume-more" data-session-resume-more>/);
  assert.match(home,/Colmar/);
  assert.doesNotMatch(home,/\/operational\/missions\/draft/);
- const results=SessionListResults(sessions);
- assert.ok(results.startsWith('<a class="card session-resume-card" href="/operational/missions/ops"'));
+ const results=SessionListScreen(sessions);
+ assert.ok(results.indexOf('data-session-resume="ops"')<results.indexOf('data-session-resume="prepared"'));
+ assert.ok(results.indexOf('data-session-resume="prepared"')<results.indexOf('data-session-resume="aegon"'));
+ assert.ok(results.indexOf('data-session-resume="aegon"')<results.indexOf('class="sessions-controls"'));
+ assert.match(results,/Coaching avec Gaspard et Timothée/);
+ assert.match(results,/Double aveugle/);
+ assert.doesNotMatch(results,/Traceur — masqué|Ancien contact/);
+ assert.match(results,/href="\/operational\/missions\/aegon\?completion=1"/);
+ assert.match(HomeScreen(mock.user,[completion]),/Compléter la mission/);
+ assert.match(HomeScreen(mock.user,[{...completion,cloudReadOnly:true}]),/data-ops-edit-saved="aegon" data-ops-open-completion/);
  assert.match(results,/<details class="card sessions-drafts"><summary>Brouillons \(1\)/);
  assert.match(SessionListResults([draft]),/<details class="card sessions-drafts" open>/);
  assert.match(SessionListResults([draft,applying]),/data-session-resume="prepared"/);

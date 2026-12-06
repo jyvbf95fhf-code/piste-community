@@ -56,13 +56,30 @@ export function ConfirmationDialog({title,description,onConfirm,onCancel,confirm
 export function HeroPanel() { return `<section class="discovery-hero hero card" aria-label="Découvrir PISTE"><div class="hero-terrain" aria-hidden="true"><img src="/src/assets/hero-malinois-mountain.png" alt="" width="1536" height="1024"></div><div class="hero-copy"><span class="eyebrow">EXPLORER · COMPRENDRE · PROGRESSER</span><h2>Chaque sortie<br><em>révèle un peu plus.</em></h2><a class="button button-gold discovery-cta" href="/operational">Piste opérationnelle ${Icon('arrow')}</a></div></section>`; }
 export function SessionResumeCard(row){
  if(!row)return '';
- const title=row.kind==='operational'?'Mission opérationnelle':row.title;
- const status=row.trackingState==='paused'?'En pause':row.phase==='PREPARATION'?'En préparation':row.status;
+ const ops=row.kind==='operational',complete=ops&&row.status==='À compléter';
+ const known=value=>value&&!/^(?:indisponible|aucune donnée disponible|chien non renseigné)$/i.test(value);
+ const collaborators=row.viewerId?(row.team||[]).filter(person=>person.id!==row.viewerId&&!person.left&&person.status!=='Participation arrêtée'&&person.status!=='Informations masquées'&&person.name&&!/^Traceur\s*[—–-]\s*masqué$/i.test(person.name)).map(person=>person.name):[];
+ const team=[...new Set(collaborators)];
+ const title=ops?['Mission opérationnelle',row.dogName].filter(known).join(' · ')
+  :team.length?`Coaching avec ${team.slice(0,2).join(' et ')}${team.length>2?` +${team.length-2}`:''}`
+  :['Coaching',row.dogName].filter(known).join(' · ');
+ const status=row.trackingState==='paused'||row.phase==='LAYING_WAIT'?'En pause'
+  :row.phase==='SEARCH_READY'?'Prête':row.phase==='PREPARATION'?'En préparation':row.status;
  const date=new Date(row.sortAt??'');
  const when=Number.isFinite(date.getTime())?date.toLocaleString('fr-FR',{dateStyle:'short',timeStyle:'short'}):'';
- const context=[row.kind==='operational'?row.dogName:row.roleLabel,row.placeLabel,when]
-  .filter(value=>value&&!/^(?:indisponible|aucune donnée disponible)$/i.test(value)).join(' · ');
- return `<a class="card session-resume-card" href="${e(row.href)}" data-session-resume="${e(row.id)}" data-session-id="${e(row.id)}" data-session-kind="${e(row.kind)}"><span class="session-resume-copy">${StatusBadge(status,'cyan')}<strong>${e(title)}</strong>${context?`<small>${e(context)}</small>`:''}</span><span class="button button-gold session-resume-action">${row.kind==='operational'?'Reprendre la mission':'Reprendre la séance'} ${Icon('arrow')}</span></a>`;
+ const context=[...(ops?[row.placeLabel]:[row.modeLabel,team.length?row.dogName:null]),when].filter(known).join(' · ');
+ const action=complete?'Compléter la mission':ops?'Reprendre la mission':'Reprendre la séance';
+ const href=complete?row.href+'?completion=1':row.href;
+ const attrs=`class="card session-resume-card" data-session-resume="${e(row.id)}" data-session-id="${e(row.id)}" data-session-kind="${e(row.kind)}"`;
+ const body=`<span class="session-resume-copy">${StatusBadge(status,complete?'gold':'cyan')}<strong>${e(title)}</strong>${context?`<small>${e(context)}</small>`:''}</span><span class="button button-gold session-resume-action">${action} ${Icon('arrow')}</span>`;
+ return complete&&row.cloudReadOnly
+  ?`<button ${attrs} type="button" data-ops-edit-saved="${e(row.id)}" data-ops-open-completion>${body}</button>`
+  :`<a ${attrs} href="${e(href)}">${body}</a>`;
+}
+export function SessionResumeGroup(rows,{compact=false,renderCard=SessionResumeCard}={}){
+ if(!rows.length)return '';
+ const others=compact&&rows.length>1?`<details class="session-resume-more" data-session-resume-more><summary>Voir ${rows.length===2?'l’autre session':`les ${rows.length-1} autres sessions`}</summary><div class="session-resume-list">${rows.slice(1).map(SessionResumeCard).join('')}</div></details>`:'';
+ return `<section class="session-resume-group" aria-label="Sessions à reprendre"><h2><span class="session-resume-count">${rows.length}</span> À reprendre</h2><div class="session-resume-list">${(compact?rows.slice(0,1):rows).map(renderCard).join('')}</div>${others}</section>`;
 }
 export function ActiveSessions(sessions=[]) {
  if(!sessions.length)return '';
