@@ -1,8 +1,8 @@
 /* Static shell only. Never cache account API responses, GPS, reports or tokens. */
 const CACHE='piste-v2-static-f6bf4adf0f5dc573';
-const RELEASE={id:'coaching-stage-push',action:'notifications',items:[
- 'Alertes Coaching : soyez averti quand la pose commence et quand la piste est prête, même quand PISTE est fermée.',
- 'Activez ou désactivez les alertes à tout moment dans Profil → Notifications.'
+const RELEASE={id:'track-creator-commune-objectives',items:[
+ 'Créateur de tracé : ouvrez Menu → Aller à une commune. Choisissez la commune pour centrer la carte et commencer à tracer. Disponible pour tous.',
+ 'Tracé intelligent Premium : choisissez un objectif et une longueur, ou essayez les modes Tracé libre et Aléatoire.'
 ]};
 self.addEventListener('install',event=>event.waitUntil((async()=>{const response=await fetch('/offline-assets.json',{cache:'no-store'});if(!response.ok)throw Error('Offline asset list unavailable.');const manifest=await response.json();if(manifest.version!==1||!Array.isArray(manifest.files)||manifest.files.some(url=>typeof url!=='string'||!url.startsWith('/')||url.startsWith('//')||url.includes('?')||url.includes('/api/')))throw Error('Invalid static asset list.');const cache=await caches.open(CACHE);await cache.addAll(manifest.files);})()));
 // An open terrain session keeps its worker until the user requests the update.
