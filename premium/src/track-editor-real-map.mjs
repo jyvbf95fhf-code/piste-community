@@ -1,8 +1,9 @@
 import {segmentCoordinates,routeForSegment} from './track-route-segments.mjs';
 import {GPS_BASE_LAYERS} from './coaching-gps-screen.mjs';
+import {mountTrackCommuneSearch} from './track-commune-search.mjs';
 import {endpointBadge} from './route-endpoint-markers.mjs';
 let mounted=null;
-export function disposeTrackEditorMap(){if(mounted){mounted.disposed=true;mounted.observer?.disconnect();mounted.map.remove();mounted=null;}}
+export function disposeTrackEditorMap(){if(mounted){mounted.disposed=true;mounted.observer?.disconnect();mounted.disposeCommuneSearch?.();mounted.map.remove();mounted=null;}}
 export function mountTrackEditorMap({document=globalThis.document,L=globalThis.L,draft,mission=false,previewReadOnly=false,previewFeatures=[],selectedPointId=null,onAdd=()=>{},onMove=()=>{},onSelect=()=>{},onView=()=>{},ResizeObserver=globalThis.ResizeObserver}={}){
  disposeTrackEditorMap();const element=document?.querySelector('[data-editor-real-map]');if(!element)return;
  let route=draft;const storedReadOnly=element.dataset.readonly==='true',readOnly=storedReadOnly||previewReadOnly;if(storedReadOnly){try{route=JSON.parse(element.dataset.route);}catch{return;}}
@@ -37,6 +38,10 @@ export function mountTrackEditorMap({document=globalThis.document,L=globalThis.L
  if(!readOnly)map.on('click',event=>{if(row.disposed||event.originalEvent?.target?.closest?.('.leaflet-marker-icon,.mission-poi'))return;onAdd({x:event.latlng.lng,y:event.latlng.lat});});
  map.on('moveend',()=>{if(row.disposed||readOnly)return;const center=map.getCenter();onView({center:[center.lat,center.lng],zoom:map.getZoom()});});
  if(!readOnly){const center=map.getCenter();onView({center:[center.lat,center.lng],zoom:map.getZoom()});}
+ if(!readOnly){
+  const panel=element.closest?.('[data-track-cockpit]')?.querySelector('[data-creator-panel]');
+  if(panel)row.disposeCommuneSearch=mountTrackCommuneSearch(panel,centerTrackEditorMap);
+ }
  if(ResizeObserver){row.observer=new ResizeObserver(()=>{if(!row.disposed)map.invalidateSize();});row.observer.observe(element);}
 }
 // Illustrative scent dispersion only: not a forecast or validated plume model.

@@ -128,3 +128,7 @@
 [data-track-cockpit] .creator-smart-dialog .creator-menu-heading h2{font-size:18px}
 [data-track-cockpit] .creator-smart-dialog:focus{outline:none}
 [data-track-cockpit] .creator-smart-dialog .creator-menu-heading{position:sticky;top:0;z-index:2;background:#193344}
+
+[data-track-cockpit] .creator-commune-search{padding:14px;display:grid;gap:8px}
+[data-track-cockpit] .creator-commune-search label{display:grid;gap:7px;font-weight:650;color:#f0d59a}
+[data-track-cockpit] .creator-commune-search .smart-communes:empty{display:none}

@@ -1,5 +1,5 @@
 /* Static shell only. Never cache account API responses, GPS, reports or tokens. */
-const CACHE='piste-v2-static-379b3a28e6cabac6';
+const CACHE='piste-v2-static-f6bf4adf0f5dc573';
 const RELEASE={id:'coaching-stage-push',action:'notifications',items:[
  'Alertes Coaching : soyez averti quand la pose commence et quand la piste est prête, même quand PISTE est fermée.',
  'Activez ou désactivez les alertes à tout moment dans Profil → Notifications.'

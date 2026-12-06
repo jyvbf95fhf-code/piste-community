@@ -17,11 +17,11 @@ function trainingControls(state){
  </div></details>`;
  return `<div class="smart-essential"><label>Objectif du tracé${select('objective',objective,SMART_OBJECTIVES)}</label>${objective==='free'?distance:length}</div>${objective==='free'?advanced:''}`;
 }
-export function smartCommuneSuggestions({communes=[],suggesting=false,error='',retryAction='',notice=''}={}){
+export function smartCommuneSuggestions({communes=[],suggesting=false,error='',retryAction='',notice=''}={}, {map=false}={}){
  if(suggesting)return '<small role="status">Recherche de communes…</small>';
  if(retryAction==='suggest')return `<small role="status">${e(error)} Modifiez la saisie ou appuyez sur Entrée pour réessayer.</small>`;
  if(!communes.length)return notice==='Aucune commune trouvée.'?`<small role="status">${e(notice)}</small>`:'';
- return `<small class="sr-only" role="status">${communes.length} commune${communes.length>1?'s':''} trouvée${communes.length>1?'s':''}</small>${communes.map(c=>`<button type="button" data-smart-commune="${e(c.code)}"><strong>${e(c.name)}</strong><small>${e(c.department||c.code)} · ${e(c.code)}</small></button>`).join('')}`;
+ return `<small class="sr-only" role="status">${communes.length} commune${communes.length>1?'s':''} trouvée${communes.length>1?'s':''}</small>${communes.map(c=>`<button type="button" ${map?'data-editor-commune':'data-smart-commune'}="${e(c.code)}"><strong>${e(c.name)}</strong><small>${e(c.department||c.code)} · ${e(c.code)}</small></button>`).join('')}`;
 }
 export function smartProposalCriteria(proposal,state={}){
  const requested=proposal.requested||state,ratio=proposal.knownSurfaceRatio;
