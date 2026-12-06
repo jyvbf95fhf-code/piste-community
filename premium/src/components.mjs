@@ -54,6 +54,16 @@ export function ConfirmationDialog({title,description,onConfirm,onCancel,confirm
  dialog.showModal();
 }
 export function HeroPanel() { return `<section class="discovery-hero hero card" aria-label="Découvrir PISTE"><div class="hero-terrain" aria-hidden="true"><img src="/src/assets/hero-malinois-mountain.png" alt="" width="1536" height="1024"></div><div class="hero-copy"><span class="eyebrow">EXPLORER · COMPRENDRE · PROGRESSER</span><h2>Chaque sortie<br><em>révèle un peu plus.</em></h2><a class="button button-gold discovery-cta" href="/operational">Piste opérationnelle ${Icon('arrow')}</a></div></section>`; }
+export function SessionResumeCard(row){
+ if(!row)return '';
+ const title=row.kind==='operational'?'Mission opérationnelle':row.title;
+ const status=row.trackingState==='paused'?'En pause':row.phase==='PREPARATION'?'En préparation':row.status;
+ const date=new Date(row.sortAt??'');
+ const when=Number.isFinite(date.getTime())?date.toLocaleString('fr-FR',{dateStyle:'short',timeStyle:'short'}):'';
+ const context=[row.kind==='operational'?row.dogName:row.roleLabel,row.placeLabel,when]
+  .filter(value=>value&&!/^(?:indisponible|aucune donnée disponible)$/i.test(value)).join(' · ');
+ return `<a class="card session-resume-card" href="${e(row.href)}" data-session-resume="${e(row.id)}" data-session-id="${e(row.id)}" data-session-kind="${e(row.kind)}"><span class="session-resume-copy">${StatusBadge(status,'cyan')}<strong>${e(title)}</strong>${context?`<small>${e(context)}</small>`:''}</span><span class="button button-gold session-resume-action">${row.kind==='operational'?'Reprendre la mission':'Reprendre la séance'} ${Icon('arrow')}</span></a>`;
+}
 export function ActiveSessions(sessions=[]) {
  if(!sessions.length)return '';
  return `<section class="active-sessions" aria-labelledby="active-sessions-title"><div class="section-title"><h2 id="active-sessions-title">Sessions en cours</h2><a class="see-all" href="/sessions">Voir tout ${Icon('arrow')}</a></div><div class="active-session-list">${sessions.map(session=>`<a class="active-session-card card" href="${e(session.href||'/sessions')}"><span class="session-map trace-${session.trace==='blue'?'blue':'red'}" aria-hidden="true"><img src="/src/assets/session-satellite-${session.terrain==='Montagne'?'ridge':'forest'}.png" alt="" width="1024" height="1024" loading="lazy"><svg viewBox="0 0 160 72" fill="none"><path class="map-trace-shadow" d="M16 57 32 41 45 47 57 33 79 39 96 20 112 26 143 12"/><path class="map-trace" d="M16 57 32 41 45 47 57 33 79 39 96 20 112 26 143 12"/><circle cx="16" cy="57" r="3"/><circle cx="143" cy="12" r="3"/></svg></span><span class="active-session-copy"><span class="session-status-row">${StatusBadge(session.status,session.status==='EN COURS'?'cyan':'gold')}${Icon('arrow','session-chevron')}</span><strong>${e(session.title)}</strong><span class="session-meta">${e(session.distance)} · ${e(session.duration)}</span><span class="session-date">${e(session.date)}</span></span></a>`).join('')}</div></section>`;

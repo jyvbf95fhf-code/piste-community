@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {SessionListScreen,SessionDetailScreen} from '../src/sessions-screen.mjs';
+import {SessionListScreen,SessionListResults,SessionDetailScreen} from '../src/sessions-screen.mjs';
+import {HomeScreen} from '../src/screens.mjs';
 import {sessionDetailView,sessionReplayView,resolveConsultationRoute} from '../src/session-views.mjs';
 import {SessionReplayScreen} from '../src/session-replay-screen.mjs';
 import {createSessionCatalog} from '../src/session-catalog.mjs';
@@ -24,6 +25,22 @@ test('session list shows only the supplied status and keeps active return in Coa
 test('session list shows dog filter and a real empty state',()=>{
  assert.match(SessionListScreen(rows,{dogId:'nox',dogName:'Nox'}),/Filtre chien · Nox/);
  assert.match(SessionListScreen([]),/Aucune session ne correspond/);
+});
+
+test('Home and Sessions prioritize terrain activity over a newer preparation and drafts',()=>{
+ const applying={...rows[0],id:'prepared',phase:'PREPARATION',sortAt:'2026-12-06T10:00:00Z'};
+ const tracking={...rows[0],id:'ops',kind:'operational',href:'/operational/missions/ops',trackingState:'paused',placeLabel:'Colmar',sortAt:'2026-12-06T09:00:00Z'};
+ const draft={...tracking,id:'draft',status:'Brouillon',trackingState:'ready',href:'/operational/missions/draft',sortAt:'2026-12-06T11:00:00Z'};
+ const sessions=[draft,applying,tracking,rows[1]];
+ const home=HomeScreen(mock.user,sessions);
+ assert.ok(home.indexOf('data-session-resume="ops"')<home.indexOf('class="discovery-hero'));
+ assert.match(home,/Colmar/);
+ assert.doesNotMatch(home,/\/operational\/missions\/draft/);
+ const results=SessionListResults(sessions);
+ assert.ok(results.startsWith('<a class="card session-resume-card" href="/operational/missions/ops"'));
+ assert.match(results,/<details class="card sessions-drafts"><summary>Brouillons \(1\)/);
+ assert.match(SessionListResults([draft]),/<details class="card sessions-drafts" open>/);
+ assert.match(SessionListResults([draft,applying]),/data-session-resume="prepared"/);
 });
 
 function terminalRecord(phase='DEBRIEF'){

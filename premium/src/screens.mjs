@@ -6,13 +6,17 @@ import { createDraft } from './coaching.mjs';
 import * as C from './components.mjs';
 import { Icon } from './icons.mjs';
 import { mock } from './data.mjs';
+import {isSessionDraft,primarySessionToResume} from './session-views.mjs';
 export const routes = Object.freeze({
  '/auth':['Bienvenue','premiumBrandDog'], '/auth/login':['Se connecter','user'], '/auth/signup':['Créer un compte','user'], '/auth/forgot':['Mot de passe oublié','user'],
  '/jumolf':['JUMOLF · Jumeau olfactif','twin'], '/scientific':['Espace scientifique privé','science'],
  '/coaching/session':['Préparation coaching','route'], '/qa/coaching':['QA Coaching · DEV','science'], '/track-builder':['Créateur de tracé','route'], '/operational':['Pistage opérationnel','navLive'], '/': ['Accueil','home'], '/live':['Live','navLive'], '/notifications':['Notifications','bell'], '/notifications/preferences':['Préférences notifications','bell'], '/dogs':['Mes chiens','dog'], '/sessions':['Sessions','navSessions'], '/tracks':['Mes pistes','route'], '/community':['Communauté','users'], '/profile':['Profil','user'], '/profile/account':['Mon compte','user'], '/profile/dogs':['Mes chiens','dog'], '/profile/premium':['Premium & JUMOLF','twin'], '/profile/access':['Mes accès','shield'], '/profile/notifications':['Notifications','bell'], '/profile/preferences':['Préférences','settings'], '/profile/about':['Aide & À propos','info'], '/profile/research':['Contribution scientifique','science'], '/profile/research/data':['Mes données de recherche','science'], '/profile/research/transparency':['Transparence recherche','science'], '/new-session':['Nouvelle session','plus'], '/olfactory-twin':['Jumeau olfactif','twin'], '/admin':['Admin / Operations','shield'], '/statistics':['Statistiques','chart']
 });
 export function HomeScreen(user = mock.user, activeSessions = mock.activeSessions, jumolfAccess = {entitlement_valid:false,jumolf_enabled:false,locked_reason:'none'}, adminAccess = false, coachingInvitations = '', betaGuide = '') {
- return `<section class="home-intro" data-home-premium="${user.permissions?.premium===true?'true':'false'}" aria-label="Bienvenue sur le terrain"><div class="header-terrain" aria-hidden="true"></div><div class="greeting"><div><p>Bonjour ${C.escapeHTML(user.name)},</p><h1>Prêts pour le terrain ?</h1></div></div><p class="eyebrow">LE TERRAIN NOUS RELIE</p><p class="home-tagline">Une équipe. Une piste.<br><strong>La même passion.</strong></p>${BetaNotice()}</section>${betaGuide}${coachingInvitations}${C.HeroPanel()}
+ const resume=primarySessionToResume(activeSessions);
+ const otherSessions=activeSessions.filter(row=>row!==resume&&!isSessionDraft(row));
+ return `<section class="home-intro" data-home-premium="${user.permissions?.premium===true?'true':'false'}" aria-label="Bienvenue sur le terrain"><div class="header-terrain" aria-hidden="true"></div><div class="greeting"><div><p>Bonjour ${C.escapeHTML(user.name)},</p><h1>Prêts pour le terrain ?</h1></div></div><p class="eyebrow">LE TERRAIN NOUS RELIE</p><p class="home-tagline">Une équipe. Une piste.<br><strong>La même passion.</strong></p>${BetaNotice()}</section>
+ ${C.SessionResumeCard(resume)}${betaGuide}${coachingInvitations}${C.HeroPanel()}
  <section aria-label="Vos accès principaux" class="feature-grid">${[
  {title:'Nouvelle session',description:'Créer un exercice avec coaching',icon:'plus',href:'/new-session'},
  {title:'Mes pistes',description:'Historique et replay',icon:'route',href:'/tracks'},
@@ -20,7 +24,7 @@ export function HomeScreen(user = mock.user, activeSessions = mock.activeSession
  {title:'Statistiques',description:'Suivi et progression',icon:'chart',href:'/statistics'}
  ].map(C.FeatureTile).join('')}</section>
  ${trackBuilderEntry()}
- ${C.ActiveSessions(activeSessions)}
+ ${C.ActiveSessions(otherSessions)}
  ${(()=>{const title=!jumolfAccess.entitlement_valid?'JUMOLF Premium':jumolfAccess.jumolf_enabled?'Jumeau olfactif · JUMOLF':'Activer JUMOLF',cta=!jumolfAccess.entitlement_valid?'Découvrir JUMOLF Premium':jumolfAccess.jumolf_enabled?'Explorer JUMOLF':'Activer JUMOLF';return `<a class="card twin-card" href="/jumolf" data-jumolf-home-access="${jumolfAccess.entitlement_valid?jumolfAccess.jumolf_enabled?'active':'eligible':'locked'}"><div class="twin-heading"><span class="eyebrow cyan">INTELLIGENCE OLFACTIVE</span>${Icon('arrow')}</div><div class="twin-content"><div><h2>${C.escapeHTML(title)}<b class="smart-premium-badge jumolf-home-premium">PREMIUM</b></h2><p>Comprendre la piste.<br>Révéler l’intelligence olfactive.</p></div><span class="twin-science" aria-hidden="true"><img src="/src/assets/olfactory-dog-science.png" alt="" width="1536" height="1024" loading="lazy"></span></div><span class="text-link">${C.escapeHTML(cta)} ${Icon('arrow')}</span></a>`;})()}
  ${(user.permissions?.research || adminAccess) ? `<section class="explore-section">${C.SectionTitle('Votre espace expert')}${user.permissions?.research ? C.ListItem({title:'Recherche scientifique',description:'La science au service du terrain',href:'/scientific',icon:'science'}) : ''}${adminAccess ? C.ListItem({title:'Admin / Operations',description:'Console de démonstration',href:'/admin',icon:'shield'}) : ''}</section>` : ''}`;
 }

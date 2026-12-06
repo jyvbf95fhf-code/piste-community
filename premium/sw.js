@@ -1,5 +1,5 @@
 /* Static shell only. Never cache account API responses, GPS, reports or tokens. */
-const CACHE='piste-v2-static-f6bf4adf0f5dc573';
+const CACHE='piste-v2-static-ea9f96880e48ff1e';
 const RELEASE={id:'track-creator-commune-objectives',items:[
  'Créateur de tracé : ouvrez Menu → Aller à une commune. Choisissez la commune pour centrer la carte et commencer à tracer. Disponible pour tous.',
  'Tracé intelligent Premium : choisissez un objectif et une longueur, ou essayez les modes Tracé libre et Aléatoire.'

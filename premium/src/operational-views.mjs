@@ -190,6 +190,7 @@ export function operationalSessionRows(missions = []) {
       title: `Mission terrain · ${mission.dog?.name || unavailable}`,
       status: mission.status,
       trackingState: mission.trackingState || null,
+      placeLabel: mission.places?.interventionCommune || '',
       trackingLabel: mission.trackingState === 'paused' ? 'Suivi en pause' : null,
       dogId: mission.dogId || null,
       dogName: mission.dog?.name || unavailable,

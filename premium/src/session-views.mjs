@@ -15,6 +15,27 @@ const isFinished=status=>['Terminée','Archivée'].includes(status);
 const modeLabel=id=>modes.find(mode=>mode.id===id)?.title||unavailable;
 const encode=id=>encodeURIComponent(id);
 
+export const isSessionDraft=row=>row.status==='Brouillon';
+
+export function primarySessionToResume(rows){
+ const priority=row=>{
+  if(isSessionDraft(row)||!row.href)return 0;
+  if(row.kind==='operational'&&!row.readOnly){
+   if(['active','paused'].includes(row.trackingState))return 3;
+   return row.status==='En cours'?2:0;
+  }
+  if(!row.canResume)return 0;
+  if(['LAYING','SEARCH_RUNNING'].includes(row.phase))return 3;
+  return row.phase==='PREPARATION'?1:2;
+ };
+ const time=row=>{
+  const value=typeof row.sortAt==='number'?row.sortAt:Date.parse(row.sortAt||'');
+  return Number.isFinite(value)?value:0;
+ };
+ return rows.filter(row=>priority(row)>0)
+  .sort((a,b)=>priority(b)-priority(a)||time(b)-time(a))[0]||null;
+}
+
 function liveRow(record,currentSessionId){
  const {session,searchState,preparationState,tracerState}=record;
  const phase=searchState?.phase||preparationState?.phase||'PREPARATION';

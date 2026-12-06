@@ -2507,6 +2507,14 @@ main { padding-top:8px; }
 .sessions-results,.tracks-results { display:grid; gap:9px; min-width:0; }
 .session-history-card { display:grid; grid-template-columns:34px minmax(0,1fr) 18px; align-items:center; gap:9px; min-width:0; padding:11px; border-color:#bac9d01d; border-radius:15px; background:radial-gradient(ellipse at 0 0,#d3ae5620,transparent 60%),linear-gradient(145deg,#162736,#0d1925 80%); box-shadow:inset 0 1px #ffffff09,0 9px 20px #0003; }
 .session-history-card:focus-visible,.session-history-card:hover,.track-record-card:focus-visible,.track-record-card:hover { border-color:#e5c17c73; }
+.session-resume-card { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; min-width:0; padding:16px; border-color:#61c7db; background:#142c39; }
+.session-resume-copy { display:grid; justify-items:start; gap:5px; min-width:0; overflow-wrap:anywhere; }
+.session-resume-copy strong { font-size:1.05rem; }
+.session-resume-copy small { color:#bed1db; }
+.session-resume-action { pointer-events:none; }
+.sessions-drafts { padding:12px 14px; }
+.sessions-drafts summary { cursor:pointer; padding:6px 0; font-weight:700; }
+.sessions-drafts[open] summary { margin-bottom:8px; }
 .session-history-mark { display:grid; place-items:center; width:34px; height:38px; border:1px solid #e5c17c35; border-radius:11px; background:#e5c17c10; color:#e5c17c; }
 .session-history-mark .icon { width:19px; height:19px; }
 .session-history-copy { display:grid; gap:4px; min-width:0; }

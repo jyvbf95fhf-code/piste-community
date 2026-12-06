@@ -1,7 +1,8 @@
 import {OutcomeBadge} from './search-outcome.mjs';
 import {SessionRemovalMenu} from './session-removal.mjs';
 import {CoachingClosureScreen} from './coaching-closure-screen.mjs';
-import {escapeHTML as e,StatusBadge,EmptyState} from './components.mjs';
+import {escapeHTML as e,StatusBadge,EmptyState,SessionResumeCard} from './components.mjs';
+import {isSessionDraft,primarySessionToResume} from './session-views.mjs';
 import {Icon} from './icons.mjs';
 
 const filters=['Toutes','En cours','Terminées','Archivées'];
@@ -29,7 +30,14 @@ const item=row=>row.removal?`<div class="session-history-item">${card(row)}${Ses
 
 export function SessionListResults(rows){
  if(!rows.length)return EmptyState('Aucune session','Aucune session ne correspond à ces filtres.','route');
- return [{id:'coaching',title:'Coaching',icon:'navSessions',rows:rows.filter(r=>r.kind!=='operational')},{id:'ops',title:'Opérationnel',icon:'navLive',rows:rows.filter(r=>r.kind==='operational')}].filter(g=>g.rows.length).map(g=>`<section class="sessions-collection" data-session-collection="${g.id}" aria-label="${g.title}"><header class="sessions-collection-heading"><span class="sessions-collection-icon" aria-hidden="true">${Icon(g.icon)}</span><h2>${g.title}</h2><span class="sessions-collection-count" aria-label="${g.rows.length} session(s) affichée(s)">${g.rows.length}</span></header><div class="sessions-collection-list">${g.rows.map(item).join('')}</div></section>`).join('');
+ const resume=primarySessionToResume(rows);
+ const drafts=rows.filter(isSessionDraft);
+ const remaining=rows.filter(row=>row!==resume&&!isSessionDraft(row));
+ const resumeCard=SessionResumeCard(resume);
+ const featured=resume?.removal?`<div class="session-history-item">${resumeCard}${SessionRemovalMenu(resume.removal)}</div>`:resumeCard;
+ const collections=[{id:'coaching',title:'Coaching',icon:'navSessions',rows:remaining.filter(r=>r.kind!=='operational')},{id:'ops',title:'Opérationnel',icon:'navLive',rows:remaining.filter(r=>r.kind==='operational')}].filter(g=>g.rows.length).map(g=>`<section class="sessions-collection" data-session-collection="${g.id}" aria-label="${g.title}"><header class="sessions-collection-heading"><span class="sessions-collection-icon" aria-hidden="true">${Icon(g.icon)}</span><h2>${g.title}</h2><span class="sessions-collection-count" aria-label="${g.rows.length} session(s) affichée(s)">${g.rows.length}</span></header><div class="sessions-collection-list">${g.rows.map(item).join('')}</div></section>`).join('');
+ const draftList=drafts.length?`<details class="card sessions-drafts"${drafts.length===rows.length?' open':''}><summary>Brouillons (${drafts.length})</summary><div class="sessions-collection-list">${drafts.map(item).join('')}</div></details>`:'';
+ return featured+collections+draftList;
 }
 
 export function SessionListScreen(rows,{filter='Toutes',query='',dogId='',dogName='',invitationsMarkup='',loadError=''}={}){
