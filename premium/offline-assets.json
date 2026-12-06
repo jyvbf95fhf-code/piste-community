@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "revision": "25ee659d1ad01780",
+  "revision": "379b3a28e6cabac6",
   "files": [
     "/index.html",
     "/src/account-analysis-sources.mjs",
@@ -359,9 +359,11 @@
     "/src/track-route-segments.mjs",
     "/src/track-routing-controller.mjs",
     "/src/track-routing-service.mjs",
+    "/src/track-smart-areas.mjs",
     "/src/track-smart-consolidation.css",
     "/src/track-smart-controller.mjs",
     "/src/track-smart-engine.mjs",
+    "/src/track-smart-options.mjs",
     "/src/track-smart-screen.mjs",
     "/src/track-smart-service.mjs",
     "/src/tracks-screen.mjs",
@@ -372,5 +374,5 @@
     "/src/vendor/supabase-client.mjs",
     "/src/web-push-client.mjs"
   ],
-  "bytes": 7065669
+  "bytes": 7075806
 }

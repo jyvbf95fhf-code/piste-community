@@ -44,8 +44,8 @@ test('explicit geographic preparation uses the existing wizard and keeps its bli
  const w=coaching.createSharedCoachingWizard({profile:{id:'u',name:'Conducteur'},dogs:[{id:'d',name:'Chien'}],initialState:state,getTracks:()=>[track]});
  w.dispatch({field:'mode',value:'simple_blind'});assert.throws(()=>w.dispatch({action:'create'}),/référence|fonction/);
 });
-test('Premium panel offers all four levels and explanatory proposal sheets',()=>{
+test('saved JUMOLF context still shows its proposal sheet without a dog or level selector',()=>{
  const o=api.canineOptions({level:'initiation',distanceKm:.1}),p=generateSmartTracks(straight,{commune,...o})[0];
  const h=SmartTrackSection({...o,proposals:[p],canineContext:{dogs:[{id:'d',name:'Nox'}]}},{entitlement:'premium',entitlement_valid:true});
- assert.match(h,/Complexité opérationnelle/);assert.match(h,/data-smart-option="dogId"/);assert.match(h,/Fiche pédagogique/);assert.match(h,/générique/);assert.match(h,/Observations à recueillir/);assert.match(h,/0\.05/);
+ assert.doesNotMatch(h,/Complexité opérationnelle|data-smart-option="dogId"|data-smart-option="level"/);assert.match(h,/Fiche pédagogique/);assert.match(h,/Observations à recueillir/);assert.match(h,/0\.05/);
 });

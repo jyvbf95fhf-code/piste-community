@@ -59,7 +59,8 @@ import {mountRemoteCoaching} from './coaching-remote-app.mjs';
 import {createOperationalWeatherController} from './operational-weather.mjs';
 import {createSmartTrackService} from './track-smart-service.mjs';
 import {createSmartTrackController} from './track-smart-controller.mjs';
-import {smartTrackDraft} from './track-smart-engine.mjs';
+import {smartCommuneSuggestions} from './track-smart-screen.mjs';
+import {smartSurfaceTransitions,smartTrackDraft} from './track-smart-engine.mjs';
 import {readTrackGpxFile,createImportedGpxDraft} from './track-gpx-import.mjs';
 import {createTrackRoutingService} from './track-routing-service.mjs';
 import {createTrackRoutingController} from './track-routing-controller.mjs';
@@ -832,7 +833,16 @@ let smartDogHydrationKey='';
 let smartEntryOpenedKey=null;
 let trackEditorActive=false,trackEditorHref='/track-builder',trackEditorDrag=null,trackEditorExitDialog=false,trackEditorIgnoreMapClickUntil=0;
 const smartTrackFingerprint=()=>JSON.stringify([trackEditor.draft?.id,trackEditor.draft?.points,trackEditor.draft?.name,trackEditor.draft?.description,trackEditor.draft?.category,trackEditor.draft?.difficulty,trackEditor.draft?.dogId,trackEditor.draft?.notes,trackEditor.draft?.activeMode]);
-const trackSmart=createSmartTrackController({service:createSmartTrackService({getAuthorization:async()=>{const {data}=await accountClient.auth.getSession();return data?.session?{Authorization:`Bearer ${data.session.access_token}`}:{}}}),getContext:()=>location.pathname==='/track-builder'&&trackEditor.draft?{ownerId:currentUser?.user_id,key:trackEditor.routeKey,fingerprint:smartTrackFingerprint(),access:jumolfAccess()}:null,onChange:()=>{if(location.pathname==='/track-builder')render();}});
+function updateSmartCommuneSuggestions(){
+ const panel=document.querySelector('[data-smart-panel][open]');
+ if(!panel)return;
+ const state=trackSmart.view();
+ const suggestions=panel.querySelector('#smart-commune-results');
+ const generate=panel.querySelector('[data-smart-generate-form] button[type="submit"]');
+ if(suggestions)suggestions.innerHTML=smartCommuneSuggestions(state);
+ if(generate)generate.disabled=state.busy||!state.commune;
+}
+const trackSmart=createSmartTrackController({onSuggestions:updateSmartCommuneSuggestions,service:createSmartTrackService({getAuthorization:async()=>{const {data}=await accountClient.auth.getSession();return data?.session?{Authorization:`Bearer ${data.session.access_token}`}:{}}}),getContext:()=>location.pathname==='/track-builder'&&trackEditor.draft?{ownerId:currentUser?.user_id,key:trackEditor.routeKey,fingerprint:smartTrackFingerprint(),access:jumolfAccess()}:null,onChange:()=>{if(location.pathname==='/track-builder')render();}});
 let missionMount=null,missionSourceBrief='',missionDog=null;
 function canineTrackContext(dogId){
  const selected=sessionDog(dogId),demo=loboAccount.snapshot();dogId=selected?.cloudId&&selected.cloudId===demo?.dog?.id?demo.dog.id:selected?.id||dogId;
@@ -847,6 +857,11 @@ function missionContext(){
  return {ownerId:currentUser.user_id,key:trackEditor.routeKey,draft,proposal:training.proposal,options:training.options,weatherAllowed:!!consents.weather,preview:!!trackEditor.preview,previewId:trackEditor.preview?.proposal.id,proposalPosition:trackSmart.view().proposals.findIndex(p=>p.id===trackEditor.preview?.proposal.id)+1,proposalCount:trackSmart.view().proposals.length,title:training.proposal.title,dog:consents.dog_history&&missionDog?.id===(trackEditor.preview?.dogId||draft?.dogId)?missionDog:null,viewer:{name:currentUser.name},sourceBrief:missionSourceBrief,canPrepare:auth.assurance==='supabase-auth'};
 }
 const missionController=createMissionController({getContext:missionContext});
+function smartPreviewFeatures(proposal){
+ if(!proposal)return [];
+ if(proposal.requested?.objective==='angles')return proposal.geometry.corners.map(corner=>({...corner,label:`Changement de direction · ${corner.angle}°`}));
+ return proposal.requested?.objective==='surfaces'?smartSurfaceTransitions(proposal):[];
+}
 function previewSmartProposal(id){try{const preview=trackSmart.proposal(id);trackEditor.preview={...preview,ownerId:currentUser?.user_id,draft:{...smartTrackDraft(preview.proposal,preview.commune),basemap:'satellite',dogId:canineTrackContext(preview.dogId).dog?.id||''}};render();document.querySelector('[data-smart-panel]')?.close();}catch(error){Toast(error.message);}}
 function submitCurrentTrack(prepare=false){const panel=document.querySelector('[data-creator-panel]');if(panel)panel.open=true;const form=document.querySelector('[data-track-editor-form]'),button=prepare?form?.querySelector('[name="prepareCanine"]'):form?.querySelector('button[type="submit"]:not([name])');if(!button||button.disabled)throw Error('Vérifiez le nom, le chien et la géométrie dans Menu.');form.requestSubmit(button);}
 function prepareSavedTrack(saved){
@@ -1000,7 +1015,7 @@ function openSmartTrackPanel({focus=true}={}){
  const panel=document.querySelector('[data-smart-panel]'),menu=document.querySelector('[data-creator-panel]');
  if(!panel)return;
  if(menu)menu.open=false;if(!panel.open)panel.showModal();
- const start=trackEditor.draft?.points?.find(p=>p.kind==='start')||trackEditor.draft?.points?.[0];if(trackEditor.draft?.coordinateSpace==='wgs84'&&start&&Number.isFinite(Number(start.x))&&Number.isFinite(Number(start.y))){const point=[Number(start.x),Number(start.y)];const previous=trackSmart.view();if(!previous.startPoint||previous.startPoint.some((v,i)=>v!==point[i]))void trackSmart.detectCommune(point);}
+ const start=trackEditor.draft?.points?.find(p=>p.kind==='start')||trackEditor.draft?.points?.[0];if(trackEditor.draft?.coordinateSpace==='wgs84'&&start&&Number.isFinite(Number(start.x))&&Number.isFinite(Number(start.y))){const point=[Number(start.x),Number(start.y)];const previous=trackSmart.view(),lastStart=previous.lastMapStart||previous.startPoint;if(!lastStart||lastStart.some((v,i)=>v!==point[i]))void trackSmart.detectCommune(point);}
 
  if(focus)panel.querySelector('[data-smart-query], [data-smart-discover]')?.focus({preventScroll:true});
 }
@@ -1132,7 +1147,7 @@ function render(focus=false) {
  mountRexMaps();
  mountGpsMaps({livePose:ownsOperationalGps(operationalGpsContext())?operationalMission.gpsTrack:ownsDriverGps(gpsContext())?searchState.gpsSearch:ownsTracerGps(gpsContext())?tracerState.gpsPose:null,lastFix:ownsOperationalGps(operationalGpsContext())?opsGps.view().lastFix:ownsDriverGps(gpsContext())?driverGps.view().lastFix:ownsTracerGps(gpsContext())?tracerGps.view().lastFix:null});
  opsWeather.mount();
- mountTrackEditorMap({draft:trackEditor.preview?.draft||trackEditor.draft,previewReadOnly:!!trackEditor.preview,mission:!!missionContext(),selectedPointId:trackEditor.selectedPointId,onAdd:point=>{if(trackEditor.preview)return;try{const draft=addTrackPoint(trackEditor.draft,{...point,kind:trackEditor.nextPointKind});editorChange(draft,{selectedPointId:draft.points.at(-1).id,nextPointKind:'via'});}catch(error){Toast(error.message);}},onMove:(id,point)=>{if(trackEditor.preview)return;try{editorChange(moveTrackPoint(trackEditor.draft,id,point),{selectedPointId:id});}catch(error){Toast(error.message);}},onSelect:id=>{if(trackEditor.preview)return;trackEditor.selectedPointId=id;render();},onView:mapView=>{if(!trackEditor.preview&&trackEditor.draft&&location.pathname==='/track-builder')trackEditor.draft={...trackEditor.draft,mapView};}});
+ mountTrackEditorMap({draft:trackEditor.preview?.draft||trackEditor.draft,previewReadOnly:!!trackEditor.preview,previewFeatures:smartPreviewFeatures(trackEditor.preview?.proposal),mission:!!missionContext(),selectedPointId:trackEditor.selectedPointId,onAdd:point=>{if(trackEditor.preview)return;try{const draft=addTrackPoint(trackEditor.draft,{...point,kind:trackEditor.nextPointKind});editorChange(draft,{selectedPointId:draft.points.at(-1).id,nextPointKind:'via'});}catch(error){Toast(error.message);}},onMove:(id,point)=>{if(trackEditor.preview)return;try{editorChange(moveTrackPoint(trackEditor.draft,id,point),{selectedPointId:id});}catch(error){Toast(error.message);}},onSelect:id=>{if(trackEditor.preview)return;trackEditor.selectedPointId=id;render();},onView:mapView=>{if(!trackEditor.preview&&trackEditor.draft&&location.pathname==='/track-builder')trackEditor.draft={...trackEditor.draft,mapView};}});
  paintIllustrativeScentCorridor({enabled:scentCorridorVisible&&!!scentWind&&!scentWind.error,windDegrees:scentWindDegrees,windSpeed:scentWind?.speed||0});
  if(scentCorridorVisible&&!scentWindPending)void refreshScentWind();
  const mission=missionContext();if(mission)missionMount=mountMissionControl({root:document.querySelector('[data-mission-control]'),controller:missionController,context:mission,draw:paintTrackMissionMap,onAction:missionAction});
@@ -1912,7 +1927,7 @@ document.addEventListener('change',event=>{
   return;
  }
  const field=event.target;
- if(field.matches('[data-smart-option]')){const busy=trackSmart.view().busy,key=field.dataset.smartOption;trackSmart.setOptions({[key]:field.value});if(busy||['level','dogId','skill'].includes(key)){render();document.querySelector(`[data-smart-option="${key}"]`)?.focus();}else{document.querySelector('.smart-proposals')?.replaceChildren();document.querySelector('.smart-feedback')?.remove();}return;}
+ if(field.matches('[data-smart-option]')){const busy=trackSmart.view().busy,key=field.dataset.smartOption;trackSmart.setOptions({[key]:field.value});if(busy||key==='objective'){render();document.querySelector(`[data-smart-option="${key}"]`)?.focus();}else{document.querySelector('.smart-proposals')?.replaceChildren();document.querySelector('.smart-feedback')?.remove();}return;}
  if(field.matches('[data-editor-gpx-file]')){const file=field.files?.[0];field.value='';if(file)void importEditorGpx(file);return;}
  if(profileController.handleChange(event))return;
  if(scientificContributionController.handleChange(event))return;
@@ -2037,7 +2052,16 @@ document.addEventListener('input',event=>{
  if(event.target.matches('[data-operational-event-note]'))operationalUI={...operationalUI,note:event.target.value};
  if(event.target.matches('input[name="interventionAddress"]')){const form=event.target.closest('[data-operational-intake-form]');const target=form?.querySelector('[data-operational-intake-navigation]');if(target)target.innerHTML=OperationalNavigation(event.target.value);}
  if(event.target.id==='track-name')trackUI.name=event.target.value;
- if(event.target.matches('[data-smart-query]')){const busy=trackSmart.view().busy;trackSmart.setQuery(event.target.value);if(busy){render();document.querySelector('[data-smart-query]')?.focus();}document.querySelector('.smart-communes')?.replaceChildren();document.querySelector('.smart-proposals')?.replaceChildren();document.querySelector('.smart-selected')?.remove();const generate=document.querySelector('[data-smart-generate-form] button[type="submit"]');if(generate)generate.disabled=true;return;}
+ if(event.target.matches('[data-smart-query]')){
+  const previous=trackSmart.view();
+  if(previous.busy&&!previous.suggesting){const caret=event.target.selectionStart;trackSmart.setQuery(event.target.value);render();const field=document.querySelector('[data-smart-query]');field?.focus();field?.setSelectionRange(caret,caret);}
+  const panel=document.querySelector('[data-smart-panel]');
+  panel?.querySelector('.smart-proposals')?.replaceChildren();
+  panel?.querySelector('.smart-feedback')?.remove();
+  panel?.querySelector('.smart-selected')?.remove();
+  trackSmart.suggest(event.target.value);
+  return;
+ }
  if(event.target.matches('[data-editor-search]'))trackEditor.draft={...trackEditor.draft,searchQuery:event.target.value};
  if(event.target.closest?.('[data-track-editor-form]')&&event.target.name){if(trackEditor.preview)return;try{trackEditor.draft=updateTrackMetadata(trackEditor.draft,{[event.target.name]:event.target.value},{record:false});const root=document.querySelector('[data-track-editor]');if(root)root.dataset.dirty=String(trackEditor.draft.dirty);const save=document.querySelector('[data-track-editor-form] button[type="submit"]');if(save)save.disabled=trackEditor.draft.points.length<2||!trackEditor.draft.name.trim()||trackHasPendingRoutes(trackEditor.draft.points);}catch(error){trackEditor.error=error.message;}}
  if(event.target.matches('[data-session-query]'))filterSessions();
@@ -2159,8 +2183,16 @@ document.addEventListener('submit',async event=>{
   return;
  }
 
- if(event.target.matches('[data-smart-commune-form]')){event.preventDefault();trackSmart.setQuery(event.target.elements.communeQuery.value);void trackSmart.search();return;}
- if(event.target.matches('[data-smart-generate-form]')){event.preventDefault();trackSmart.setOptions(Object.fromEntries(new FormData(event.target).entries()));const start=trackEditor.draft?.points?.find(p=>p.kind==='start')||trackEditor.draft?.points?.[0];if(trackEditor.draft?.coordinateSpace==='wgs84'&&start&&!trackSmart.view().startPoint)trackSmart.setStartPoint([Number(start.x),Number(start.y)]);void trackSmart.generate();return;}
+ if(event.target.matches('[data-smart-commune-form]')){
+  event.preventDefault();
+  const state=trackSmart.view();
+  if(state.commune)return;
+  if(state.communes.length===1)trackSmart.chooseCommune(state.communes[0].code);
+  else if(state.communes.length)document.querySelector('[data-smart-panel] [data-smart-commune]')?.focus();
+  else void trackSmart.search({suggestion:true});
+  return;
+ }
+ if(event.target.matches('[data-smart-generate-form]')){event.preventDefault();trackSmart.setOptions(Object.fromEntries(new FormData(event.target).entries()));void trackSmart.generate();return;}
  const editorForm=event.target.closest('form[data-track-editor-form]');
  if(editorForm){
   event.preventDefault();

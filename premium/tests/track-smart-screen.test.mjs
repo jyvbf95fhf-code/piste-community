@@ -23,12 +23,22 @@ test('all active global Premium origins keep the same generation form',()=>{
  for(const source of ['premium','gift','access_code','admin_grant'])assert.match(api.SmartTrackPanel({},{entitlement_valid:true,entitlement:'premium',entitlement_source:source}),/data-smart-generate-form/);
 });
 
-test('mobile essentials precede one collapsed advanced section and retain all pedagogic rules',()=>{
- const html=api.SmartTrackSection({level:'diversification',canineContext:{dogs:[{id:'dog',name:'Rex <ami>'}]}},{entitlement_valid:true,entitlement:'premium'});
- const advanced=html.indexOf('<details class="smart-advanced">'),essential=html.slice(html.indexOf('data-smart-generate-form'),advanced),rest=html.slice(advanced,html.indexOf('</details>',advanced));
- for(const field of ['dogId','level','distanceKm'])assert.match(essential,new RegExp(`name="${field}"`));
- for(const field of ['terrain','transitions','skill','maxTurns','minAngle']){assert.doesNotMatch(essential,new RegExp(`name="${field}"`));assert.match(rest,new RegExp(`name="${field}"`));}
- assert.match(rest,/Règles pédagogiques éditoriales/);assert.match(rest,/2026-10-20/);assert.match(html,/Rex &lt;ami&gt;/);assert.doesNotMatch(html,/<ami>/);
+test('the mobile form exposes objectives and shows advanced controls only in free mode',()=>{
+ const access={entitlement_valid:true,entitlement:'premium'};
+ const state={level:'diversification',canineContext:{dogs:[{id:'dog',name:'Rex'}]}};
+ const libre=api.SmartTrackSection({...state,objective:'free'},access);
+ assert.match(libre,/name="objective"/);
+ assert.match(libre,/name="distanceKm"/);
+ assert.doesNotMatch(libre,/Rex|name="dogId"|name="level"|Initiation|Consolidation|Diversification|Complexité opérationnelle/);
+ for(const field of ['terrain','transitions','maxTurns','minAngle'])assert.match(libre.split('<details class="smart-advanced">')[1],new RegExp(`name="${field}"`));
+ for(const objective of ['angles','surfaces','urban','country','forest','random']){
+  const html=api.SmartTrackSection({objective},access);
+  assert.match(html,/name="length"/);
+  assert.match(html,/Courte · jusqu’à 500 m/);
+  assert.match(html,/Mi-longue · 800 m à 1,2 km/);
+  assert.match(html,/Longue · plus de 1,2 km/);
+  assert.doesNotMatch(html,/Options avancées|name="distanceKm"/);
+ }
 });
 test('proposal criteria distinguish partial geometry from unverifiable surfaces and access',()=>{
  const rows=api.smartProposalCriteria({distanceM:1000,knownSurfaceRatio:.5,urbanRatio:.5,natureRatio:.5,transitions:0,transitionsSatisfied:false,geometry:{turns:0,satisfied:false}},{distanceKm:1,terrain:'mixed',transitions:'several',level:'consolidation'});

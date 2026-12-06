@@ -3,7 +3,7 @@ import {GPS_BASE_LAYERS} from './coaching-gps-screen.mjs';
 import {endpointBadge} from './route-endpoint-markers.mjs';
 let mounted=null;
 export function disposeTrackEditorMap(){if(mounted){mounted.disposed=true;mounted.observer?.disconnect();mounted.map.remove();mounted=null;}}
-export function mountTrackEditorMap({document=globalThis.document,L=globalThis.L,draft,mission=false,previewReadOnly=false,selectedPointId=null,onAdd=()=>{},onMove=()=>{},onSelect=()=>{},onView=()=>{},ResizeObserver=globalThis.ResizeObserver}={}){
+export function mountTrackEditorMap({document=globalThis.document,L=globalThis.L,draft,mission=false,previewReadOnly=false,previewFeatures=[],selectedPointId=null,onAdd=()=>{},onMove=()=>{},onSelect=()=>{},onView=()=>{},ResizeObserver=globalThis.ResizeObserver}={}){
  disposeTrackEditorMap();const element=document?.querySelector('[data-editor-real-map]');if(!element)return;
  let route=draft;const storedReadOnly=element.dataset.readonly==='true',readOnly=storedReadOnly||previewReadOnly;if(storedReadOnly){try{route=JSON.parse(element.dataset.route);}catch{return;}}
  if(!L){element.textContent='Carte indisponible. Le brouillon reste conservé.';return;}
@@ -29,6 +29,10 @@ export function mountTrackEditorMap({document=globalThis.document,L=globalThis.L
  const html=label?endpointBadge(label):`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="30" height="30"><circle cx="16" cy="16" r="8" fill="#9dd7df" stroke="#102438" stroke-width="2"/></svg>`;
  const marker=L.marker([p.y,p.x],{draggable:!readOnly,icon:L.divIcon({className:'gps-endpoint-marker',html,iconSize:label?[36,36]:[30,30],iconAnchor:label?[18,18]:[15,15]}),title:label==='D'?'Départ':label==='A'?'Arrivée':`Étape ${index}`,keyboard:true}).addTo(layers);
  if(!readOnly){marker.on('click',()=>{if(!row.disposed)onSelect(p.id);});marker.on('dragend',()=>{if(row.disposed)return;const pos=marker.getLatLng();onMove(p.id,{x:pos.lng,y:pos.lat});});}
+ }
+ for(const {coordinate:[lon,lat],label} of previewFeatures){
+  const tip=document.createElement('span');tip.textContent=label;
+  L.circleMarker([lat,lon],{radius:8,color:'#101f2a',weight:2,fillColor:'#f6c45f',fillOpacity:1}).bindTooltip(tip).addTo(layers);
  }
  if(!readOnly)map.on('click',event=>{if(row.disposed||event.originalEvent?.target?.closest?.('.leaflet-marker-icon,.mission-poi'))return;onAdd({x:event.latlng.lng,y:event.latlng.lat});});
  map.on('moveend',()=>{if(row.disposed||readOnly)return;const center=map.getCenter();onView({center:[center.lat,center.lng],zoom:map.getZoom()});});
