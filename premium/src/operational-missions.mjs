@@ -380,7 +380,7 @@ export function createOperationalMissionStore({
       return snapshot(mission);
     },
 
-    createDraft({ dog, handler, entryMode = 'quick', details = {}, person = {}, time = {}, places = {}, context = {} } = {}) {
+    createDraft({ dog, handler, entryMode = 'quick', details = {}, person = {}, time = {}, places = {}, context = {}, saveDraft = false } = {}) {
       if (!dog?.id) throw new Error('Un chien est requis pour démarrer une mission.');
       if (!handler?.id) throw new Error('Un conducteur mock est requis pour démarrer une mission.');
       const id = requireText(idFactory(), 'identifiant');
@@ -439,6 +439,7 @@ export function createOperationalMissionStore({
       mission.provenance = provenance;
       const normalized = normalizeOperationalMission(mission);
       records.set(id, normalized);
+      if(saveDraft)persist();
       return snapshot(normalized);
     },
 

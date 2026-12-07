@@ -199,7 +199,8 @@ async function refresh(){
   if(data.status==='closed'){finished=true;showWaiting('Ce lien invité est fermé.');return;}
   const idle=data.status==='waiting'||['PREPARATION','TRACK_FINISHED','LAYING_WAIT','SEARCH_READY'].includes(data.phase);
   pollDelay=idle?12000:5000;
-  if(data.status==='ending'&&screen){paintStage(data);}
+  if(data.status==='waiting'&&kind==='ops'){showWaiting('Le Live OPS n’a pas encore commencé. Garde cette page ouverte, le suivi apparaîtra automatiquement.');}
+  else if(data.status==='ending'&&screen){paintStage(data);}
   else{
    try{await loadRenderer();redraw(data);}
    catch{showWaiting('Séance reçue, mais la carte est momentanément indisponible.',true);return;}

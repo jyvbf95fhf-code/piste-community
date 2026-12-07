@@ -19,7 +19,10 @@ function makeRepository(secret){
  return {
   opsLinkByToken:hash=>request('ops_guest_demo_links',{token_hash:equal(hash),limit:'1'}),
   opsLinkForOwner:owner=>request('ops_guest_demo_links',{owner_id:equal(owner),limit:'1'}),
-  updateOpsLink:(row,patch)=>request('ops_guest_demo_links',{owner_id:equal(row.owner_id),token_hash:equal(row.token_hash),revoked_at:equal(row.revoked_at)},patch),
+  opsPublicationForMission:(owner,id)=>request('ops_live_publications',{
+   owner_id:equal(owner),local_mission_id:equal(id),select:'id,generation',limit:'1'
+  }),
+  updateOpsLink:(row,patch)=>request('ops_guest_demo_links',{owner_id:equal(row.owner_id),token_hash:equal(row.token_hash),revoked_at:equal(row.revoked_at),session_id:equal(row.session_id)},patch),
   async createOpsLink(owner,values){
    const url=new URL('/rest/v1/ops_guest_demo_links?on_conflict=owner_id',COACHING_REMOTE.url);
    const response=await fetch(url,{headers:{...headers,Prefer:'resolution=ignore-duplicates,return=representation'},

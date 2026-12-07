@@ -85,3 +85,16 @@ test('la consultation active renvoie seulement vers Pistage opérationnel; aucun
   assert.match(completedHtml, /\/sessions\/operation-3\/replay/);
   assert.doesNotMatch(completedHtml, /data-operational-action=/);
 });
+
+test('quick start offers guest sharing only when authorized and restores the prepared draft',()=>{
+ const route={type:'quick'};
+ assert.doesNotMatch(OperationalScreen({route,dogs:[dog]}),/préparer un lien invité/);
+ assert.match(OperationalScreen({route,dogs:[dog],ui:{guestLinkAvailable:true}}),/Créer la mission et préparer un lien invité/);
+ const values=new Map();
+ const storage={getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value)};
+ const ownerId='owner-1';
+ const draft=createOperationalMissionStore({storage,ownerId}).createDraft({dog,handler,saveDraft:true});
+ const restored=createOperationalMissionStore({storage,ownerId}).get(draft.id);
+ assert.equal(restored.status,'Brouillon');
+ assert.equal(restored.trackingState,'ready');
+});

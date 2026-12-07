@@ -27,11 +27,14 @@ export function createCoachingGuestDemoControls({getAccessToken,kind='coaching'}
   panel.append(heading);
   const text=document.createElement('p');
   const status=data?.status;
-  const attachedHere=status==='attached'&&data.sessionId===context.id;
-  const ownToken=attachedHere?window.sessionStorage.getItem(tokenKey+':'+key):null;
+  const attachedHere=status==='attached'&&(
+   data.sessionId&&data.sessionId===context.id||kind==='ops'&&data.localMissionId&&data.localMissionId===context.localMissionId
+  );
+  const ownToken=attachedHere?(window.sessionStorage.getItem(tokenKey+':'+key)||
+   (context.id&&window.sessionStorage.getItem(tokenKey+':'+context.ownerId+':'+context.id))):null;
   text.textContent=error||(busy?'Chargement…':{
    waiting:'Un lien préparé attend une séance.',
-   attached:attachedHere?(ownToken?'Lien actif pour cette séance.':'Lien actif sur cette séance. Pour retrouver une adresse à partager, ferme le partage puis crée un nouveau lien.'):'Un lien est en cours sur une autre séance.',
+   attached:attachedHere?(ownToken?(data.pending?'Lien prêt à partager. Les invités attendront le démarrage du Live OPS.':'Lien actif pour cette séance.'):'Lien actif sur cette séance. Pour retrouver une adresse à partager, ferme le partage puis crée un nouveau lien.'):'Un lien est en cours sur une autre séance.',
    closed:'Partage sur cette séance en lecture seule, sans compte.',
    inactive:'Partage sur cette séance en lecture seule, sans compte.'
   }[status]||'Vérification du partage…');
@@ -44,7 +47,10 @@ export function createCoachingGuestDemoControls({getAccessToken,kind='coaching'}
    control.addEventListener('click',action);panel.append(control);
   };
   if(!data||error){button('Actualiser le partage',()=>void run('status'));return;}
-  if(['inactive','closed'].includes(status)&&!(kind==='ops'&&context.ended))button('Créer le lien invité',()=>void run('create'));
+  if(['inactive','closed'].includes(status)&&!(kind==='ops'&&context.ended)){
+   const prepare=kind==='ops'&&!context.id&&context.localMissionId;
+   button(prepare?'Préparer le lien invité':'Créer le lien invité',()=>void run(prepare?'prepare':'create'));
+  }
   if(status==='waiting'){
    button('Associer le lien préparé',()=>void run('attach'));
    button('Créer un nouveau lien invité',()=>{
@@ -60,6 +66,19 @@ export function createCoachingGuestDemoControls({getAccessToken,kind='coaching'}
    const link=document.createElement('a');
    link.className='button button-dark';link.href=url.href;
    link.target='_blank';link.rel='noopener noreferrer';link.textContent='Ouvrir le lien invité';
+   if(kind==='ops'){
+    if(typeof navigator.share==='function')button('Partager…',()=>{
+     void navigator.share({title:'Suivi Live OPS · PISTE Community',url:url.href}).catch(cause=>{
+      if(cause.name!=='AbortError')text.textContent='Utilise « Copier le lien invité » pour le partager.';
+     });
+    });
+    else{
+     const whatsapp=document.createElement('a');
+     whatsapp.className='button button-dark';whatsapp.href='https://wa.me/?text='+encodeURIComponent(url.href);
+     whatsapp.target='_blank';whatsapp.rel='noopener noreferrer';whatsapp.textContent='Partager sur WhatsApp';
+     panel.append(whatsapp);
+    }
+   }
    panel.append(link);
    if(navigator.clipboard?.writeText)button('Copier le lien invité',()=>{
     void navigator.clipboard.writeText(url.href).then(()=>{
@@ -73,14 +92,14 @@ export function createCoachingGuestDemoControls({getAccessToken,kind='coaching'}
  }
  async function run(action,details={}){
   if(busy||!context)return;
-  const target=key,sessionId=context.id;
+  const target=key,{id:sessionId,localMissionId}=context;
   busy=true;error='';draw();
   try{
-   const result=await call(action,{sessionId,...details});
+   const result=await call(action,{sessionId,...(kind==='ops'&&localMissionId?{localMissionId}:{}),...details});
    if(target!==key)return;
-   if(action==='create'){
+   if(action==='create'||action==='prepare'){
     window.sessionStorage.setItem(tokenKey+':'+target,result.token);
-    data={status:'attached',sessionId,expiresAt:result.expiresAt};
+    data={status:'attached',sessionId,localMissionId,pending:action==='prepare',expiresAt:result.expiresAt};
    }else if(action==='status')data=result;
    else{
     if(action==='revoke')window.sessionStorage.removeItem(tokenKey+':'+target);
@@ -89,14 +108,14 @@ export function createCoachingGuestDemoControls({getAccessToken,kind='coaching'}
   }catch(cause){if(target===key)error=cause.message;}
   finally{if(target===key){busy=false;draw();}}
  }
- function mount(sheet,profile,projection){
+ function mount(sheet,profile,projection,{autoPrepare=false}={}){
   const accountWideAccess=profile?.id===OPS_GUEST_DEMO_OWNER_ID;
   const eligible=projection&&accountWideAccess&&(kind==='ops'
    ?projection.ownerId===profile.id
    :profile.admin_role==='owner_admin'&&['coach','traceur','driver','observer'].includes(projection.role)&&
      ['normal','simple_blind'].includes(projection.mode));
-  const next=eligible?profile.id+':'+projection.id:null;
-  if(next&&key===next&&sheet&&panel?.parentElement===sheet&&context?.ended===projection.ended)return;
+  const next=eligible?profile.id+':'+(projection.localMissionId||projection.id):null;
+  if(next&&key===next&&sheet&&panel?.parentElement===sheet&&context?.ended===projection.ended&&context?.id===projection.id&&!autoPrepare)return;
   panel?.remove();
   panel=null;
   if(!eligible){
@@ -111,7 +130,8 @@ export function createCoachingGuestDemoControls({getAccessToken,kind='coaching'}
   if(heading)heading.after(panel);
   else sheet.prepend(panel);
   draw();
-  if(!data&&!busy&&!error)void run('status');
+  if(autoPrepare)void run('prepare');
+  else if(!data&&!busy&&!error)void run('status');
  }
  return {mount};
 }

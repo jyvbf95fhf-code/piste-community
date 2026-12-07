@@ -235,3 +235,53 @@ test('the designated administrator can create a guest link for a Coaching sessio
  assert.deepEqual((await call(watch)).body,{status:'closed'});
  assert.equal((await call(create,manager)).status,409);
 });
+
+test('an OPS guest can open a waiting link before the first publication',async()=>{
+ const owner=OPS_GUEST_DEMO_OWNER_ID,localMissionId='operational-1796550000000-first';
+ let row,publication=null,live=true,now=start;
+ const repository={
+  opsLinkForOwner:uid=>uid===owner?row:null,
+  opsLinkByToken:hash=>hash===row?.token_hash?row:null,
+  opsPublicationForMission:(uid,id)=>uid===owner&&id===localMissionId?publication:null,
+  createOpsLink:(uid,values)=>row={owner_id:uid,...values},
+  updateOpsLink:(previous,patch)=>previous===row?row={...row,...patch}:null,
+  opsFrame:(id,uid,generation)=>id===sessionId&&uid===owner&&generation===publication?.generation&&live
+   ?{status:'live',generation,points:[['a',48.2,7.7,4,start]]}:null
+ };
+ const call=createCoachingGuestDemo({repository,getIdentity:id=>id?{id,app_metadata:{admin_role:'owner_admin'}}:null,
+  clock:()=>now,generateToken:()=>token});
+ const prepare={kind:'ops',action:'prepare',localMissionId};
+ const watch={kind:'ops',action:'watch',token};
+ assert.equal((await call(prepare,traceur)).status,403);
+ assert.equal((await call(prepare,owner)).status,200);
+ assert.equal(row.session_id,null);
+ assert.deepEqual((await call(watch)).body,{status:'waiting'});
+ assert.equal((await call({...prepare,action:'status'},owner)).body.pending,true);
+ assert.equal((await call({...prepare,localMissionId:'operational-1796550000000-other'},owner)).status,409);
+ publication={id:sessionId,generation:1};
+ assert.equal((await call(watch)).body.status,'live');
+ assert.equal(row.session_id,sessionId);
+ assert.equal(row.generation,1);
+ publication={id:sessionId,generation:2};
+ assert.deepEqual((await call(watch)).body,{status:'closed'});
+ now=start+3*60*60*1000;
+ assert.deepEqual((await call(watch)).body,{status:'closed'});
+});
+
+test('the owner can revoke a prepared OPS link before anyone receives GPS',async()=>{
+ const owner=OPS_GUEST_DEMO_OWNER_ID,localMissionId='operational-1796550000000-first';
+ let row;
+ const repository={
+  opsLinkForOwner:()=>row,
+  opsLinkByToken:hash=>hash===row?.token_hash?row:null,
+  opsPublicationForMission:()=>null,
+  createOpsLink:(uid,values)=>row={owner_id:uid,...values},
+  updateOpsLink:(previous,patch)=>row={...previous,...patch}
+ };
+ const call=createCoachingGuestDemo({repository,getIdentity:id=>id?{id,app_metadata:{admin_role:'owner_admin'}}:null,
+  clock:()=>start,generateToken:()=>token});
+ const input={kind:'ops',localMissionId};
+ assert.equal((await call({...input,action:'prepare'},owner)).status,200);
+ assert.equal((await call({...input,action:'revoke'},owner)).status,200);
+ assert.deepEqual((await call({kind:'ops',action:'watch',token})).body,{status:'closed'});
+});

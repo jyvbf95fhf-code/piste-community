@@ -8,6 +8,7 @@ import {preparedReferenceGeometry} from '../coaching-geographic-reference.mjs';
 const hour=60*60*1000, recapWindow=10*60*1000;
 const phases=new Set(['PREPARATION','LAYING','TRACK_FINISHED','LAYING_WAIT','SEARCH_READY','SEARCH_RUNNING']);
 const tokenPattern=/^[0-9A-Za-z_-]{43}$/;
+const localOpsId=/^operational-[0-9]+-[a-z0-9]+$/;
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const hashDemoToken=token=>createHash('sha256').update(token).digest('hex');
 export const makeDemoToken=()=>randomBytes(32).toString('base64url');
@@ -89,13 +90,26 @@ function fail(status,error){return {status,body:{error}};}
 function ok(body){return {status:200,body};}
 
 export function createCoachingGuestDemo({repository,getIdentity,clock=Date.now,generateToken=makeDemoToken}){
+ async function resolveOpsLink(row,now){
+  if(!active(row,now))return null;
+  if(row.session_id)return row;
+  const publication=await repository.opsPublicationForMission(row.owner_id,row.local_mission_id);
+  if(!publication)return row;
+  if(publication.generation!==1)return null;
+  const link=await repository.updateOpsLink(row,{session_id:publication.id,generation:1})||
+   await repository.opsLinkByToken(row.token_hash);
+  return active(link,now)&&link.owner_id===row.owner_id&&link.session_id===publication.id&&link.generation===1?link:null;
+ }
  async function readLink(body,now){
   if(typeof body.token!=='string'||!tokenPattern.test(body.token))return ok({status:'closed'});
   const hash=hashDemoToken(body.token);
   if(body.kind==='ops'){
    const row=await repository.opsLinkByToken(hash);
    if(row?.owner_id!==OPS_GUEST_DEMO_OWNER_ID||!active(row,now))return ok({status:'closed'});
-   const frame=await repository.opsFrame(row.session_id,row.owner_id,row.generation);
+   const link=await resolveOpsLink(row,now);
+   if(!link)return ok({status:'closed'});
+   if(!link.session_id)return ok({status:'waiting'});
+   const frame=await repository.opsFrame(link.session_id,link.owner_id,link.generation);
    if(!frame)return ok({status:'closed'});
    if(frame.status==='ending')return ok({status:'ending'});
    if(frame.status==='finished')return ok({status:'finished',recapUntil:Math.min(Date.parse(row.expires_at),frame.recapUntil),
@@ -121,29 +135,49 @@ export function createCoachingGuestDemo({repository,getIdentity,clock=Date.now,g
  return async function handle(body,authorization){
   const now=clock();
   if(body?.action==='watch')return readLink(body,now);
-  if(!['status','create','attach','revoke'].includes(body?.action))return fail(400,'Action inconnue.');
+  if(!['status','create','attach','revoke','prepare'].includes(body?.action))return fail(400,'Action inconnue.');
   const identity=await getIdentity(authorization);
   if(!identity)return fail(401,'Connecte-toi à ton compte PISTE.');
   if(identity.id!==OPS_GUEST_DEMO_OWNER_ID||identity.app_metadata?.admin_role!=='owner_admin')return fail(403,'Gestion de la démo réservée aux administrateurs.');
   if(body.kind==='ops'){
    if(identity.id!==OPS_GUEST_DEMO_OWNER_ID)return fail(403,'Lien invité OPS réservé au compte propriétaire.');
-   if(!uuid.test(body.sessionId||'')||!['status','create','revoke'].includes(body.action))return fail(400,'Mission invalide.');
-   const row=await repository.opsLinkForOwner(identity.id);
-   const frameStatus=active(row,now)?(await repository.opsFrame(row.session_id,identity.id,row.generation))?.status:null;
-   if(body.action==='status')return ok({status:frameStatus?'attached':'inactive',sessionId:row?.session_id,expiresAt:row?.expires_at});
+   const local=typeof body.localMissionId==='string'&&body.localMissionId.length<=64&&localOpsId.test(body.localMissionId);
+   if(!['status','create','revoke','prepare'].includes(body.action)||
+      (body.action==='prepare'?!local:!(local||uuid.test(body.sessionId||''))))return fail(400,'Mission invalide.');
+   const existing=await repository.opsLinkForOwner(identity.id);
+   const resolved=body.action==='revoke'?existing:await resolveOpsLink(existing,now);
+   const row=resolved||existing;
+   const stillActive=active(resolved,now);
+   const frameStatus=stillActive&&row.session_id?(await repository.opsFrame(row.session_id,identity.id,row.generation))?.status:null;
+   const pending=stillActive&&!row.session_id;
+   const attachedHere=stillActive&&(local&&row.local_mission_id===body.localMissionId||uuid.test(body.sessionId||'')&&row.session_id===body.sessionId);
+   if(body.action==='status')return ok({status:pending||frameStatus?'attached':'inactive',sessionId:row?.session_id,localMissionId:row?.local_mission_id,expiresAt:row?.expires_at,pending});
    if(body.action==='revoke'){
-    if(row?.session_id!==body.sessionId||!active(row,now))return fail(409,'Le lien actif appartient à une autre mission.');
-    return await repository.updateOpsLink(row,{revoked_at:new Date(now).toISOString()})
-     ?ok({status:'closed'}):fail(409,'Le lien a changé. Réessaie.');
+    if(!attachedHere)return fail(409,'Le lien actif appartient à une autre mission.');
+    let updated=await repository.updateOpsLink(row,{revoked_at:new Date(now).toISOString()});
+    if(!updated&&pending){
+     const latest=await repository.opsLinkForOwner(identity.id);
+     if(latest?.token_hash===row.token_hash&&active(latest,now))updated=await repository.updateOpsLink(latest,{revoked_at:new Date(now).toISOString()});
+    }
+    return updated?ok({status:'closed'}):fail(409,'Le lien a changé. Réessaie.');
    }
-   if(frameStatus==='live')return fail(409,'Un lien OPS est déjà actif. Ferme-le avant d’en créer un autre.');
-   const frame=await repository.opsFrame(body.sessionId,identity.id);
-   if(frame?.status!=='live')return fail(409,'Démarre le partage Live de cette mission.');
+   if(pending||frameStatus==='live')return fail(409,'Un lien OPS est déjà actif. Ferme-le avant d’en créer un autre.');
+   let sessionId=null,generation=null;
+   if(body.action==='prepare'){
+    if(await repository.opsPublicationForMission(identity.id,body.localMissionId))return fail(409,'Cette mission a déjà un Live. Crée le lien depuis sa fiche.');
+   }else{
+    if(!uuid.test(body.sessionId||''))return fail(400,'Démarre le partage Live de cette mission.');
+    const frame=await repository.opsFrame(body.sessionId,identity.id);
+    if(frame?.status!=='live')return fail(409,'Démarre le partage Live de cette mission.');
+    sessionId=body.sessionId;generation=frame.generation;
+   }
    const token=generateToken(),expiresAt=new Date(now+3*hour).toISOString();
-   const values={session_id:body.sessionId,generation:frame.generation,token_hash:hashDemoToken(token),expires_at:expiresAt,revoked_at:null};
+   const values={session_id:sessionId,generation,token_hash:hashDemoToken(token),expires_at:expiresAt,revoked_at:null,
+    ...(body.action==='prepare'?{local_mission_id:body.localMissionId}:row?.local_mission_id?{local_mission_id:null}:{})};
    const saved=row?await repository.updateOpsLink(row,values):await repository.createOpsLink(identity.id,values);
    return saved?ok({token,expiresAt}):fail(409,'Le lien a changé. Réessaie.');
   }
+  if(body.action==='prepare')return fail(400,'Action inconnue.');
   let row=await repository.forOwner(identity.id);
   if(!row&&body.action==='status')return ok({status:'inactive',sessionId:null,expiresAt:null});
   const current=active(row,now);
