@@ -36,31 +36,41 @@ function signedToken(config,claims){
  const body=encode({alg:'HS256',typ:'JWT'})+'.'+encode(claims);
  return body+'.'+createHmac('sha256',config.secret).update(body).digest('base64url');
 }
-const coachingRoom=sessionId=>'piste-coaching-pilot-'+sessionId;
+const videoRoom=(sessionId,sessionType,generation)=>sessionType==='ops'?'piste-ops-pilot-'+sessionId+'-'+generation:'piste-coaching-pilot-'+sessionId;
 
-export function videoPilotToken(config,{identity,sessionId,kind,sessionType='coaching',generation,now=Date.now()}){
+export function videoPilotToken(config,{identity,sessionId,kind,sessionType='coaching',generation,now=Date.now(),expiresAt=Infinity}){
  const camera=kind==='camera';
  const timestamp=Math.floor(now/1000);
- const grants={room:sessionType==='ops'?'piste-ops-pilot-'+sessionId+'-'+generation:coachingRoom(sessionId),roomJoin:true,canPublish:camera,canSubscribe:!camera,canPublishData:false,...(camera?{canPublishSources:['camera']}:{}),hidden:!camera};
+ const grants={room:videoRoom(sessionId,sessionType,generation),roomJoin:true,canPublish:camera,canSubscribe:!camera,canPublishData:false,...(camera?{canPublishSources:['camera']}:{}),hidden:!camera};
  // One publisher identity per Coaching room also covers simultaneous joins.
  const participant=camera&&sessionType==='coaching'?coachingPublisher:identity;
- return signedToken(config,{iss:config.key,sub:participant,nbf:timestamp-5,exp:timestamp+60,video:grants});
+ return signedToken(config,{iss:config.key,sub:participant,nbf:timestamp-5,exp:Math.min(timestamp+60,Math.floor(expiresAt/1000)),video:grants});
+}
+
+async function roomService(config,room,operation,body,{request=fetch,now=Date.now()}={}){
+ const timestamp=Math.floor(now/1000);
+ const token=signedToken(config,{iss:config.key,nbf:timestamp-5,exp:timestamp+30,video:{room,roomAdmin:true}});
+ const url=new URL('/twirp/livekit.RoomService/'+operation,config.url);
+ url.protocol='https:';
+ const response=await request(url,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+  body:JSON.stringify({room,...body}),signal:AbortSignal.timeout(6000)});
+ if(response.status===404&&(await response.json()).code==='not_found')return null;
+ if(!response.ok)throw Error('État de la caméra indisponible.');
+ return response.json();
 }
 
 export async function coachingCameraInUse(config,sessionId,{request=fetch,now=Date.now(),publishedOnly=false}={}){
- const room=coachingRoom(sessionId);
- const timestamp=Math.floor(now/1000);
- const token=signedToken(config,{iss:config.key,nbf:timestamp-5,exp:timestamp+30,video:{room,roomAdmin:true}});
- const url=new URL('/twirp/livekit.RoomService/ListParticipants',config.url);
- url.protocol='https:';
- const response=await request(url,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
-  body:JSON.stringify({room}),signal:AbortSignal.timeout(6000)});
- if(response.status===404&&(await response.json()).code==='not_found')return false;
- if(!response.ok)throw Error('État de la caméra Coaching indisponible.');
- const {participants=[]}=await response.json();
- return participants.some(p=>(p.identity===coachingPublisher||p.permission?.canPublish===true)&&
+ const result=await roomService(config,videoRoom(sessionId,'coaching'),'ListParticipants',{},{request,now});
+ return (result?.participants||[]).some(p=>(p.identity===coachingPublisher||p.permission?.canPublish===true)&&
   (!publishedOnly||p.tracks?.some(track=>!track.muted&&(track.type==='VIDEO'||track.type===1))));
+}
 
+export async function removeInvalidGuestViewers(config,{sessionId,sessionType,generation,activeHash,request=fetch,now=Date.now()}){
+ const room=videoRoom(sessionId,sessionType,generation);
+ const result=await roomService(config,room,'ListParticipants',{},{request,now});
+ const expired=(result?.participants||[]).filter(p=>p.identity?.startsWith('guest-')&&
+  (!activeHash||!p.identity.startsWith('guest-'+activeHash+'-')));
+ await Promise.all(expired.map(({identity})=>roomService(config,room,'RemoveParticipant',{identity,revoke_token_ts:Math.floor(now/1000)},{request,now})));
 }
 
 export function validVideoPilotRequest(body){

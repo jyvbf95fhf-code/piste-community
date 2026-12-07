@@ -96,10 +96,11 @@ function paint(state){
 }
 
 async function request(state,action){
+ if(state.requestVideo)return state.requestVideo(action);
  const accessToken=await state.getAccessToken();
  if(!accessToken)throw Error('Connexion requise.');
  return fetch('/api/coaching-video',{method:'POST',headers:{Authorization:'Bearer '+accessToken,'Content-Type':'application/json'},
-  body:JSON.stringify({sessionId:state.sessionId,kind:state.kind,sessionType:state.sessionType,surface:state.surface,action}),signal:AbortSignal.timeout(18000)});
+  body:JSON.stringify({sessionId:state.sessionId,kind:state.kind,sessionType:state.sessionType,surface:state.surface,action,connected:!!state.room&&state.kind==='camera'}),signal:AbortSignal.timeout(18000)});
 }
 
 async function close(state,message=''){
@@ -199,7 +200,7 @@ export function matchesLiveViewer(slot,nextSlot,ownerId){
  return current?.kind==='viewer'&&!!current.media&&current.slot===slot&&videoSlotKey(nextSlot,ownerId)===current.key;
 }
 
-export function syncCoachingVideo(document,{ownerId,getAccessToken}={}){
+export function syncCoachingVideo(document,{ownerId,getAccessToken,requestVideo}={}){
  const slot=ownerId&&document.querySelector('[data-coaching-video]');
  const key=videoSlotKey(slot,ownerId);
  if(current?.key===key&&key){
@@ -208,7 +209,7 @@ export function syncCoachingVideo(document,{ownerId,getAccessToken}={}){
  }
  if(current){const previous=current;current=null;clearInterval(previous.statusTimer);void close(previous);}
  if(!slot)return;
- const state={key,slot,getAccessToken,kind:slot.dataset.coachingVideo,sessionId:slot.dataset.videoSession,sessionType:slot.dataset.videoType,surface:slot.dataset.videoSurface,attempt:0,allowed:false};
+ const state={key,slot,getAccessToken,requestVideo,kind:slot.dataset.coachingVideo,sessionId:slot.dataset.videoSession,sessionType:slot.dataset.videoType,surface:slot.dataset.videoSurface,attempt:0,allowed:false};
  current=state;
  if(state.surface==='session')state.statusTimer=setInterval(()=>{
   if(!state.room&&!state.busy&&globalThis.document?.visibilityState!=='hidden')void checkAccess(state);

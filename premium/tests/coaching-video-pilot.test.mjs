@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {coachingCameraInUse,validVideoPilotRequest,videoPilotAccess,videoPilotConfig,videoPilotToken} from '../src/server/coaching-video-pilot.mjs';
+import {coachingCameraInUse,removeInvalidGuestViewers,validVideoPilotRequest,videoPilotAccess,videoPilotConfig,videoPilotToken} from '../src/server/coaching-video-pilot.mjs';
 import {SharedCoachingCockpit} from '../src/coaching-shared-cockpit.mjs';
 import {OperationalGpsScreen} from '../src/operational-gps-screen.mjs';
 import {JumolfPremiumScreen} from '../src/jumolf-premium-screen.mjs';
@@ -268,4 +268,19 @@ test('a second named pilot can publish in Coaching while OPS remains scoped to t
  assert.equal(videoPilotAccess(coaching,guest,plan('camera',guest,{...driver,role:'traceur'})),false);
  assert.equal(videoPilotAccess(coaching,id,plan('camera',id,driver)),false);
  assert.equal(videoPilotAccess(ops,guest,plan('camera',guest,driver)),false);
+});
+
+test('guest cleanup removes only guests whose link hash is no longer active',async()=>{
+ const activeHash='a'.repeat(64),staleHash='b'.repeat(64),requests=[];
+ const now=100000;
+ await removeInvalidGuestViewers(config,{sessionId:id,sessionType:'ops',generation:3,activeHash,now,request:async(url,params)=>{
+  const body=JSON.parse(params.body);
+  requests.push({path:url.pathname,body});
+  return Response.json(url.pathname.endsWith('ListParticipants')?{
+   participants:[{identity:'guest-'+activeHash+'-active'},{identity:'guest-'+staleHash+'-stale'},{identity:owner}]
+  }:{});
+ }});
+ assert.equal(requests.length,2);
+ assert.match(requests[1].path,/RemoveParticipant$/);
+ assert.deepEqual(requests[1].body,{room:'piste-ops-pilot-'+id+'-3',identity:'guest-'+staleHash+'-stale',revoke_token_ts:100});
 });

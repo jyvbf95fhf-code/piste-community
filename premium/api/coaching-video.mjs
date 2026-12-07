@@ -1,5 +1,6 @@
+import {makeRepository} from './coaching-guest-demo.mjs';
 import {COACHING_REMOTE} from '../src/coaching-remote-config.mjs';
-import {coachingCameraInUse,isVideoPilotPublisher,validVideoPilotRequest,videoPilotAccess,videoPilotConfig,videoPilotToken} from '../src/server/coaching-video-pilot.mjs';
+import {coachingCameraInUse,removeInvalidGuestViewers,isVideoPilotPublisher,validVideoPilotRequest,videoPilotAccess,videoPilotConfig,videoPilotToken} from '../src/server/coaching-video-pilot.mjs';
 
 export default async function handler(req,res){
  res.setHeader('Cache-Control','no-store');
@@ -20,6 +21,15 @@ export default async function handler(req,res){
    body:JSON.stringify({operation:'authorize-feature',feature:'premium'}),signal:AbortSignal.timeout(6000)});
   if(premium.status===403)return res.status(403).json({error:'Un accès Premium actif est nécessaire pour la vidéo en direct.'});
   if(!premium.ok||(await premium.json()).authorized!==true)return res.status(503).json({error:'Vérification Premium indisponible.'});
+  const validateConnectedCamera=async(sessionType,generation)=>{
+   if(body.kind!=='camera'||body.action!=='check'||body.connected!==true)return;
+   const secret=process.env.SUPABASE_V2_SERVICE_ROLE_KEY;
+   if(!secret)return;
+   const row=await makeRepository(secret).activeVideoLink(sessionType,body.sessionId);
+   const activeHash=row&&Date.parse(row.expires_at)>Date.now()&&
+    (sessionType!=='ops'||row.generation===generation)?row.token_hash:null;
+   await removeInvalidGuestViewers(pilot,{sessionId:body.sessionId,sessionType,generation,activeHash});
+  };
   if(body.sessionType==='ops'){
    const requestOps=async operation=>{
     const response=await fetch(COACHING_REMOTE.url+'/functions/v1/ops-live',{method:'POST',headers,
@@ -36,6 +46,7 @@ export default async function handler(req,res){
     ?(await requestOps('list'))?.some(row=>row.id===head.id&&row.isOwner===true&&row.generation===head.generation&&!row.closed)
     :await isPilotOpsPublication(head,pilot,id));
    if(!permitted)return res.status(403).json({error:'Droits du propriétaire de la mission OPS non confirmés.'});
+   await validateConnectedCamera('ops',head.generation);
    return res.json(body.action==='check'?{available:true}:{url:pilot.url,token:videoPilotToken(pilot,{...body,identity:id,generation:head.generation})});
   }
   const readCoaching=operation=>fetch(COACHING_REMOTE.endpoint,{method:'POST',headers,
@@ -50,6 +61,7 @@ export default async function handler(req,res){
    ({projection}=await live.json());
   }
   if(!videoPilotAccess(pilot,id,{...body,projection,member}))return res.status(403).json({error:'Vidéo non autorisée pour cette séance.'});
+  await validateConnectedCamera('coaching');
   if(body.kind==='camera'&&body.action==='join'&&await coachingCameraInUse(pilot,body.sessionId)){
    return res.status(409).json({error:'Une caméra diffuse déjà dans cette séance.'});
   }

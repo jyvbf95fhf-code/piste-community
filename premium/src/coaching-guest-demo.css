@@ -36,3 +36,8 @@ body .app-shell { width:100%; min-height:100dvh; max-width:none; background:#0b1
 .guest-corridor-note { margin:0; padding:4px 8px; border-radius:8px; font-size:.72rem; color:#eadbff; background:#22183be8; }
 
 .guest-metrics.guest-metrics-with-age { grid-template-columns:repeat(4,minmax(0,1fr)); }
+
+.guest-video{position:absolute;z-index:9;right:14px;bottom:calc(118px + env(safe-area-inset-bottom,0px));max-width:calc(100% - 28px)}
+.guest-video>.coaching-video-pilot{justify-content:flex-end}
+.guest-video video{width:min(190px,42vw);max-height:28dvh;object-fit:contain}
+.guest-video .button{min-height:44px}

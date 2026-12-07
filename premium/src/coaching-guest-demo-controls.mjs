@@ -44,11 +44,18 @@ export function createCoachingGuestDemoControls({getAccessToken,kind='coaching'}
    control.addEventListener('click',action);panel.append(control);
   };
   if(!data||error){button('Actualiser le partage',()=>void run('status'));return;}
-  if(['inactive','closed'].includes(status)&&!(kind==='ops'&&context.ended))button('Créer le lien invité',()=>void run('create'));
+  const offerVideo=kind==='ops'||context.mode==='normal';
+  const createLabel=document.createElement('label');
+  const video=document.createElement('input');
+  video.type='checkbox';
+  createLabel.append(video,' Autoriser la vidéo en direct pour les invités');
+  const canCreate=['inactive','closed'].includes(status)&&!(kind==='ops'&&context.ended);
+  if(offerVideo&&(canCreate||status==='waiting'))panel.append(createLabel);
+  if(canCreate)button('Créer le lien invité',()=>void run('create',{video:video.checked}));
   if(status==='waiting'){
    button('Associer le lien préparé',()=>void run('attach'));
    button('Créer un nouveau lien invité',()=>{
-    if(window.confirm('Remplacer le lien invité préparé ?'))void run('create',{replaceWaiting:true});
+    if(window.confirm('Remplacer le lien invité préparé ?'))void run('create',{replaceWaiting:true,video:video.checked});
    });
   }
   if(ownToken){

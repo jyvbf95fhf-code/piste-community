@@ -22,7 +22,7 @@ function scenario(type='prepared',mode='normal',role='coach',organizer=owner){
   }
  };
 }
-function fixture(flow,{seeded=true,adminRole='owner_admin'}={}){
+function fixture(flow,{seeded=true,adminRole='owner_admin',authorizeVideo}={}){
  let now=start;
  let row=seeded?{owner_id:owner,token_hash:hashDemoToken(token),expires_at:new Date(start+86400000).toISOString(),
   session_id:null,bound_at:null,revoked_at:null}:null;
@@ -37,7 +37,7 @@ function fixture(flow,{seeded=true,adminRole='owner_admin'}={}){
    return structuredClone(row);
   }
  };
- const call=createCoachingGuestDemo({repository,getIdentity:auth=>auth?{id:auth,app_metadata:{admin_role:auth===owner?adminRole:'admin'}}:null,clock:()=>now,generateToken:()=>newToken});
+ const call=createCoachingGuestDemo({repository,getIdentity:auth=>auth?{id:auth,app_metadata:{admin_role:auth===owner?adminRole:'admin'}}:null,clock:()=>now,generateToken:()=>newToken,authorizeVideo});
  return {call,watch:key=>call({action:'watch',token:key??token}),advance:time=>{now+=time;}};
 }
 for(const type of ['prepared','gpx'])test(`guest follows the coach's ${type} session from the waiting room to the end`,async()=>{
@@ -234,4 +234,54 @@ test('the designated administrator can create a guest link for a Coaching sessio
  state.members=state.members.filter(member=>member.id!==manager);
  assert.deepEqual((await call(watch)).body,{status:'closed'});
  assert.equal((await call(create,manager)).status,409);
+});
+
+test('OPS guest video requires an opted-in link and the matching active generation',async()=>{
+ const owner=OPS_GUEST_DEMO_OWNER_ID;
+ let row,live=true,ready=true,generation=1,now=start;
+ const grants=[];
+ const repository={
+  opsLinkByToken:hash=>hash===row?.token_hash?row:null,
+  opsLinkForOwner:()=>row,
+  opsFrame:(id,uid,expected)=>id===sessionId&&uid===owner&&live&&(expected==null||expected===generation)?{status:'live',ready,generation,points:[]}:null,
+  createOpsLink:(uid,values)=>row={owner_id:uid,...values},
+  updateOpsLink:(previous,patch)=>row={...previous,...patch}
+ };
+ const call=createCoachingGuestDemo({repository,getIdentity:id=>id?{id,app_metadata:{admin_role:'owner_admin'}}:null,
+  clock:()=>now,generateToken:()=>token,authorizeVideo:async args=>{grants.push(args);return {available:true};}});
+ const created=await call({kind:'ops',action:'create',sessionId,video:true},owner);
+ const guest={kind:'ops',action:'video-join',token:created.body.token};
+ assert.equal(guest.token,'v.'+token);
+ assert.equal((await call(guest)).status,403);
+ ready=false;
+ assert.equal((await call(guest)).status,200);
+ assert.equal(grants[0].generation,1);
+ assert.equal((await call({...guest,token})).status,403);
+ assert.equal((await call({...guest,kind:'coaching',token})).status,403);
+ generation++;
+ assert.equal((await call(guest)).status,403);
+ generation--;
+ await call({kind:'ops',action:'revoke',sessionId},owner);
+ assert.equal((await call(guest)).status,403);
+ now+=3*60*60*1000;
+ assert.equal((await call(guest)).status,403);
+ assert.equal(grants.length,1);
+});
+
+for(const mode of ['normal','simple_blind'])test('Coaching guest video respects '+mode+' visibility',async()=>{
+ const coaching=scenario('prepared',mode),demo=fixture(coaching,{seeded:false,authorizeVideo:async()=>({available:true})});
+ const created=await demo.call({action:'create',sessionId,video:true},owner);
+ const guest={action:'video-join',token:created.body.token};
+ assert.equal((await demo.call(guest)).status,403);
+ coaching.send(owner,'propose-reference',{reference:{name:'GPS',coordinates:[[7.7,48.2],[7.71,48.21]]}});
+ coaching.send(traceur,'accept-reference');
+ for(const step of ['approach-start','arrive-start','ready-pose'])coaching.send(traceur,step);
+ coaching.send(traceur,'start-pose',{fix:fix(1000)},1000);
+ coaching.send(traceur,'finish-pose',{},2000);
+ coaching.send(traceur,'in-place',{},3000);
+ coaching.send(driver,'start-search',{fix:fix(4000)},4000);
+ assert.equal((await demo.call(guest)).status,mode==='normal'?200:403);
+ assert.equal((await demo.watch(guest.token)).body.video,mode==='normal'?true:undefined);
+ await demo.call({action:'revoke',sessionId},owner);
+ assert.equal((await demo.call(guest)).status,403);
 });

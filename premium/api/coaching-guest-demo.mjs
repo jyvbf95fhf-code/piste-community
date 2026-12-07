@@ -1,3 +1,5 @@
+import {randomUUID} from 'node:crypto';
+import {videoPilotConfig,videoPilotToken} from '../src/server/coaching-video-pilot.mjs';
 import {COACHING_REMOTE} from '../src/coaching-remote-config.mjs';
 import {OPS_GUEST_DEMO_OWNER_ID} from '../src/ops-guest-demo-access.mjs';
 import {createCoachingGuestDemo} from '../src/server/coaching-guest-demo.mjs';
@@ -6,7 +8,7 @@ const links='coaching_guest_demo_links';
 const sessions='coaching_remote_sessions';
 const equal=value=>value===null?'is.null':'eq.'+value;
 
-function makeRepository(secret){
+export function makeRepository(secret){
  const headers={apikey:secret,Authorization:'Bearer '+secret,'Content-Type':'application/json'};
  async function request(table,query,patch){
   const url=new URL('/rest/v1/'+table,COACHING_REMOTE.url);
@@ -17,6 +19,10 @@ function makeRepository(secret){
   return (await response.json())[0]??null;
  }
  return {
+  activeVideoLink:(sessionType,id)=>request(sessionType==='ops'?'ops_guest_demo_links':links,{
+   session_id:equal(id),revoked_at:'is.null',expires_at:'gt.'+new Date().toISOString(),
+   select:sessionType==='ops'?'token_hash,generation,expires_at':'token_hash,expires_at',limit:'1'
+  }),
   opsLinkByToken:hash=>request('ops_guest_demo_links',{token_hash:equal(hash),limit:'1'}),
   opsLinkForOwner:owner=>request('ops_guest_demo_links',{owner_id:equal(owner),limit:'1'}),
   updateOpsLink:(row,patch)=>request('ops_guest_demo_links',{owner_id:equal(row.owner_id),token_hash:equal(row.token_hash),revoked_at:equal(row.revoked_at)},patch),
@@ -62,7 +68,13 @@ export default async function handler(req,res){
  if(!['preview','production'].includes(process.env.VERCEL_ENV)||!secret)return res.status(404).json({error:'Démo indisponible.'});
  if(req.method!=='POST')return res.status(405).json({error:'Méthode invalide.'});
  try{
-  const handle=createCoachingGuestDemo({repository:makeRepository(secret),getIdentity});
+  const handle=createCoachingGuestDemo({repository:makeRepository(secret),getIdentity,authorizeVideo:async({row,sessionType,generation,join,now})=>{
+   const pilot=videoPilotConfig(process.env,sessionType);
+   if(!pilot)return null;
+   if(!join)return {available:true};
+   return {url:pilot.url,token:videoPilotToken(pilot,{identity:'guest-'+row.token_hash+'-'+randomUUID(),sessionId:row.session_id,
+    kind:'viewer',sessionType,generation,now,expiresAt:Date.parse(row.expires_at)})};
+  }});
   const result=await handle(req.body,req.headers.authorization);
   return res.status(result.status).json(result.body);
  }catch{

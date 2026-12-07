@@ -1,3 +1,4 @@
+import {coachingVideoSlot,syncCoachingVideo} from './coaching-video-pilot.mjs';
 import {formatLiveTrackAge} from './coaching-time.mjs';
 const root=document.querySelector('#guest-coaching');
 const waiting=root.firstElementChild;
@@ -50,6 +51,7 @@ async function loadRenderer(){
  finally{clearTimeout(timeout);}
 }
 function showWaiting(value,canRetry=false){
+ syncCoachingVideo(document);
  if(waiting.parentNode!==root){
   renderer?.destroyGpsMaps();
   root.replaceChildren(waiting);
@@ -76,6 +78,7 @@ function mountScreen(){
    <li data-legend-corridor><i></i> Couloir olfactif · dispersion estimée selon le vent</li>
   </ul></div>
   <div class="guest-bottom-notes"><p class="guest-corridor-note" hidden>Violet · dispersion estimée de l’odeur selon le vent</p><p class="guest-freshness"></p></div>
+  <div class="guest-video" data-guest-video></div>
   <dl class="guest-metrics"><div><dt>Distance</dt><dd data-distance></dd></div><div><dt>Temps actif</dt><dd data-active></dd></div>
    <div><dt>Pauses <span data-approximate hidden>estimées</span></dt><dd data-pause></dd></div>
    <div data-track-age hidden><dt>Âge au départ</dt><dd></dd></div></dl>`;
@@ -134,6 +137,17 @@ function paintStage(data){
 }
 function redraw(data){
  if(!screen)mountScreen();
+ const video=by('[data-guest-video]');
+ if(data.video){
+  if(!video.firstElementChild)video.innerHTML=coachingVideoSlot('guest-demo','viewer',kind);
+  syncCoachingVideo(document,{ownerId:'guest',requestVideo:action=>fetch('/api/coaching-guest-demo',{
+   method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({action:'video-'+action,token,kind}),cache:'no-store',signal:AbortSignal.timeout(7000)
+  })});
+ }else{
+  syncCoachingVideo(document);
+  video.replaceChildren();
+ }
  frame=data;frameAt=Date.now();
  if(data.weather)lastWeather=data.weather;
  const segments=(data.reference||[]).map(segment=>segment.map(([latitude,longitude])=>({latitude,longitude})));
@@ -167,6 +181,7 @@ function redraw(data){
 }
 
 function showRecap(data){
+ syncCoachingVideo(document);
  finished=true;
  clearTimeout(fadeTimer);
  renderer?.destroyGpsMaps();
@@ -199,7 +214,7 @@ async function refresh(){
   if(data.status==='closed'){finished=true;showWaiting('Ce lien invité est fermé.');return;}
   const idle=data.status==='waiting'||['PREPARATION','TRACK_FINISHED','LAYING_WAIT','SEARCH_READY'].includes(data.phase);
   pollDelay=idle?12000:5000;
-  if(data.status==='ending'&&screen){paintStage(data);}
+  if(data.status==='ending'&&screen){syncCoachingVideo(document);by('[data-guest-video]').replaceChildren();paintStage(data);}
   else{
    try{await loadRenderer();redraw(data);}
    catch{showWaiting('Séance reçue, mais la carte est momentanément indisponible.',true);return;}
@@ -213,7 +228,7 @@ async function refresh(){
   if(!finished&&!document.hidden)timer=setTimeout(refresh,pollDelay);
  }
 }
-if(!/^[A-Za-z0-9_-]{43}$/.test(token))showWaiting('Ouvre le lien de démonstration envoyé par le coach.');
+if(!/^(?:v\.)?[A-Za-z0-9_-]{43}$/.test(token))showWaiting('Ouvre le lien de démonstration envoyé par le coach.');
 else{
  void refresh();
  setInterval(()=>{if(!finished&&!document.hidden)paintMetrics();},1000);

@@ -7,7 +7,8 @@ import {preparedReferenceGeometry} from '../coaching-geographic-reference.mjs';
 
 const hour=60*60*1000, recapWindow=10*60*1000;
 const phases=new Set(['PREPARATION','LAYING','TRACK_FINISHED','LAYING_WAIT','SEARCH_READY','SEARCH_RUNNING']);
-const tokenPattern=/^[0-9A-Za-z_-]{43}$/;
+const tokenPattern=/^(?:v\.)?[0-9A-Za-z_-]{43}$/;
+const videoLink=token=>token.startsWith('v.');
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const hashDemoToken=token=>createHash('sha256').update(token).digest('hex');
 export const makeDemoToken=()=>randomBytes(32).toString('base64url');
@@ -88,15 +89,23 @@ function active(row,now){
 function fail(status,error){return {status,body:{error}};}
 function ok(body){return {status:200,body};}
 
-export function createCoachingGuestDemo({repository,getIdentity,clock=Date.now,generateToken=makeDemoToken}){
+export function createCoachingGuestDemo({repository,getIdentity,clock=Date.now,generateToken=makeDemoToken,authorizeVideo=()=>null}){
  async function readLink(body,now){
-  if(typeof body.token!=='string'||!tokenPattern.test(body.token))return ok({status:'closed'});
+  const access=body.action==='video-check'||body.action==='video-join';
+  const unavailable=()=>access?fail(403,'Vidéo indisponible pour ce lien.'):ok({status:'closed'});
+  const videoResponse=async(row,options)=>{
+   const result=await authorizeVideo({row,...options,join:body.action==='video-join',now});
+   return result?ok(result):unavailable();
+  };
+  if(typeof body.token!=='string'||!tokenPattern.test(body.token)||access&&!videoLink(body.token))return unavailable();
   const hash=hashDemoToken(body.token);
   if(body.kind==='ops'){
    const row=await repository.opsLinkByToken(hash);
-   if(row?.owner_id!==OPS_GUEST_DEMO_OWNER_ID||!active(row,now))return ok({status:'closed'});
+   if(row?.owner_id!==OPS_GUEST_DEMO_OWNER_ID||!active(row,now))return unavailable();
    const frame=await repository.opsFrame(row.session_id,row.owner_id,row.generation);
-   if(!frame)return ok({status:'closed'});
+   if(!frame)return unavailable();
+   const video=videoLink(body.token)&&frame.status==='live'&&!frame.ready;
+   if(access)return video?await videoResponse(row,{sessionType:'ops',generation:row.generation}):unavailable();
    if(frame.status==='ending')return ok({status:'ending'});
    if(frame.status==='finished')return ok({status:'finished',recapUntil:Math.min(Date.parse(row.expires_at),frame.recapUntil),
     distanceM:frame.distance,activeMs:Number.isFinite(frame.seconds)?frame.seconds*1000:null,pauseMs:frame.pauseMs,pauseEstimated:true});
@@ -108,19 +117,22 @@ export function createCoachingGuestDemo({repository,getIdentity,clock=Date.now,g
    }
    const seconds=Number.isFinite(frame.seconds)?metric(frame.seconds):null;
    const searchGps=guestGps({provenance:'device-geolocation',phase:'active',segments,distanceM:frame.distance,elapsedMs:(seconds??0)*1000});
-   return ok({status:'live',kind:'ops',phase:frame.ready?'PREPARATION':'SEARCH_RUNNING',searchGps:frame.ready?null:searchGps,searchActiveMs:seconds===null?null:seconds*1000,pauseMs:frame.pauseMs,pauseEstimated:true,trackingState:frame.paused?'paused':'active'});
+   return ok({status:'live',kind:'ops',...(video?{video:true}:{}),phase:frame.ready?'PREPARATION':'SEARCH_RUNNING',searchGps:frame.ready?null:searchGps,searchActiveMs:seconds===null?null:seconds*1000,pauseMs:frame.pauseMs,pauseEstimated:true,trackingState:frame.paused?'paused':'active'});
   }
   const row=await repository.byToken(hash);
-  if(row?.owner_id!==OPS_GUEST_DEMO_OWNER_ID||!active(row,now))return ok({status:'closed'});
-  if(!row.session_id)return ok({status:row.bound_at?'closed':'waiting'});
+  if(row?.owner_id!==OPS_GUEST_DEMO_OWNER_ID||!active(row,now))return unavailable();
+  if(!row.session_id)return access?unavailable():ok({status:row.bound_at?'closed':'waiting'});
   const session=await repository.session(row.session_id,row.owner_id);
   const view=projectGuestDemo(session,row.owner_id,now,{includeRecap:true});
+  const video=videoLink(body.token)&&view?.status==='live'&&view.phase==='SEARCH_RUNNING'&&!view.blind;
+  if(access)return video?await videoResponse(row,{sessionType:'coaching'}):unavailable();
+  if(video)view.video=true;
   if(view?.status==='finished')view.recapUntil=Math.min(view.recapUntil,Date.parse(row.expires_at));
   return ok(view||{status:'closed'});
  }
  return async function handle(body,authorization){
   const now=clock();
-  if(body?.action==='watch')return readLink(body,now);
+  if(['watch','video-check','video-join'].includes(body?.action))return readLink(body,now);
   if(!['status','create','attach','revoke'].includes(body?.action))return fail(400,'Action inconnue.');
   const identity=await getIdentity(authorization);
   if(!identity)return fail(401,'Connecte-toi à ton compte PISTE.');
@@ -139,7 +151,7 @@ export function createCoachingGuestDemo({repository,getIdentity,clock=Date.now,g
    if(frameStatus==='live')return fail(409,'Un lien OPS est déjà actif. Ferme-le avant d’en créer un autre.');
    const frame=await repository.opsFrame(body.sessionId,identity.id);
    if(frame?.status!=='live')return fail(409,'Démarre le partage Live de cette mission.');
-   const token=generateToken(),expiresAt=new Date(now+3*hour).toISOString();
+   const token=(body.video===true?'v.':'')+generateToken(),expiresAt=new Date(now+3*hour).toISOString();
    const values={session_id:body.sessionId,generation:frame.generation,token_hash:hashDemoToken(token),expires_at:expiresAt,revoked_at:null};
    const saved=row?await repository.updateOpsLink(row,values):await repository.createOpsLink(identity.id,values);
    return saved?ok({token,expiresAt}):fail(409,'Le lien a changé. Réessaie.');
@@ -164,7 +176,7 @@ export function createCoachingGuestDemo({repository,getIdentity,clock=Date.now,g
     row=await repository.forOwner(identity.id);
     if(!row||active(row,now))return fail(409,'Le lien a changé. Réessaie.');
    }
-   const token=generateToken(),expiresAt=new Date(now+3*hour).toISOString();
+   const token=(body.video===true&&session.state.session.mode==='normal'?'v.':'')+generateToken(),expiresAt=new Date(now+3*hour).toISOString();
    const updated=await repository.update(row,{token_hash:hashDemoToken(token),expires_at:expiresAt,session_id:body.sessionId,bound_at:new Date(now).toISOString(),revoked_at:null});
    return updated?ok({token,expiresAt}):fail(409,'Le lien a changé. Réessaie.');
   }
