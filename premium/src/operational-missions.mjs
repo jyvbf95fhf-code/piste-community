@@ -98,12 +98,8 @@ function optionalText(value) {
   return text || null;
 }
 
-export function createOperationalMissionId(){
- return `operational-${Date.now()}-${Math.random().toString(36).slice(2,8)}`;
-}
-
 export function createOperationalMissionStore({
-  idFactory = createOperationalMissionId,
+  idFactory = () => `operational-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
   clock = () => Date.now(),
   storage = null,
   ownerId = null
@@ -384,11 +380,10 @@ export function createOperationalMissionStore({
       return snapshot(mission);
     },
 
-    createDraft({ dog, handler, entryMode = 'quick', details = {}, person = {}, time = {}, places = {}, context = {}, saveDraft = false, reservedId = null } = {}) {
+    createDraft({ dog, handler, entryMode = 'quick', details = {}, person = {}, time = {}, places = {}, context = {} } = {}) {
       if (!dog?.id) throw new Error('Un chien est requis pour démarrer une mission.');
       if (!handler?.id) throw new Error('Un conducteur mock est requis pour démarrer une mission.');
-      if(reservedId!==null&&!/^operational-[0-9]+-[a-z0-9]+$/.test(reservedId))throw Error('Identifiant de mission invalide.');
-      const id = requireText(reservedId||idFactory(), 'identifiant');
+      const id = requireText(idFactory(), 'identifiant');
       if (records.has(id)) throw new Error('L’identifiant de mission existe déjà.');
       const createdAt = isoNow();
       const mission = {
@@ -444,7 +439,6 @@ export function createOperationalMissionStore({
       mission.provenance = provenance;
       const normalized = normalizeOperationalMission(mission);
       records.set(id, normalized);
-      if(saveDraft)persist();
       return snapshot(normalized);
     },
 

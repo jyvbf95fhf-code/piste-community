@@ -99,7 +99,7 @@ export function createCoachingGuestDemoControls({getAccessToken,kind='coaching'}
    if(action==='create'||action==='prepare')window.sessionStorage.setItem(tokenKey+':'+target,result.token);
    if(target!==key)return;
    if(action==='create'||action==='prepare'){
-    data={status:'attached',sessionId,localMissionId,pending:action==='prepare',expiresAt:result.expiresAt};
+    data={status:'attached',sessionId,localMissionId,pending:result.pending===true,expiresAt:result.expiresAt};
    }else if(action==='status')data=result;
    else{
     if(action==='revoke')window.sessionStorage.removeItem(tokenKey+':'+target);
@@ -108,14 +108,17 @@ export function createCoachingGuestDemoControls({getAccessToken,kind='coaching'}
   }catch(cause){if(target===key)error=cause.message;}
   finally{if(target===key){busy=false;draw();}}
  }
- function mount(sheet,profile,projection,{autoPrepare=false}={}){
+ function mount(sheet,profile,projection,{deferStatus=false}={}){
   const accountWideAccess=profile?.id===OPS_GUEST_DEMO_OWNER_ID;
   const eligible=projection&&accountWideAccess&&(kind==='ops'
    ?projection.ownerId===profile.id
    :profile.admin_role==='owner_admin'&&['coach','traceur','driver','observer'].includes(projection.role)&&
      ['normal','simple_blind'].includes(projection.mode));
   const next=eligible?profile.id+':'+(projection.localMissionId||projection.id):null;
-  if(next&&key===next&&sheet&&panel?.parentElement===sheet&&context?.ended===projection.ended&&context?.id===projection.id&&context?.inline===projection.inline&&!autoPrepare)return;
+  if(next&&key===next&&sheet&&panel?.parentElement===sheet&&context?.ended===projection.ended&&context?.id===projection.id&&context?.inline===projection.inline){
+   if(!deferStatus&&!data&&!busy&&!error)void run('status');
+   return;
+  }
   panel?.remove();
   panel=null;
   if(!eligible){
@@ -125,13 +128,12 @@ export function createCoachingGuestDemoControls({getAccessToken,kind='coaching'}
   context=projection;
   if(!sheet)return;
   panel=sheet.ownerDocument.createElement('section');
-  panel.className=projection.inline?'ops-quick-share-panel':'card coaching-guest-demo-controls';
+  panel.className=projection.inline?'ops-cockpit-guest-controls':'card coaching-guest-demo-controls';
   const heading=sheet.querySelector('.session-panel-heading');
   if(heading)heading.after(panel);
   else sheet.prepend(panel);
   draw();
-  if(autoPrepare)void run('prepare');
-  else if(!data&&!busy&&!error)void run('status');
+  if(!deferStatus&&!data&&!busy&&!error)void run('status');
  }
  return {mount};
 }

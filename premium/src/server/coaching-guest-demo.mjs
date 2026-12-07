@@ -164,7 +164,12 @@ export function createCoachingGuestDemo({repository,getIdentity,clock=Date.now,g
    if(pending||frameStatus==='live')return fail(409,'Un lien OPS est déjà actif. Ferme-le avant d’en créer un autre.');
    let sessionId=null,generation=null;
    if(body.action==='prepare'){
-    if(await repository.opsPublicationForMission(identity.id,body.localMissionId))return fail(409,'Cette mission a déjà un Live. Crée le lien depuis sa fiche.');
+    const publication=await repository.opsPublicationForMission(identity.id,body.localMissionId);
+    if(publication){
+     const frame=await repository.opsFrame(publication.id,identity.id,publication.generation);
+     if(frame?.status!=='live')return fail(409,'Le Live de cette mission est terminé.');
+     sessionId=publication.id;generation=publication.generation;
+    }
    }else{
     if(!uuid.test(body.sessionId||''))return fail(400,'Démarre le partage Live de cette mission.');
     const frame=await repository.opsFrame(body.sessionId,identity.id);
@@ -175,7 +180,7 @@ export function createCoachingGuestDemo({repository,getIdentity,clock=Date.now,g
    const values={session_id:sessionId,generation,token_hash:hashDemoToken(token),expires_at:expiresAt,revoked_at:null,
     ...(body.action==='prepare'?{local_mission_id:body.localMissionId}:row?.local_mission_id?{local_mission_id:null}:{})};
    const saved=row?await repository.updateOpsLink(row,values):await repository.createOpsLink(identity.id,values);
-   return saved?ok({token,expiresAt}):fail(409,'Le lien a changé. Réessaie.');
+   return saved?ok({token,expiresAt,pending:sessionId===null}):fail(409,'Le lien a changé. Réessaie.');
   }
   if(body.action==='prepare')return fail(400,'Action inconnue.');
   let row=await repository.forOwner(identity.id);

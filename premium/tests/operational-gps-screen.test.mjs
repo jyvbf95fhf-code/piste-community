@@ -18,3 +18,16 @@ test('the OPS terrain map mounts local photos for the same mission as the camera
  assert.match(html,/data-field-capture[^>]*data-field-session="ops" data-field-type="ops"/);
  assert.doesNotMatch(api.OperationalGpsScreen(view,{running:true},{realMode:true,mediaPremium:false}),/data-field-live/);
 });
+
+test('guest sharing is inside the upper-right Mission menu on the GPS cockpit',()=>{
+ const store=createOperationalMissionStore({ownerId:'owner',idFactory:()=> 'ops'});
+ const {id}=store.createDraft({dog:{id:'d',name:'Bobby'},handler:{id:'owner',name:'Conducteur'}});
+ store.enableGps(id,'owner');
+ const render=ui=>api.OperationalGpsScreen(operationalMissionView(store.get(id)),{},ui);
+ assert.doesNotMatch(render({}),/data-ops-cockpit-guest/);
+ const preview=render({guestLinkAvailable:true});
+ assert.match(preview,/<details[^>]+data-ops-cockpit-menu><summary>Mission ▾<\/summary><div class="session-exit-options"><div[^>]+data-ops-cockpit-guest/);
+ assert.equal((preview.match(/data-ops-cockpit-guest/g)||[]).length,1);
+ store.startTracking(id);
+ assert.match(render({guestLinkAvailable:true}),/data-ops-cockpit-guest/);
+});
