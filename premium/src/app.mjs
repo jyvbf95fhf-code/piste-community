@@ -120,7 +120,7 @@ import {sessionListView,sessionDetailView,sessionReplayView,trackListView,trackD
 import {SessionListScreen,SessionListResults,SessionListResume,SessionDetailScreen} from './sessions-screen.mjs';
 import {SessionReplayScreen} from './session-replay-screen.mjs';
 import {pisteSessionRows,pistePreparedRows,pisteVisibleRows,normalizePisteOptions,TrackListScreen,TrackDetailScreen} from './tracks-screen.mjs';
-import { createOperationalMissionStore } from './operational-missions.mjs';
+import { createOperationalMissionId, createOperationalMissionStore } from './operational-missions.mjs';
 import { operationalMissionView, operationalReplayView, resolveOperationalRoute, previousOperationalDraft } from './operational-views.mjs';
 import { OperationalScreen, OperationalSessionDetailScreen, OperationalTerrainScreen } from './operational-screen.mjs';
 import { OperationalNavigation } from './operational-intake.mjs';
@@ -329,17 +329,36 @@ const opsGuestDemo=createCoachingGuestDemoControls({kind:'ops',getAccessToken:as
  const {data}=await accountClient.auth.getSession();
  return data?.session?.access_token||null;
 }});
-function mountOpsGuestDemo(){
- const controls=document.querySelector('[data-live-policy-session][data-session-type="ops"]');
+let quickGuestReservation=null;
+function quickGuestMissionId(owner,{create=false,clear=false}={}){
+ const key='piste.ops-quick-guest:'+owner;
+ if(clear){quickGuestReservation=null;try{sessionStorage.removeItem(key);}catch{}return null;}
+ let id=quickGuestReservation?.owner===owner?quickGuestReservation.id:null;
+ if(!id)try{id=sessionStorage.getItem(key);}catch{}
+ if(!/^operational-[0-9]+-[a-z0-9]+$/.test(id||'')||operationalStore.get(id))id=null;
+ if(!id&&!create)return null;
+ if(!id)id=createOperationalMissionId();
+ quickGuestReservation={owner,id};
+ try{sessionStorage.setItem(key,id);}catch{}
+ return id;
+}
+function mountOpsGuestDemo({autoPrepare=false}={}){
  const owner=currentUser?.user_id;
+ const quick=document.querySelector('[data-ops-quick-share]');
+ if(quick){
+  const localMissionId=quickGuestMissionId(owner,{create:autoPrepare});
+  quick.querySelector('[data-ops-quick-share-prepare]').hidden=!!localMissionId;
+  opsGuestDemo.mount(quick.querySelector('[data-ops-quick-share-controls]'),{id:owner},
+   localMissionId?{id:null,localMissionId,ownerId:owner,inline:true}:null,{autoPrepare});
+  return;
+ }
+ const controls=document.querySelector('[data-live-policy-session][data-session-type="ops"]');
  const missionId=controls?.dataset.livePolicySession;
  const mission=missionId&&operationalStore.get(missionId);
  const projection=missionId&&opsLiveRemote?.projection(missionId);
  const id=projection?.isOwner?projection.sessionId:null;
  const localMissionId=mission?.ownerUserId===owner&&/^operational-[0-9]+-[a-z0-9]+$/.test(missionId||'')?missionId:null;
- const autoPrepare=!!localMissionId&&operationalUI.prepareGuestFor===localMissionId;
- if(autoPrepare)operationalUI={...operationalUI,prepareGuestFor:null};
- opsGuestDemo.mount(controls,{id:owner},id||localMissionId?{id,localMissionId,ownerId:owner,ended:projection?.ended||!['Brouillon','En cours'].includes(mission?.status)}:null,{autoPrepare});
+ opsGuestDemo.mount(controls,{id:owner},id||localMissionId?{id,localMissionId,ownerId:owner,ended:projection?.ended||!['Brouillon','En cours'].includes(mission?.status)}:null);
 }
 function refreshOpsVideoControl(){
  mountOpsGuestDemo();
@@ -1049,6 +1068,11 @@ function exportPanelForRoute(route){
 }
 const retainArchiveRender=createArchiveRenderGuard();
 function render(focus=false) {
+ const oldQuickForm=!focus&&currentUser?.user_id===auth.getSession().user?.user_id
+  ?document.querySelector('[data-operational-intake-form="quick"]'):null;
+ const quickFormState=oldQuickForm?{
+  values:new FormData(oldQuickForm),placeOpen:oldQuickForm.querySelector('[data-operational-place-options]')?.open
+ }:null;
  const resumeMenuWasOpen=!focus&&document.querySelector('[data-session-resume-more]')?.open===true;
  const missionPanelWasOpen=document.querySelector('[data-mission-panel]')?.open===true,missionSections=[...document.querySelectorAll('[data-mission-section]')].map(el=>[el.dataset.missionSection,el.open]),missionScroll=document.querySelector('.mission-panel-content')?.scrollTop||0;
  missionMount?.dispose();missionMount=null;missionController.reconcile();
@@ -1129,6 +1153,15 @@ function render(focus=false) {
  const appRoot=document.querySelector('#app');
  const videoOwner=auth.assurance==='supabase-auth'?currentUser?.user_id:null;
  if(!retainLiveScreen(appRoot,shellMarkup,videoOwner))appRoot.innerHTML=shellMarkup;
+ const nextQuickForm=quickFormState&&document.querySelector('[data-operational-intake-form="quick"]');
+ if(nextQuickForm){
+  for(const [name,value] of quickFormState.values){
+   const field=nextQuickForm.elements.namedItem(name);
+   if(field&&(!field.options||[...field.options].some(option=>option.value===value)))field.value=value;
+  }
+  nextQuickForm.querySelector('[data-operational-place-options]').open=quickFormState.placeOpen;
+  nextQuickForm.querySelector('[data-operational-intake-navigation]').innerHTML=OperationalNavigation(nextQuickForm.elements.interventionAddress.value);
+ }
  syncPushDeviceStatus();
  const newCommunity=document.querySelector('[data-community-route]');if(newCommunity){newCommunity.dataset.communityPath=location.pathname;newCommunity.dataset.communityOwner=communityOwnerId||'demo';for(const old of oldMaps){const next=[...newCommunity.querySelectorAll('[data-community-map]')].find(el=>el.dataset.communityMap===old.dataset.communityMap);if(next)next.replaceWith(old);}for(const row of oldForms){const next=[...newCommunity.querySelectorAll('[data-community-form]')].find(f=>f.dataset.communityForm===row.kind&&f.dataset.postId===row.postId);if(!next)continue;if(row.kind==='post-create'&&(row.sourceType!==next.dataset.sourceType||row.sourceId!==next.dataset.sourceId))communityController.dispatch('cancel-post');for(const field of next.elements){if(field.name==='shareFields'&&(row.sourceType!==next.dataset.sourceType||row.sourceId!==next.dataset.sourceId))continue;const value=row.values.find(v=>v.name===field.name&&(!['checkbox','radio'].includes(field.type)||v.value===field.value));if(value){field.value=value.value;if(['checkbox','radio'].includes(field.type))field.checked=value.checked;}}const oldDialog=row.form.querySelector('dialog[open]');if(oldDialog&&row.sourceType===next.dataset.sourceType&&row.sourceId===next.dataset.sourceId){const nextDialog=next.querySelector('dialog');oldDialog.close();nextDialog?.replaceWith(oldDialog);oldDialog.showModal();}}}mountCommunityMaps();
  retainArchiveRender({...archiveIdentity,root:document.querySelector('.tracks-page')});
@@ -1504,6 +1537,8 @@ async function syncPushDeviceStatus(){
 }
 
 document.addEventListener('click',async event=>{
+ if(event.target.closest('[data-ops-quick-share-prepare]')){mountOpsGuestDemo({autoPrepare:true});return;}
+
  if(event.target.closest('[data-web-push]')){const button=event.target.closest('[data-web-push]'),target=document.querySelector('[data-web-push-status]');button.disabled=true;void configureWebPush({call:body=>accountApi.call(body),enable:button.dataset.webPush==='enable',ownerId:currentUser?.user_id,getOwnerId:()=>auth.getSession().user?.user_id}).then(message=>{if(target?.isConnected){target.textContent='';void syncPushDeviceStatus();}}).catch(error=>{if(target)target.textContent=error.message;}).finally(()=>{button.disabled=false;});return;}
  if(event.target.closest('[data-dossier-edit]')){const dossier=event.target.closest('[data-session-dossier]');openReportEditor({article:dossier?.querySelector('.dossier-report'),ownerId:currentUser?.user_id,sessionId:dossier?.dataset.sessionDossier,getOwnerId:()=>auth.getSession().user?.user_id,storage});return;}
  if(event.target.closest('[data-dossier-print]')){const button=event.target.closest('[data-dossier-print]'),ownerId=currentUser?.user_id;button.disabled=true;try{await printPersonalReport({article:button.closest('[data-session-dossier]')?.querySelector('.dossier-report'),ownerId,getOwnerId:()=>auth.getSession().user?.user_id});}catch(error){Toast(error.message);}finally{button.disabled=false;}return;}
@@ -2145,12 +2180,13 @@ document.addEventListener('submit',async event=>{
    const time={disappearanceAt:dateValue(raw.disappearanceAt),lastContactAt:dateValue(raw.lastContactAt),timePrecision:text(raw.timePrecision)};
    const places={interventionAddress:text(raw.interventionAddress),interventionCommune:text(raw.interventionCommune),interventionSector:text(raw.interventionSector),lastKnownDescription:text(raw.lastKnownDescription),probableTrackStart:text(raw.probableTrackStart)};
    const context={callAt:dateValue(raw.callAt),callerName:text(raw.callerName)?.slice(0,160)||null,callerPhone:text(raw.callerPhone)?.slice(0,40)||null,callerRelation:text(raw.callerRelation)?.slice(0,160)||null,callInstructions:text(raw.callInstructions)?.slice(0,3000)||null,circumstances:text(raw.circumstances),environmentType:text(raw.environmentType),risks:text(raw.risks),observations:text(raw.observations),additionalInfo:text(raw.additionalInfo)};
-   const prepareGuest=!prepared&&event.submitter?.value==='guest'&&auth.assurance==='supabase-auth'&&
-    currentUser.user_id===OPS_GUEST_DEMO_OWNER_ID&&hasLivePremium(jumolfAccess());
-   const draft=operationalStore.createDraft({dog,handler,entryMode:prepared?'prepared':'quick',details,person,time,places,context,saveDraft:prepareGuest});
-   const warning=prepareGuest&&operationalStore.persistenceWarning();
+   const reservedId=!prepared&&operationalIntakeForm.querySelector('[data-ops-quick-share]')
+    ?quickGuestMissionId(currentUser.user_id):null;
+   const draft=operationalStore.createDraft({dog,handler,entryMode:prepared?'prepared':'quick',details,person,time,places,context,reservedId,saveDraft:!!reservedId});
+   if(reservedId)quickGuestMissionId(currentUser.user_id,{clear:true});
+   const warning=reservedId&&operationalStore.persistenceWarning();
    if(warning)Toast(warning);
-   operationalUI={mode:'',eventType:'Départ',note:'',prepareGuestFor:prepareGuest&&!warning?draft.id:null};
+   operationalUI={mode:'',eventType:'Départ',note:''};
    history.pushState({},'',`/operational/missions/${encodeURIComponent(draft.id)}`);
    render(true);
   }catch(error){Toast(error.message);}

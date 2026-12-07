@@ -86,15 +86,23 @@ test('la consultation active renvoie seulement vers Pistage opérationnel; aucun
   assert.doesNotMatch(completedHtml, /data-operational-action=/);
 });
 
-test('quick start offers guest sharing only when authorized and restores the prepared draft',()=>{
+test('quick start exposes a separate share action and attaches the reserved link to the created mission',()=>{
  const route={type:'quick'};
- assert.doesNotMatch(OperationalScreen({route,dogs:[dog]}),/préparer un lien invité/);
- assert.match(OperationalScreen({route,dogs:[dog],ui:{guestLinkAvailable:true}}),/Créer la mission et préparer un lien invité/);
+ assert.doesNotMatch(OperationalScreen({route,dogs:[dog]}),/Créer le lien de partage/);
+ const html=OperationalScreen({route,dogs:[dog],ui:{guestLinkAvailable:true}});
+ assert.match(html,/<button type="button" class="ops-quick-share-trigger" data-ops-quick-share-prepare>/);
+ assert.match(html,/Créer le lien de partage/);
+ assert.equal((html.match(/type="submit"/g)||[]).length,1);
+ assert.ok(html.indexOf('Créer le lien de partage')<html.indexOf('Créer la mission'));
  const values=new Map();
  const storage={getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value)};
- const ownerId='owner-1';
- const draft=createOperationalMissionStore({storage,ownerId}).createDraft({dog,handler,saveDraft:true});
- const restored=createOperationalMissionStore({storage,ownerId}).get(draft.id);
+ const ownerId='owner-1',reservedId='operational-1796550000000-first';
+ const store=createOperationalMissionStore({storage,ownerId});
+ assert.equal(store.get(reservedId),null);
+ const draft=store.createDraft({dog,handler,reservedId,saveDraft:true,time:{disappearanceAt:'2026-12-07T06:00:00Z'}});
+ assert.equal(draft.id,reservedId);
+ const restored=createOperationalMissionStore({storage,ownerId}).get(reservedId);
  assert.equal(restored.status,'Brouillon');
  assert.equal(restored.trackingState,'ready');
+ assert.ok(restored.time.disappearanceAt.startsWith('2026-12-07T06:00:00'));
 });

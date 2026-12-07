@@ -4759,3 +4759,9 @@ dialog [data-exit-reason]{display:block;width:100%;box-sizing:border-box;margin:
  border-color:#93dabc;
  background-color:#162f39;
 }
+
+.ops-quick-share { border-block:1px solid var(--theme-border, #66889b70); }
+.ops-quick-share-trigger { display:flex; align-items:center; gap:9px; width:100%; min-height:44px; padding:6px 0; border:0; color:var(--ops-terrain,#a9e3da); background:none; text-align:left; font:inherit; font-weight:650; cursor:pointer; }
+.ops-quick-share-trigger[hidden] { display:none; }
+.ops-quick-share-panel { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding-block:8px; }
+.ops-quick-share-panel p { width:100%; margin:0; }

@@ -24,7 +24,7 @@ export function createCoachingGuestDemoControls({getAccessToken,kind='coaching'}
   panel.replaceChildren();
   const heading=document.createElement('h3');
   heading.textContent=kind==='ops'?'Lien invité · Live OPS':'Lien invité · Démo Coaching';
-  panel.append(heading);
+  if(!context.inline)panel.append(heading);
   const text=document.createElement('p');
   const status=data?.status;
   const attachedHere=status==='attached'&&(
@@ -49,7 +49,7 @@ export function createCoachingGuestDemoControls({getAccessToken,kind='coaching'}
   if(!data||error){button('Actualiser le partage',()=>void run('status'));return;}
   if(['inactive','closed'].includes(status)&&!(kind==='ops'&&context.ended)){
    const prepare=kind==='ops'&&!context.id&&context.localMissionId;
-   button(prepare?'Préparer le lien invité':'Créer le lien invité',()=>void run(prepare?'prepare':'create'));
+   button(context.inline?'Créer le lien de partage':prepare?'Préparer le lien invité':'Créer le lien invité',()=>void run(prepare?'prepare':'create'));
   }
   if(status==='waiting'){
    button('Associer le lien préparé',()=>void run('attach'));
@@ -96,9 +96,9 @@ export function createCoachingGuestDemoControls({getAccessToken,kind='coaching'}
   busy=true;error='';draw();
   try{
    const result=await call(action,{sessionId,...(kind==='ops'&&localMissionId?{localMissionId}:{}),...details});
+   if(action==='create'||action==='prepare')window.sessionStorage.setItem(tokenKey+':'+target,result.token);
    if(target!==key)return;
    if(action==='create'||action==='prepare'){
-    window.sessionStorage.setItem(tokenKey+':'+target,result.token);
     data={status:'attached',sessionId,localMissionId,pending:action==='prepare',expiresAt:result.expiresAt};
    }else if(action==='status')data=result;
    else{
@@ -115,7 +115,7 @@ export function createCoachingGuestDemoControls({getAccessToken,kind='coaching'}
    :profile.admin_role==='owner_admin'&&['coach','traceur','driver','observer'].includes(projection.role)&&
      ['normal','simple_blind'].includes(projection.mode));
   const next=eligible?profile.id+':'+(projection.localMissionId||projection.id):null;
-  if(next&&key===next&&sheet&&panel?.parentElement===sheet&&context?.ended===projection.ended&&context?.id===projection.id&&!autoPrepare)return;
+  if(next&&key===next&&sheet&&panel?.parentElement===sheet&&context?.ended===projection.ended&&context?.id===projection.id&&context?.inline===projection.inline&&!autoPrepare)return;
   panel?.remove();
   panel=null;
   if(!eligible){
@@ -125,7 +125,7 @@ export function createCoachingGuestDemoControls({getAccessToken,kind='coaching'}
   context=projection;
   if(!sheet)return;
   panel=sheet.ownerDocument.createElement('section');
-  panel.className='card coaching-guest-demo-controls';
+  panel.className=projection.inline?'ops-quick-share-panel':'card coaching-guest-demo-controls';
   const heading=sheet.querySelector('.session-panel-heading');
   if(heading)heading.after(panel);
   else sheet.prepend(panel);
