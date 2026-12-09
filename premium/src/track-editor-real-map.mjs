@@ -3,7 +3,6 @@ import {GPS_BASE_LAYERS} from './coaching-gps-screen.mjs';
 import {mountTrackCommuneSearch} from './track-commune-search.mjs';
 import {endpointBadge} from './route-endpoint-markers.mjs';
 import {mountTrackTerrainDetails} from './track-terrain-details.mjs';
-import {mountTrackAvoidZones} from './track-avoid-zones.mjs';
 const editorBaseLayers=Object.freeze({
  standard:GPS_BASE_LAYERS.plan,
  satellite:Object.freeze({
@@ -18,8 +17,8 @@ const editorBaseLayers=Object.freeze({
 });
 const fallbackLabels={satellite:'Vue aérienne indisponible',terrain:'Plan IGN indisponible'};
 let mounted=null;
-export function disposeTrackEditorMap(){if(mounted){mounted.disposed=true;mounted.observer?.disconnect();mounted.disposeCommuneSearch?.();mounted.disposeTerrainDetails?.();mounted.disposeAvoidZones?.();mounted.map.remove();mounted=null;}}
-export function mountTrackEditorMap({document=globalThis.document,L=globalThis.L,draft,mission=false,previewReadOnly=false,previewFeatures=[],selectedPointId=null,terrainDetails,onTerrainDetailsChange=()=>{},avoidZones=[],onAvoidZonesChange=()=>{},onAdd=()=>{},onMove=()=>{},onSelect=()=>{},onView=()=>{},ResizeObserver=globalThis.ResizeObserver}={}){
+export function disposeTrackEditorMap(){if(mounted){mounted.disposed=true;mounted.observer?.disconnect();mounted.disposeCommuneSearch?.();mounted.disposeTerrainDetails?.();mounted.map.remove();mounted=null;}}
+export function mountTrackEditorMap({document=globalThis.document,L=globalThis.L,draft,mission=false,previewReadOnly=false,previewFeatures=[],selectedPointId=null,terrainDetails,onTerrainDetailsChange=()=>{},onAdd=()=>{},onMove=()=>{},onSelect=()=>{},onView=()=>{},ResizeObserver=globalThis.ResizeObserver}={}){
  disposeTrackEditorMap();const element=document?.querySelector('[data-editor-real-map]');if(!element)return;
  let route=draft;const storedReadOnly=element.dataset.readonly==='true',readOnly=storedReadOnly||previewReadOnly;if(storedReadOnly){try{route=JSON.parse(element.dataset.route);}catch{return;}}
  if(!L){element.textContent='Carte indisponible. Le brouillon reste conservé.';return;}
@@ -38,7 +37,7 @@ export function mountTrackEditorMap({document=globalThis.document,L=globalThis.L
   }
   if(visible&&controls){
    row.disposeTerrainDetails=mountTrackTerrainDetails({
-    map,L,document,outlined:id==='satellite',legend:controls.querySelector('[data-terrain-legend]')
+    map,L,outlined:id==='satellite',legend:controls.querySelector('[data-terrain-legend]')
    });
   }
  }
@@ -72,8 +71,6 @@ export function mountTrackEditorMap({document=globalThis.document,L=globalThis.L
  const basemap=route?.basemap;
  if(basemap==='satelliteTerrain')terrainDetails??=true;
  base(basemap==='satelliteTerrain'?'satellite':Object.hasOwn(editorBaseLayers,basemap)?basemap:'standard');
- const zoneEditor=!readOnly&&controls?mountTrackAvoidZones({map,L,controls,zones:avoidZones,onChange:onAvoidZonesChange}):null;
- row.disposeAvoidZones=zoneEditor?.dispose;
  if(points.length&&!view)map.fitBounds(points.map(p=>[p.y,p.x]),{padding:[30,30],maxZoom:17});
  const lineStyle={color:'#63ff70',weight:6,opacity:1,className:'premium-neon-track'};
  const addTrackLine=(coordinates,options={})=>{L.polyline(coordinates,{...lineStyle,...options}).addTo(layers);};
@@ -98,7 +95,7 @@ export function mountTrackEditorMap({document=globalThis.document,L=globalThis.L
   const tip=document.createElement('span');tip.textContent=label;
   L.circleMarker([lat,lon],{radius:8,color:'#101f2a',weight:2,fillColor:'#f6c45f',fillOpacity:1}).bindTooltip(tip).addTo(layers);
  }
- if(!readOnly)map.on('click',event=>{if(row.disposed||event.originalEvent?.target?.closest?.('.leaflet-marker-icon,.mission-poi'))return;if(zoneEditor?.place(event.latlng))return;onAdd({x:event.latlng.lng,y:event.latlng.lat});});
+ if(!readOnly)map.on('click',event=>{if(row.disposed||event.originalEvent?.target?.closest?.('.leaflet-marker-icon,.mission-poi'))return;onAdd({x:event.latlng.lng,y:event.latlng.lat});});
  map.on('moveend',()=>{if(row.disposed||readOnly)return;const center=map.getCenter();onView({center:[center.lat,center.lng],zoom:map.getZoom()});});
  if(!readOnly){const center=map.getCenter();onView({center:[center.lat,center.lng],zoom:map.getZoom()});}
  if(!readOnly){
