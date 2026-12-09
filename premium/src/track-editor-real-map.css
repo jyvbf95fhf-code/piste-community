@@ -29,6 +29,12 @@
 [data-track-cockpit] .creator-layers>div{position:absolute;right:58px;top:0;display:grid;gap:6px;width:150px;padding:10px;border:1px solid #9dbad642;border-radius:14px;background:#0c2030f5}
 [data-track-cockpit] .creator-layers button{min-height:44px;border:1px solid #9dbad642;border-radius:10px;background:#19334f;color:#eef4f7;font:inherit}
 [data-track-cockpit] .creator-layers button[aria-pressed=true]{border-color:#e5c17c;color:#f0d594}
+.creator-terrain-legend:not([hidden]){display:grid;gap:7px;padding:8px;color:#192432;background:#f8f6ee;border-radius:8px;font-size:12px}
+.creator-terrain-legend span{display:flex;align-items:center;gap:7px}
+.creator-terrain-legend i{width:14px;border-top:3px solid}
+.creator-terrain-legend .terrain-key-path{color:#6d411e}
+.creator-terrain-legend .terrain-key-water{color:#0877bb}
+.creator-terrain-legend small:empty{display:none}
 [data-track-cockpit] .creator-action-area{position:relative;z-index:510;margin-top:auto}
 [data-track-cockpit] .creator-instruction{text-align:center;font-size:11px;line-height:1.4;margin:0 0 10px;color:#eef4f7;text-shadow:0 2px 4px #000}
 [data-track-cockpit] .creator-dock{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;padding:8px 4px;border:1px solid #9dbad63a;border-radius:24px;background:#0c2030bb}

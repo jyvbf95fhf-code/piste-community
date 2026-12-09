@@ -2,18 +2,19 @@ import {segmentCoordinates,routeForSegment} from './track-route-segments.mjs';
 import {GPS_BASE_LAYERS} from './coaching-gps-screen.mjs';
 import {mountTrackCommuneSearch} from './track-commune-search.mjs';
 import {endpointBadge} from './route-endpoint-markers.mjs';
+import {mountTrackTerrainDetails} from './track-terrain-details.mjs';
 const editorBaseLayers=Object.freeze({
  standard:GPS_BASE_LAYERS.plan,
  satellite:GPS_BASE_LAYERS.aerial,
  terrain:Object.freeze({
   url:'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2&STYLE=normal&FORMAT=image/png&TILEMATRIXSET=PM_0_19&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}',
   maxZoom:19,
-  attribution:'© <a href="https://www.ign.fr/" target="_blank" rel="noopener noreferrer">IGN</a> · Plan IGN'
+  attribution:'© <a href="https://www.ign.fr/" target="_blank" rel="noopener noreferrer">IGN</a> · Plan IGN / BD TOPO'
  })
 });
 const fallbackLabels={satellite:'Vue aérienne indisponible',terrain:'Plan IGN indisponible'};
 let mounted=null;
-export function disposeTrackEditorMap(){if(mounted){mounted.disposed=true;mounted.observer?.disconnect();mounted.disposeCommuneSearch?.();mounted.map.remove();mounted=null;}}
+export function disposeTrackEditorMap(){if(mounted){mounted.disposed=true;mounted.observer?.disconnect();mounted.disposeCommuneSearch?.();mounted.disposeTerrainDetails?.();mounted.map.remove();mounted=null;}}
 export function mountTrackEditorMap({document=globalThis.document,L=globalThis.L,draft,mission=false,previewReadOnly=false,previewFeatures=[],selectedPointId=null,onAdd=()=>{},onMove=()=>{},onSelect=()=>{},onView=()=>{},ResizeObserver=globalThis.ResizeObserver}={}){
  disposeTrackEditorMap();const element=document?.querySelector('[data-editor-real-map]');if(!element)return;
  let route=draft;const storedReadOnly=element.dataset.readonly==='true',readOnly=storedReadOnly||previewReadOnly;if(storedReadOnly){try{route=JSON.parse(element.dataset.route);}catch{return;}}
@@ -25,6 +26,8 @@ export function mountTrackEditorMap({document=globalThis.document,L=globalThis.L
   const previous=row.tiles,tiles=L.tileLayer(url,options);
   const controls=element.closest?.('[data-track-cockpit]');
   row.tiles=tiles;
+  row.disposeTerrainDetails?.();
+  row.disposeTerrainDetails=null;
   for(const button of controls?.querySelectorAll('[data-editor-basemap-choice]')||[]){
    button.setAttribute('aria-pressed',String(button.dataset.editorBasemapChoice===id));
   }
@@ -40,6 +43,11 @@ export function mountTrackEditorMap({document=globalThis.document,L=globalThis.L
   });
   tiles.addTo(map);
   if(previous)map.removeLayer(previous);
+  if(id==='terrain'&&controls){
+   row.disposeTerrainDetails=mountTrackTerrainDetails({
+    map,L,legend:controls.querySelector('[data-terrain-legend]')
+   });
+  }
  };
  row.setBasemap=base;
  base(Object.hasOwn(editorBaseLayers,route?.basemap)?route.basemap:'standard');

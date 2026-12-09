@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "revision": "d2ad33688009052c",
+  "revision": "0ef98cc763d71878",
   "files": [
     "/index.html",
     "/src/account-analysis-sources.mjs",
@@ -367,6 +367,7 @@
     "/src/track-smart-options.mjs",
     "/src/track-smart-screen.mjs",
     "/src/track-smart-service.mjs",
+    "/src/track-terrain-details.mjs",
     "/src/tracks-screen.mjs",
     "/src/vendor/leaflet-rotate.js",
     "/src/vendor/leaflet.css",
@@ -375,5 +376,5 @@
     "/src/vendor/supabase-client.mjs",
     "/src/web-push-client.mjs"
   ],
-  "bytes": 7089135
+  "bytes": 7093833
 }
