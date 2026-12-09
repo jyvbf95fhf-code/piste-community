@@ -138,3 +138,21 @@
 [data-track-cockpit] .creator-commune-search{padding:14px;display:grid;gap:8px}
 [data-track-cockpit] .creator-commune-search label{display:grid;gap:7px;font-weight:650;color:#f0d59a}
 [data-track-cockpit] .creator-commune-search .smart-communes:empty{display:none}
+
+[data-track-cockpit] :is(.premium-neon-track,.track-pending-route){
+ filter:drop-shadow(0 0 1px #0a1620) drop-shadow(0 0 1px #0a1620);
+}
+.creator-terrain-legend .terrain-key-restriction{color:#b8172d;border-top-style:dashed}
+[data-track-cockpit] .creator-zone-prompt:not([hidden]){
+ position:absolute;top:104px;left:14px;right:75px;z-index:511;
+ display:flex;align-items:center;justify-content:space-between;gap:8px;
+ padding:6px 10px;border-radius:10px;background:#102438ed;color:#eef4f7;font-size:12px;
+}
+[data-track-cockpit] .creator-zone-prompt button{
+ min-height:44px;padding:0 10px;border:1px solid #9dbad642;border-radius:8px;
+ background:#19334f;color:inherit;font:inherit;
+}
+[data-track-cockpit] .creator-layers>div{max-height:min(350px,49dvh);overflow-y:auto;overscroll-behavior:contain}
+[data-track-cockpit]:has([data-editor-zone-prompt]:not([hidden])) .terrain-restriction-target{
+ pointer-events:none;
+}

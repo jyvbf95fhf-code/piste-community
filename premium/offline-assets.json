@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "revision": "b6a2cf44bad50189",
+  "revision": "b346055321fda4bd",
   "files": [
     "/index.html",
     "/src/account-analysis-sources.mjs",
@@ -335,6 +335,7 @@
     "/src/styles.css",
     "/src/theme.mjs",
     "/src/tokens.css",
+    "/src/track-avoid-zones.mjs",
     "/src/track-builder-screen.mjs",
     "/src/track-canine-screen.mjs",
     "/src/track-canine.css",
@@ -376,5 +377,5 @@
     "/src/vendor/supabase-client.mjs",
     "/src/web-push-client.mjs"
   ],
-  "bytes": 7094450
+  "bytes": 7101055
 }

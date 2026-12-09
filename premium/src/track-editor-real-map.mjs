@@ -3,10 +3,10 @@ import {GPS_BASE_LAYERS} from './coaching-gps-screen.mjs';
 import {mountTrackCommuneSearch} from './track-commune-search.mjs';
 import {endpointBadge} from './route-endpoint-markers.mjs';
 import {mountTrackTerrainDetails} from './track-terrain-details.mjs';
+import {mountTrackAvoidZones} from './track-avoid-zones.mjs';
 const editorBaseLayers=Object.freeze({
  standard:GPS_BASE_LAYERS.plan,
- satellite:GPS_BASE_LAYERS.aerial,
- satelliteTerrain:Object.freeze({
+ satellite:Object.freeze({
   ...GPS_BASE_LAYERS.aerial,
   attribution:GPS_BASE_LAYERS.aerial.attribution+' · BD TOPO'
  }),
@@ -16,25 +16,44 @@ const editorBaseLayers=Object.freeze({
   attribution:'© <a href="https://www.ign.fr/" target="_blank" rel="noopener noreferrer">IGN</a> · Plan IGN / BD TOPO'
  })
 });
-const fallbackLabels={satellite:'Vue aérienne indisponible',satelliteTerrain:'Vue aérienne indisponible',terrain:'Plan IGN indisponible'};
+const fallbackLabels={satellite:'Vue aérienne indisponible',terrain:'Plan IGN indisponible'};
 let mounted=null;
-export function disposeTrackEditorMap(){if(mounted){mounted.disposed=true;mounted.observer?.disconnect();mounted.disposeCommuneSearch?.();mounted.disposeTerrainDetails?.();mounted.map.remove();mounted=null;}}
-export function mountTrackEditorMap({document=globalThis.document,L=globalThis.L,draft,mission=false,previewReadOnly=false,previewFeatures=[],selectedPointId=null,onAdd=()=>{},onMove=()=>{},onSelect=()=>{},onView=()=>{},ResizeObserver=globalThis.ResizeObserver}={}){
+export function disposeTrackEditorMap(){if(mounted){mounted.disposed=true;mounted.observer?.disconnect();mounted.disposeCommuneSearch?.();mounted.disposeTerrainDetails?.();mounted.disposeAvoidZones?.();mounted.map.remove();mounted=null;}}
+export function mountTrackEditorMap({document=globalThis.document,L=globalThis.L,draft,mission=false,previewReadOnly=false,previewFeatures=[],selectedPointId=null,terrainDetails,onTerrainDetailsChange=()=>{},avoidZones=[],onAvoidZonesChange=()=>{},onAdd=()=>{},onMove=()=>{},onSelect=()=>{},onView=()=>{},ResizeObserver=globalThis.ResizeObserver}={}){
  disposeTrackEditorMap();const element=document?.querySelector('[data-editor-real-map]');if(!element)return;
  let route=draft;const storedReadOnly=element.dataset.readonly==='true',readOnly=storedReadOnly||previewReadOnly;if(storedReadOnly){try{route=JSON.parse(element.dataset.route);}catch{return;}}
  if(!L){element.textContent='Carte indisponible. Le brouillon reste conservé.';return;}
  const points=route?.points||[],view=route?.mapView;const map=L.map(element,{doubleClickZoom:false,zoomControl:!element.closest?.('[data-track-cockpit]')}).setView(view?.center||[46.6,2.5],view?.zoom||6),layers=L.layerGroup().addTo(map),row={map,layers,L,element,disposed:false};mounted=row;row.routePoints=points;
  const notice=message=>{const status=element.parentElement.querySelector('[data-editor-map-status]');if(status)status.textContent=message;};
+ const controls=element.closest?.('[data-track-cockpit]');
+ const toggle=controls?.querySelector('[data-editor-terrain-toggle]');
+ function showDetails(id){
+  const supported=id==='terrain'||id==='satellite';
+  const visible=supported&&(terrainDetails??id==='terrain');
+  row.disposeTerrainDetails?.();
+  row.disposeTerrainDetails=null;
+  if(toggle){
+   toggle.hidden=!supported;
+   toggle.setAttribute('aria-pressed',String(visible));
+  }
+  if(visible&&controls){
+   row.disposeTerrainDetails=mountTrackTerrainDetails({
+    map,L,document,outlined:id==='satellite',legend:controls.querySelector('[data-terrain-legend]')
+   });
+  }
+ }
  const base=id=>{
   const {url,...options}=editorBaseLayers[id];
   const previous=row.tiles,tiles=L.tileLayer(url,options);
-  const controls=element.closest?.('[data-track-cockpit]');
   row.tiles=tiles;
-  row.disposeTerrainDetails?.();
-  row.disposeTerrainDetails=null;
   for(const button of controls?.querySelectorAll('[data-editor-basemap-choice]')||[]){
    button.setAttribute('aria-pressed',String(button.dataset.editorBasemapChoice===id));
   }
+  if(toggle)toggle.onclick=()=>{
+   terrainDetails=toggle.getAttribute('aria-pressed')!=='true';
+   onTerrainDetailsChange(terrainDetails);
+   showDetails(id);
+  };
   notice('');
   tiles.on('tileerror',()=>{
    if(row.disposed||row.tiles!==tiles)return;
@@ -47,14 +66,14 @@ export function mountTrackEditorMap({document=globalThis.document,L=globalThis.L
   });
   tiles.addTo(map);
   if(previous)map.removeLayer(previous);
-  if((id==='terrain'||id==='satelliteTerrain')&&controls){
-   row.disposeTerrainDetails=mountTrackTerrainDetails({
-    map,L,outlined:id==='satelliteTerrain',legend:controls.querySelector('[data-terrain-legend]')
-   });
-  }
+  showDetails(id);
  };
  row.setBasemap=base;
- base(Object.hasOwn(editorBaseLayers,route?.basemap)?route.basemap:'standard');
+ const basemap=route?.basemap;
+ if(basemap==='satelliteTerrain')terrainDetails??=true;
+ base(basemap==='satelliteTerrain'?'satellite':Object.hasOwn(editorBaseLayers,basemap)?basemap:'standard');
+ const zoneEditor=!readOnly&&controls?mountTrackAvoidZones({map,L,controls,zones:avoidZones,onChange:onAvoidZonesChange}):null;
+ row.disposeAvoidZones=zoneEditor?.dispose;
  if(points.length&&!view)map.fitBounds(points.map(p=>[p.y,p.x]),{padding:[30,30],maxZoom:17});
  const lineStyle={color:'#63ff70',weight:6,opacity:1,className:'premium-neon-track'};
  const addTrackLine=(coordinates,options={})=>{L.polyline(coordinates,{...lineStyle,...options}).addTo(layers);};
@@ -79,7 +98,7 @@ export function mountTrackEditorMap({document=globalThis.document,L=globalThis.L
   const tip=document.createElement('span');tip.textContent=label;
   L.circleMarker([lat,lon],{radius:8,color:'#101f2a',weight:2,fillColor:'#f6c45f',fillOpacity:1}).bindTooltip(tip).addTo(layers);
  }
- if(!readOnly)map.on('click',event=>{if(row.disposed||event.originalEvent?.target?.closest?.('.leaflet-marker-icon,.mission-poi'))return;onAdd({x:event.latlng.lng,y:event.latlng.lat});});
+ if(!readOnly)map.on('click',event=>{if(row.disposed||event.originalEvent?.target?.closest?.('.leaflet-marker-icon,.mission-poi'))return;if(zoneEditor?.place(event.latlng))return;onAdd({x:event.latlng.lng,y:event.latlng.lat});});
  map.on('moveend',()=>{if(row.disposed||readOnly)return;const center=map.getCenter();onView({center:[center.lat,center.lng],zoom:map.getZoom()});});
  if(!readOnly){const center=map.getCenter();onView({center:[center.lat,center.lng],zoom:map.getZoom()});}
  if(!readOnly){
