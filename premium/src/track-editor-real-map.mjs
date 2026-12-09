@@ -6,13 +6,17 @@ import {mountTrackTerrainDetails} from './track-terrain-details.mjs';
 const editorBaseLayers=Object.freeze({
  standard:GPS_BASE_LAYERS.plan,
  satellite:GPS_BASE_LAYERS.aerial,
+ satelliteTerrain:Object.freeze({
+  ...GPS_BASE_LAYERS.aerial,
+  attribution:GPS_BASE_LAYERS.aerial.attribution+' · BD TOPO'
+ }),
  terrain:Object.freeze({
   url:'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2&STYLE=normal&FORMAT=image/png&TILEMATRIXSET=PM_0_19&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}',
   maxZoom:19,
   attribution:'© <a href="https://www.ign.fr/" target="_blank" rel="noopener noreferrer">IGN</a> · Plan IGN / BD TOPO'
  })
 });
-const fallbackLabels={satellite:'Vue aérienne indisponible',terrain:'Plan IGN indisponible'};
+const fallbackLabels={satellite:'Vue aérienne indisponible',satelliteTerrain:'Vue aérienne indisponible',terrain:'Plan IGN indisponible'};
 let mounted=null;
 export function disposeTrackEditorMap(){if(mounted){mounted.disposed=true;mounted.observer?.disconnect();mounted.disposeCommuneSearch?.();mounted.disposeTerrainDetails?.();mounted.map.remove();mounted=null;}}
 export function mountTrackEditorMap({document=globalThis.document,L=globalThis.L,draft,mission=false,previewReadOnly=false,previewFeatures=[],selectedPointId=null,onAdd=()=>{},onMove=()=>{},onSelect=()=>{},onView=()=>{},ResizeObserver=globalThis.ResizeObserver}={}){
@@ -43,9 +47,9 @@ export function mountTrackEditorMap({document=globalThis.document,L=globalThis.L
   });
   tiles.addTo(map);
   if(previous)map.removeLayer(previous);
-  if(id==='terrain'&&controls){
+  if((id==='terrain'||id==='satelliteTerrain')&&controls){
    row.disposeTerrainDetails=mountTrackTerrainDetails({
-    map,L,legend:controls.querySelector('[data-terrain-legend]')
+    map,L,outlined:id==='satelliteTerrain',legend:controls.querySelector('[data-terrain-legend]')
    });
   }
  };

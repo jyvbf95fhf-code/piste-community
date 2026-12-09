@@ -29,7 +29,7 @@ async function loadDetails(dataset,bounds,signal){
  return data;
 }
 
-export function mountTrackTerrainDetails({map,L,legend}){
+export function mountTrackTerrainDetails({map,L,legend,outlined=false}){
  const pane='pisteTerrainDetails';
  const overlay=map.getPane(pane)||map.createPane(pane);
  overlay.style.zIndex='350';
@@ -44,14 +44,21 @@ export function mountTrackTerrainDetails({map,L,legend}){
   for(const [index,result] of results.entries()){
    if(result.status!=='fulfilled')continue;
    const water=index===1;
-   L.geoJSON(result.value,{
+   const weight=water?2.7:3.2;
+   const options={
     pane,interactive:false,
-    filter:feature=>['LineString','MultiLineString'].includes(feature.geometry?.type),
-    style:feature=>({
-     color:water?'#0877bb':'#6d411e',weight:water?2.7:3.2,opacity:.94,
-     dashArray:!water&&['Sentier','Escalier'].includes(feature.properties?.nature)?'3 5':null
-    })
-   }).addTo(details);
+    filter:feature=>['LineString','MultiLineString'].includes(feature.geometry?.type)
+   };
+   const dashArray=feature=>!water&&['Sentier','Escalier'].includes(feature.properties?.nature)?'3 5':null;
+   if(outlined){
+    L.geoJSON(result.value,{...options,style:feature=>({
+     color:'#fff8e9',weight:weight+2,opacity:.95,lineCap:'butt',dashArray:dashArray(feature)
+    })}).addTo(details);
+   }
+   L.geoJSON(result.value,{...options,style:feature=>({
+    color:water?'#0877bb':'#6d411e',weight,opacity:.94,
+    dashArray:dashArray(feature),...(outlined?{lineCap:'butt'}:{})
+   })}).addTo(details);
   }
   if(status){
    const missing=results.filter(item=>item.status==='rejected').length;
