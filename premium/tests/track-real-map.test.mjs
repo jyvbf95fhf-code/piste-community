@@ -13,3 +13,13 @@ test('aerial falls back to Plan, and read-only maps do not modify points',()=>{c
 test('GPX segments render as separate polylines without joining a recorded gap',()=>{
  const f=fixture(),paths=[];f.L.polyline=coordinates=>({addTo:()=>{paths.push(coordinates);}});f.element.dataset={readonly:'true',route:JSON.stringify({points:[{x:7,y:48,space:'wgs84',kind:'start'},{x:7.1,y:48.1,space:'wgs84',incomingMode:'free'},{x:8,y:49,space:'wgs84',breakBefore:true},{x:8.1,y:49.1,space:'wgs84',incomingMode:'free',kind:'arrival'}]})};mountTrackEditorMap({document:f.doc,L:f.L,ResizeObserver:null});assert.deepEqual(paths,[[[48,7],[48.1,7.1]],[[49,8],[49.1,8.1]]]);disposeTrackEditorMap();
 });
+test('Terrain uses Plan IGN and returns to Plan if the IGN tiles fail',()=>{
+ const f=fixture();
+ mountTrackEditorMap({document:f.doc,L:f.L,ResizeObserver:null,draft:{basemap:'terrain',points:[]}});
+ assert.match(f.tiles[0].url,/LAYER=GEOGRAPHICALGRIDSYSTEMS\.PLANIGNV2&/);
+ assert.match(f.tiles[0].url,/TILEMATRIXSET=PM_0_19&TILEMATRIX=\{z\}&TILEROW=\{y\}&TILECOL=\{x\}/);
+ f.tiles[0].events.tileerror();
+ assert.match(f.tiles[1].url,/tile\.openstreetmap\.org/);
+ assert.match(f.status.textContent,/Plan IGN indisponible · fond Plan affiché/);
+ disposeTrackEditorMap();
+});

@@ -2,6 +2,16 @@ import {segmentCoordinates,routeForSegment} from './track-route-segments.mjs';
 import {GPS_BASE_LAYERS} from './coaching-gps-screen.mjs';
 import {mountTrackCommuneSearch} from './track-commune-search.mjs';
 import {endpointBadge} from './route-endpoint-markers.mjs';
+const editorBaseLayers=Object.freeze({
+ standard:GPS_BASE_LAYERS.plan,
+ satellite:GPS_BASE_LAYERS.aerial,
+ terrain:Object.freeze({
+  url:'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2&STYLE=normal&FORMAT=image/png&TILEMATRIXSET=PM_0_19&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}',
+  maxZoom:19,
+  attribution:'© <a href="https://www.ign.fr/" target="_blank" rel="noopener noreferrer">IGN</a> · Plan IGN'
+ })
+});
+const fallbackLabels={satellite:'Vue aérienne indisponible',terrain:'Plan IGN indisponible'};
 let mounted=null;
 export function disposeTrackEditorMap(){if(mounted){mounted.disposed=true;mounted.observer?.disconnect();mounted.disposeCommuneSearch?.();mounted.map.remove();mounted=null;}}
 export function mountTrackEditorMap({document=globalThis.document,L=globalThis.L,draft,mission=false,previewReadOnly=false,previewFeatures=[],selectedPointId=null,onAdd=()=>{},onMove=()=>{},onSelect=()=>{},onView=()=>{},ResizeObserver=globalThis.ResizeObserver}={}){
@@ -10,7 +20,29 @@ export function mountTrackEditorMap({document=globalThis.document,L=globalThis.L
  if(!L){element.textContent='Carte indisponible. Le brouillon reste conservé.';return;}
  const points=route?.points||[],view=route?.mapView;const map=L.map(element,{doubleClickZoom:false,zoomControl:!element.closest?.('[data-track-cockpit]')}).setView(view?.center||[46.6,2.5],view?.zoom||6),layers=L.layerGroup().addTo(map),row={map,layers,L,element,disposed:false};mounted=row;row.routePoints=points;
  const notice=message=>{const status=element.parentElement.querySelector('[data-editor-map-status]');if(status)status.textContent=message;};
- const basemap=route?.basemap==='satellite'?'aerial':'plan';const base=id=>{const def=GPS_BASE_LAYERS[id],tiles=L.tileLayer(def.url,{maxZoom:def.maxZoom,attribution:def.attribution}).addTo(map);row.tiles=tiles;tiles.on('tileerror',()=>{if(row.disposed||row.tiles!==tiles)return;if(id==='aerial'){map.removeLayer(tiles);base('plan');notice('Vue aérienne indisponible · fond Plan affiché.');}else notice('Fond indisponible · vérifiez la connexion. Les points restent conservés.');});};row.setBasemap=base;base(basemap);
+ const base=id=>{
+  const {url,...options}=editorBaseLayers[id];
+  const previous=row.tiles,tiles=L.tileLayer(url,options);
+  const controls=element.closest?.('[data-track-cockpit]');
+  row.tiles=tiles;
+  for(const button of controls?.querySelectorAll('[data-editor-basemap-choice]')||[]){
+   button.setAttribute('aria-pressed',String(button.dataset.editorBasemapChoice===id));
+  }
+  notice('');
+  tiles.on('tileerror',()=>{
+   if(row.disposed||row.tiles!==tiles)return;
+   if(id==='standard'){
+    notice('Fond indisponible · vérifiez la connexion. Les points restent conservés.');
+    return;
+   }
+   base('standard');
+   notice(fallbackLabels[id]+' · fond Plan affiché.');
+  });
+  tiles.addTo(map);
+  if(previous)map.removeLayer(previous);
+ };
+ row.setBasemap=base;
+ base(Object.hasOwn(editorBaseLayers,route?.basemap)?route.basemap:'standard');
  if(points.length&&!view)map.fitBounds(points.map(p=>[p.y,p.x]),{padding:[30,30],maxZoom:17});
  const lineStyle={color:'#63ff70',weight:6,opacity:1,className:'premium-neon-track'};
  const addTrackLine=(coordinates,options={})=>{L.polyline(coordinates,{...lineStyle,...options}).addTo(layers);};
@@ -92,4 +124,4 @@ export function paintTrackMissionMap({route,environment,corridor=false,sample,pr
  if(sample?.coordinate)m.cursor.setLatLng(xy(sample.coordinate));
 }
 
-export function switchTrackEditorBasemap(id){if(!mounted||!['standard','satellite'].includes(id))return false;if(mounted.tiles)mounted.map.removeLayer(mounted.tiles);mounted.setBasemap(id==='satellite'?'aerial':'plan');return true;}
+export function switchTrackEditorBasemap(id){if(!mounted||!Object.hasOwn(editorBaseLayers,id))return false;mounted.setBasemap(id);return true;}
