@@ -1,3 +1,4 @@
+import {mountTrackTerrainDetails} from './track-terrain-details.mjs';
 import {drawRouteEndpointMarkers} from './route-endpoint-markers.mjs';
 import {createGpsCorridorController} from './coaching-corridor-controller.mjs';
 import {createGpsTouchGuard,bindGpsTouchUnlock} from './coaching-gps-touch-guard.mjs';
@@ -14,6 +15,8 @@ export function GpsPoseReport(p,label='Pose'){if(!p)return '';return `<section c
 let mounted=[],retainedViews=[];
 let observerView=null;
 let preferredBase='aerial';
+let terrainDetailsVisible=false;
+const terrainAttribution='© <a href="https://geoservices.ign.fr/bdtopo">IGN · BD TOPO</a>';
 const boundControls=new WeakSet();
 const touchGuards=new Map();
 export const GPS_BASE_LAYERS=Object.freeze({
@@ -23,6 +26,24 @@ export const GPS_BASE_LAYERS=Object.freeze({
 const guestPlan=Object.freeze({url:'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2&STYLE=normal&FORMAT=image%2Fpng&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}',maxZoom:19,attribution:'© <a href="https://geoservices.ign.fr/planign">IGN · Plan IGN</a>'});
 function syncBaseControls(root,id){for(const button of root?.querySelectorAll?.('[data-gps-layer]')||[])button.setAttribute('aria-pressed',String(button.dataset.gpsLayer===id));if(root)root.dataset.gpsBase=id;}
 function mapNotice(row,text){const el=row.root?.querySelector?.('[data-gps-map-status]');if(el)el.textContent=text;}
+function syncTerrainDetails(row){
+ const button=row.root?.querySelector?.('[data-gps-terrain-details]');
+ if(row.readOnly||!button)return;
+ row.disposeTerrainDetails?.();
+ row.disposeTerrainDetails=null;
+ button.hidden=false;
+ button.setAttribute('aria-pressed',String(terrainDetailsVisible));
+ if(!terrainDetailsVisible)return;
+ const dispose=mountTrackTerrainDetails({
+  map:row.map,L:row.L,outlined:row.base==='aerial',
+  legend:row.root.querySelector('[data-gps-terrain-legend]')
+ });
+ row.map.attributionControl?.addAttribution(terrainAttribution);
+ row.disposeTerrainDetails=()=>{
+  dispose();
+  row.map.attributionControl?.removeAttribution(terrainAttribution);
+ };
+}
 function setBase(row,id){
  if(row.base===id)return;
  const def=row.readOnly&&id==='plan'?guestPlan:GPS_BASE_LAYERS[id],old=row.tiles;
@@ -30,7 +51,7 @@ function setBase(row,id){
  let loaded=0,errors=0;
  row.base=id;row.tiles=tiles;tiles.addTo(row.map);
  if(old)row.map.removeLayer(old);
- syncBaseControls(row.root,id);mapNotice(row,'');
+ syncBaseControls(row.root,id);mapNotice(row,'');syncTerrainDetails(row);
  tiles.on('tileerror',()=>{
   if(row.tiles!==tiles||!mounted.includes(row))return;
   row.element.dataset.tileError='true';
@@ -73,9 +94,15 @@ function bindMapControls(root){if(!root||boundControls.has(root))return;boundCon
  let inert=[],cancelHold=()=>{};
  const guard=panel?createGpsTouchGuard({onLock:()=>{inert=[...root.children].filter(el=>el!==panel).map(el=>[el,el.inert]);for(const [el] of inert)el.inert=true;panel.hidden=false;unlockButton.focus();},onUnlock:()=>{cancelHold();panel.hidden=true;for(const [el,value] of inert)el.inert=value;root.querySelector('[data-gps="touch-lock"]')?.focus();root.dispatchEvent?.(new Event('gps-touch-unlocked',{bubbles:true}));}}):null;
  if(guard){touchGuards.set(root,guard);cancelHold=bindGpsTouchUnlock(unlockButton,guard);keyboard.addEventListener('click',event=>{if(event.detail===0)guard.unlock();});}
- root.addEventListener?.('click',event=>{const expand=event.target.closest?.('[data-gps-expand-map]');if(expand){openMapFullscreen(root,expand);return;}const center=event.target.closest?.('[data-gps-center]'),choice=event.target.closest?.('[data-gps-layer]'),lock=event.target.closest?.('[data-gps="touch-lock"]');if(lock){guard?.lock();return;}if(center){if(root.dataset?.gpsFollowSession&&observerView?.id===root.dataset.gpsFollowSession)observerView.following=true;centerGpsMap(root);return;}if(choice){selectGpsBaseLayer(choice.dataset.gpsLayer);syncBaseControls(root,preferredBase);const picker=choice.closest('.gps-layer-picker');if(picker)picker.open=false;}});
+ root.addEventListener?.('click',event=>{
+  if(event.target.closest?.('[data-gps-terrain-details]')&&mounted.some(row=>row.root===root&&!row.readOnly)){
+   terrainDetailsVisible=!terrainDetailsVisible;
+   for(const row of mounted)syncTerrainDetails(row);
+   return;
+  }
+  const expand=event.target.closest?.('[data-gps-expand-map]');if(expand){openMapFullscreen(root,expand);return;}const center=event.target.closest?.('[data-gps-center]'),choice=event.target.closest?.('[data-gps-layer]'),lock=event.target.closest?.('[data-gps="touch-lock"]');if(lock){guard?.lock();return;}if(center){if(root.dataset?.gpsFollowSession&&observerView?.id===root.dataset.gpsFollowSession)observerView.following=true;centerGpsMap(root);return;}if(choice){selectGpsBaseLayer(choice.dataset.gpsLayer);syncBaseControls(root,preferredBase);const picker=choice.closest('.gps-layer-picker');if(picker)picker.open=false;}});
 }
-export function destroyGpsMaps({preserveView=false}={}){retainedViews=preserveView?mounted.filter(row=>row.position&&row.root?.dataset.gpsSessionId&&row.map.getCenter).map(row=>({id:row.root.dataset.gpsSessionId,kind:row.root.dataset.gpsKind,center:row.map.getCenter(),zoom:row.map.getZoom()})):[];for(const guard of touchGuards.values())guard.dispose();touchGuards.clear();for(const row of mounted){row.corridor?.dispose();row.resizeObserver?.disconnect();row.map.remove();}mounted=[];}
+export function destroyGpsMaps({preserveView=false}={}){retainedViews=preserveView?mounted.filter(row=>row.position&&row.root?.dataset.gpsSessionId&&row.map.getCenter).map(row=>({id:row.root.dataset.gpsSessionId,kind:row.root.dataset.gpsKind,center:row.map.getCenter(),zoom:row.map.getZoom()})):[];for(const guard of touchGuards.values())guard.dispose();touchGuards.clear();for(const row of mounted){row.disposeTerrainDetails?.();row.corridor?.dispose();row.resizeObserver?.disconnect();row.map.remove();}mounted=[];}
 export function mountedGpsMap(element){return mounted.find(row=>row.element===element);}
 export function mountGpsMaps({document=globalThis.document,L=globalThis.L,livePose=null,lastFix=null,ResizeObserver=globalThis.ResizeObserver,readOnly=false,allowMapNavigation=false,guestPreview=false}={}){if(!document)return;const containers=[...document.querySelectorAll('[data-gps-map]')];
  const followRoot=containers.map(el=>el.closest('[data-gps-follow-session]')).find(Boolean);
@@ -85,7 +112,7 @@ export function mountGpsMaps({document=globalThis.document,L=globalThis.L,livePo
  if(observerView&&!observerView.following&&oldObserver&&!containers.includes(oldObserver.element)){
   observerView.center=oldObserver.map.getCenter();observerView.zoom=oldObserver.map.getZoom();
  }
-for(const [root,guard] of touchGuards)if(!containers.some(el=>el.closest('[data-gps-live]')===root)){guard.dispose();touchGuards.delete(root);}for(const row of [...mounted])if(!containers.includes(row.element)){row.corridor?.dispose();row.resizeObserver?.disconnect();row.map.remove();mounted=mounted.filter(x=>x!==row);}for(const element of containers){let p;try{p=livePose&&element.closest('[data-gps-live]')?livePose:JSON.parse(element.dataset.gpsPose);}catch{continue;}const root=element.closest('[data-gps-live]')||element.closest('[data-real-map-reader]');if(!readOnly)bindMapControls(root);const points=p.segments.flat(),position=lastFix&&element.closest('[data-gps-live]')?lastFix:points.at(-1);let reference=null,planned=null;try{reference=JSON.parse(element.dataset.gpsReference||'null');planned=JSON.parse(element.dataset.gpsPlanned||'null');}catch{}const center=position||reference?.segments?.[0]?.[0]||planned?.segments?.[0]?.[0]||(element.dataset.localPhotoCenter?JSON.parse(element.dataset.localPhotoCenter):null)||(guestPreview?{latitude:46.7,longitude:2.4}:null);if(!center){element.textContent=element.dataset.gpsWaiting||'En attente de la première position GPS. Vérifiez la localisation puis reprenez le GPS.';continue;}if(!L){element.textContent='Fond de carte indisponible. Les points GPS restent conservés.';continue;}let row=mounted.find(r=>r.element===element);if(!row){element.textContent='';const instance=L.map(element,{attributionControl:true,zoomControl:!root&&!readOnly,rotate:!!root?.dataset.coachingHeading&&!readOnly,dragRotate:false,...(readOnly&&!allowMapNavigation?{dragging:false,scrollWheelZoom:false,doubleClickZoom:false,boxZoom:false,keyboard:false,touchZoom:false}:{})}).setView([center.latitude,center.longitude],position||reference?.segments?.length||planned?.segments?.length?17:6);const retained=retainedViews.find(v=>v.id===root?.dataset.gpsSessionId&&v.kind===root?.dataset.gpsKind);if(retained)instance.setView(retained.center,retained.zoom);row={element,root,map:instance,L,readOnly,layers:L.layerGroup().addTo(instance)};setBase(row,guestPreview||root?.dataset.gpsDefaultBase==='aerial'?'aerial':root?preferredBase:'plan');if(ResizeObserver){row.resizeObserver=new ResizeObserver(()=>instance.invalidateSize());row.resizeObserver.observe(element);}mounted.push(row);
+for(const [root,guard] of touchGuards)if(!containers.some(el=>el.closest('[data-gps-live]')===root)){guard.dispose();touchGuards.delete(root);}for(const row of [...mounted])if(!containers.includes(row.element)){row.disposeTerrainDetails?.();row.corridor?.dispose();row.resizeObserver?.disconnect();row.map.remove();mounted=mounted.filter(x=>x!==row);}for(const element of containers){let p;try{p=livePose&&element.closest('[data-gps-live]')?livePose:JSON.parse(element.dataset.gpsPose);}catch{continue;}const root=element.closest('[data-gps-live]')||element.closest('[data-real-map-reader]');if(!readOnly)bindMapControls(root);const points=p.segments.flat(),position=lastFix&&element.closest('[data-gps-live]')?lastFix:points.at(-1);let reference=null,planned=null;try{reference=JSON.parse(element.dataset.gpsReference||'null');planned=JSON.parse(element.dataset.gpsPlanned||'null');}catch{}const center=position||reference?.segments?.[0]?.[0]||planned?.segments?.[0]?.[0]||(element.dataset.localPhotoCenter?JSON.parse(element.dataset.localPhotoCenter):null)||(guestPreview?{latitude:46.7,longitude:2.4}:null);if(!center){element.textContent=element.dataset.gpsWaiting||'En attente de la première position GPS. Vérifiez la localisation puis reprenez le GPS.';continue;}if(!L){element.textContent='Fond de carte indisponible. Les points GPS restent conservés.';continue;}let row=mounted.find(r=>r.element===element);if(!row){element.textContent='';const instance=L.map(element,{attributionControl:true,zoomControl:!root&&!readOnly,rotate:!!root?.dataset.coachingHeading&&!readOnly,dragRotate:false,...(readOnly&&!allowMapNavigation?{dragging:false,scrollWheelZoom:false,doubleClickZoom:false,boxZoom:false,keyboard:false,touchZoom:false}:{})}).setView([center.latitude,center.longitude],position||reference?.segments?.length||planned?.segments?.length?17:6);const retained=retainedViews.find(v=>v.id===root?.dataset.gpsSessionId&&v.kind===root?.dataset.gpsKind);if(retained)instance.setView(retained.center,retained.zoom);row={element,root,map:instance,L,readOnly,layers:L.layerGroup().addTo(instance)};setBase(row,guestPreview||root?.dataset.gpsDefaultBase==='aerial'?'aerial':root?preferredBase:'plan');if(ResizeObserver){row.resizeObserver=new ResizeObserver(()=>instance.invalidateSize());row.resizeObserver.observe(element);}mounted.push(row);
  if(!readOnly&&root?.dataset.coachingHeading)row.heading=createCoachingHeading(instance,root);
  if(root===followRoot&&observerView){
   if(!observerView.following&&observerView.center)instance.setView(observerView.center,observerView.zoom,{animate:false});

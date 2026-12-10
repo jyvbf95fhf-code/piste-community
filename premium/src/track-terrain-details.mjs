@@ -31,7 +31,7 @@ async function loadDetails(dataset,bounds,signal){
 
 export function mountTrackTerrainDetails({map,L,legend,outlined=false}){
  const pane='pisteTerrainDetails';
- const overlay=map.getPane(pane)||map.createPane(pane);
+ const overlay=map.getPane(pane)||map.createPane(pane,map.getPane('overlayPane')?.parentElement);
  overlay.style.zIndex='350';
  overlay.style.pointerEvents='none';
  const details=L.layerGroup().addTo(map);

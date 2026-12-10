@@ -85,7 +85,7 @@ export function LiveDetailScreen(projection,{wide=false,now=Date.now(),refreshin
     ${phase?`<strong>${e(phase)}</strong>`:''}
     ${gps?`<span role="status">${e(gps)}</span>`:''}
    </div>
-   ${ReadOnlyRealMap(map,{label:`Carte Live ${type} · lecture seule`,followSessionId:sessionId,conductorMarker:ops||!!map.gpsSearch,defaultBase:ops?null:'aerial'})}
+   ${ReadOnlyRealMap(map,{terrainDetails:true,label:`Carte Live ${type} · lecture seule`,followSessionId:sessionId,conductorMarker:ops||!!map.gpsSearch,defaultBase:ops?null:'aerial'})}
    ${!ops&&projection.phase==='SEARCH_RUNNING'?coachingVideoSlot(projection.id,'viewer'):''}
   ${ops&&!resultScreen&&projection.isOwner===false&&['En cours','Pause'].includes(projection.state)?coachingVideoSlot(projection.sessionId,'viewer','ops'):''}
    ${metrics.length?`<dl class="live-observer-metrics">${metrics.map(([label,value])=>`<div><dt>${label}</dt><dd>${e(value)}</dd></div>`).join('')}</dl>`:''}

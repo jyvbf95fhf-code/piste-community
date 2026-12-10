@@ -45,10 +45,10 @@
 [data-gps-live] .gps-map-controls{position:absolute;z-index:500;right:14px;top:clamp(240px,35dvh,340px);display:flex;flex-direction:column;gap:10px;align-items:flex-end}
 [data-gps-live] .gps-map-control{display:flex;align-items:center;justify-content:center;width:50px;height:50px;min-height:50px;padding:0;border:1px solid #cde3eb3d;border-radius:50%;background:linear-gradient(135deg,#152d37f0,#07131bf0);color:#f0f5f7;box-shadow:0 3px 15px #0007;cursor:pointer;list-style:none}
 [data-gps-live] .gps-map-control::-webkit-details-marker{display:none}
-[data-gps-live] .gps-layer-picker{position:relative}
-[data-gps-live] .gps-layer-options{position:absolute;right:60px;top:0;width:200px;display:grid;gap:6px;padding:10px;border:1px solid #cde3eb40;border-radius:15px;background:#0c202df5;color:#d8e5eb;box-shadow:0 6px 24px #0006}
-[data-gps-live] .gps-layer-options button{min-height:44px;border:1px solid #b7d4e62b;border-radius:10px;background:#142e3d;color:#eaf3f5;font:inherit;font-size:12px;padding:8px;cursor:pointer;text-align:left}
-[data-gps-live] .gps-layer-options button[aria-pressed="true"]{border-color:#8dd2df;background:#245065}
+:is([data-gps-live],[data-real-map-reader]) .gps-layer-picker{position:relative}
+:is([data-gps-live],[data-real-map-reader]) .gps-layer-options{position:absolute;right:60px;top:0;width:200px;display:grid;gap:6px;padding:10px;border:1px solid #cde3eb40;border-radius:15px;background:#0c202df5;color:#d8e5eb;box-shadow:0 6px 24px #0006}
+:is([data-gps-live],[data-real-map-reader]) .gps-layer-options button{min-height:44px;border:1px solid #b7d4e62b;border-radius:10px;background:#142e3d;color:#eaf3f5;font:inherit;font-size:12px;padding:8px;cursor:pointer;text-align:left}
+:is([data-gps-live],[data-real-map-reader]) .gps-layer-options button[aria-pressed="true"]{border-color:#8dd2df;background:#245065}
 [data-gps-live] .gps-layer-options small{font-size:9px;padding:2px 4px}
 [data-gps-live] .gps-map-status{position:absolute;z-index:450;top:220px;left:14px;right:75px;margin:0;border-radius:10px;background:#102534ed;color:#fff;font-size:11px;padding:8px}
 [data-gps-live] .gps-map-status:empty{display:none}
@@ -383,3 +383,11 @@ body:has([data-shared-review]){overflow:hidden}
   right:-44px;
  }
 }
+
+.gps-terrain-legend:not([hidden]){
+ display:grid;gap:5px;padding:6px;color:inherit;font-size:11px;
+}
+.gps-terrain-legend span{display:flex;align-items:center;gap:6px}
+.gps-terrain-legend span::before{content:"";width:13px;border-top:3px solid #6d411e}
+.gps-terrain-legend span:nth-child(2)::before{border-color:#0877bb}
+.gps-terrain-legend small:empty{display:none}
