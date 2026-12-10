@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "revision": "1f63845ae6028545",
+  "revision": "5de6d9ca041bb932",
   "files": [
     "/index.html",
     "/src/account-analysis-sources.mjs",
@@ -257,6 +257,7 @@
     "/src/ops-live-sync.mjs",
     "/src/ops-live-transport.mjs",
     "/src/ops-observer-fullscreen.css",
+    "/src/ops-track-speed.mjs",
     "/src/persistence-contract.mjs",
     "/src/persistence-domain-adapters.mjs",
     "/src/persistence-journal.mjs",
@@ -376,5 +377,5 @@
     "/src/vendor/supabase-client.mjs",
     "/src/web-push-client.mjs"
   ],
-  "bytes": 7098238
+  "bytes": 7103764
 }

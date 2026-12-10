@@ -391,3 +391,16 @@ body:has([data-shared-review]){overflow:hidden}
 .gps-terrain-legend span::before{content:"";width:13px;border-top:3px solid #6d411e}
 .gps-terrain-legend span:nth-child(2)::before{border-color:#0877bb}
 .gps-terrain-legend small:empty{display:none}
+
+.gps-speed-control{position:absolute;top:12px;left:12px;z-index:500;max-width:calc(100% - 85px)}
+.gps-speed-control button{min-height:44px}
+.gps-speed-control button[aria-pressed="true"]{border-color:#8dd2df;background:#245065}
+.gps-speed-legend:not([hidden]){
+ display:grid;gap:4px;width:max-content;max-width:100%;margin-top:5px;padding:8px 10px;
+ border-radius:10px;background:#102534f5;color:#f0f5f7;font-size:11px;
+}
+.gps-speed-legend span{display:flex;align-items:center;gap:5px}
+.gps-speed-legend i{width:12px;border-top:3px solid}
+.gps-speed-legend i[data-speed-color="#e7464d"]{color:#e7464d}
+.gps-speed-legend i[data-speed-color="#ff9d38"]{color:#ff9d38}
+.gps-speed-legend i[data-speed-color="#39ce76"]{color:#39ce76}

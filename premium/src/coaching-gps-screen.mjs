@@ -1,3 +1,4 @@
+import {drawOpsSpeed} from './ops-track-speed.mjs';
 import {mountTrackTerrainDetails} from './track-terrain-details.mjs';
 import {drawRouteEndpointMarkers} from './route-endpoint-markers.mjs';
 import {createGpsCorridorController} from './coaching-corridor-controller.mjs';
@@ -16,6 +17,7 @@ let mounted=[],retainedViews=[];
 let observerView=null;
 let preferredBase='aerial';
 let terrainDetailsVisible=false;
+let speedSession=null;
 const terrainAttribution='© <a href="https://geoservices.ign.fr/bdtopo">IGN · BD TOPO</a>';
 const boundControls=new WeakSet();
 const touchGuards=new Map();
@@ -89,12 +91,37 @@ function openMapFullscreen(root,button){
  dialog.showModal();
  resize();
 }
+function drawPrimaryTrack(row,pose){
+ const toggle=row.root?.querySelector?.('[data-gps-speed]');
+ if(toggle){
+  row.speedLayers??=row.L.layerGroup().addTo(row.map);
+  row.speedLayers.clearLayers();
+  const enabled=speedSession!==null&&speedSession===pose.sessionId;
+  toggle.setAttribute('aria-pressed',String(enabled));
+  row.root.querySelector('[data-gps-speed-legend]').hidden=!enabled;
+  if(enabled){
+   drawOpsSpeed(row.L,row.speedLayers,pose,JSON.parse(toggle.dataset.gpsSpeed));
+   return;
+  }
+ }
+ const layer=row.speedLayers||row.layers;
+ for(const segment of pose.segments){let group=segment.length?[segment[0]]:[],state=segment[1]?.trackingState||'active';const draw=()=>{if(group.length>1)row.L.polyline(group.map(x=>[x.latitude,x.longitude]),{color:state==='paused'?'#a5adb5':['search','ops'].includes(row.root?.dataset.gpsKind)?'#62c6e5':row.root?.dataset.gpsKind==='pose'?'#ff405d':'#63ff70',weight:4,...(state==='paused'?{dashArray:'5 7'}:{})}).addTo(layer);};for(let i=1;i<segment.length;i++){const next=segment[i].trackingState||'active';if(next!==state){draw();group=[segment[i-1]];state=next;}group.push(segment[i]);}draw();}
+}
 function bindMapControls(root){if(!root||boundControls.has(root))return;boundControls.add(root);syncBaseControls(root,preferredBase);
  const panel=root.querySelector?.('.gps-touch-lock-panel'),unlockButton=root.querySelector?.('[data-gps-touch-unlock]'),keyboard=root.querySelector?.('[data-gps-touch-keyboard]');
  let inert=[],cancelHold=()=>{};
  const guard=panel?createGpsTouchGuard({onLock:()=>{inert=[...root.children].filter(el=>el!==panel).map(el=>[el,el.inert]);for(const [el] of inert)el.inert=true;panel.hidden=false;unlockButton.focus();},onUnlock:()=>{cancelHold();panel.hidden=true;for(const [el,value] of inert)el.inert=value;root.querySelector('[data-gps="touch-lock"]')?.focus();root.dispatchEvent?.(new Event('gps-touch-unlocked',{bubbles:true}));}}):null;
  if(guard){touchGuards.set(root,guard);cancelHold=bindGpsTouchUnlock(unlockButton,guard);keyboard.addEventListener('click',event=>{if(event.detail===0)guard.unlock();});}
  root.addEventListener?.('click',event=>{
+  if(event.target.closest?.('[data-gps-speed]')){
+   const row=mounted.find(item=>item.root===root&&item.pose?.sessionId);
+   if(row){
+    speedSession=speedSession===row.pose.sessionId?null:row.pose.sessionId;
+    drawPrimaryTrack(row,row.pose);
+   }
+   return;
+  }
+
   if(event.target.closest?.('[data-gps-terrain-details]')&&mounted.some(row=>row.root===root&&!row.readOnly)){
    terrainDetailsVisible=!terrainDetailsVisible;
    for(const row of mounted)syncTerrainDetails(row);
@@ -120,7 +147,7 @@ for(const [root,guard] of touchGuards)if(!containers.some(el=>el.closest('[data-
   instance.on?.('dragstart',stopFollowing);
   instance.on?.('zoomstart',stopFollowing);
  }
- if(root!==followRoot&&root?.matches?.('[data-real-map-reader]')||!retained&&root?.matches?.('.shared-terrain')&&!points.length&&[...(reference?.segments||[]).flat(),...(planned?.segments||[]).flat()].length>1){const coordinates=[...points,...(reference?.segments||[]).flat(),...(planned?.segments||[]).flat()].map(p=>[p.latitude,p.longitude]);if(coordinates.length>1)instance.fitBounds?.(coordinates,{padding:[24,24],maxZoom:17,...(root?.matches?.('.shared-terrain,[data-real-map-reader]')?{animate:false}:{})});}}if(root?.dataset.gpsKind==='pose'&&p.phase==='active'&&position&&!row.startupPositionCentered){row.startupPositionCentered=true;row.map.setView([position.latitude,position.longitude],17,{animate:false});}row.heading?.update();row.layers.clearLayers();row.pose=p;row.reference=reference;if(row.root!==root||root?.dataset.gpsCorridorAllowed!=='true'){row.corridor?.dispose();row.corridor=null;}row.root=root;if(root?.dataset.gpsCorridorAllowed==='true'&&!row.corridor)row.corridor=createGpsCorridorController({root,map:row.map,L,automaticAuthorized:true,...(readOnly?{storage:null}:{}),getSource:()=>root.dataset.gpsKind==='search'&&root.dataset.gpsCorridorGuestSource!=='primary'?row.reference:row.pose});void row.corridor?.update();for(const segment of planned?.segments||[])if(segment.length>1)L.polyline(segment.map(x=>[x.latitude,x.longitude]),{color:'#63ff70',weight:3}).addTo(row.layers);drawRouteEndpointMarkers(L,row.layers,planned);for(const segment of reference?.segments||[])if(segment.length>1)L.polyline(segment.map(x=>[x.latitude,x.longitude]),{color:reference?.provenance==='prepared-geographic'?'#63ff70':['search','ops'].includes(root?.dataset.gpsKind)?'#ff405d':'#62c6c7',weight:3}).addTo(row.layers);for(const segment of p.segments){let group=segment.length?[segment[0]]:[],state=segment[1]?.trackingState||'active';const draw=()=>{if(group.length>1)L.polyline(group.map(x=>[x.latitude,x.longitude]),{color:state==='paused'?'#a5adb5':['search','ops'].includes(root?.dataset.gpsKind)?'#62c6e5':root?.dataset.gpsKind==='pose'?'#ff405d':'#63ff70',weight:4,...(state==='paused'?{dashArray:'5 7'}:{})}).addTo(row.layers);};for(let i=1;i<segment.length;i++){const next=segment[i].trackingState||'active';if(next!==state){draw();group=[segment[i-1]];state=next;}group.push(segment[i]);}draw();}let events=[];try{events=JSON.parse(element.dataset.gpsEvents||'[]');}catch{}for(const event of Array.isArray(events)?events:[])if(event.point?.space==='wgs84'&&Number.isFinite(event.point.latitude)&&Number.isFinite(event.point.longitude)){
+ if(root!==followRoot&&root?.matches?.('[data-real-map-reader]')||!retained&&root?.matches?.('.shared-terrain')&&!points.length&&[...(reference?.segments||[]).flat(),...(planned?.segments||[]).flat()].length>1){const coordinates=[...points,...(reference?.segments||[]).flat(),...(planned?.segments||[]).flat()].map(p=>[p.latitude,p.longitude]);if(coordinates.length>1)instance.fitBounds?.(coordinates,{padding:[24,24],maxZoom:17,...(root?.matches?.('.shared-terrain,[data-real-map-reader]')?{animate:false}:{})});}}if(root?.dataset.gpsKind==='pose'&&p.phase==='active'&&position&&!row.startupPositionCentered){row.startupPositionCentered=true;row.map.setView([position.latitude,position.longitude],17,{animate:false});}row.heading?.update();row.layers.clearLayers();row.pose=p;row.reference=reference;if(row.root!==root||root?.dataset.gpsCorridorAllowed!=='true'){row.corridor?.dispose();row.corridor=null;}row.root=root;if(root?.dataset.gpsCorridorAllowed==='true'&&!row.corridor)row.corridor=createGpsCorridorController({root,map:row.map,L,automaticAuthorized:true,...(readOnly?{storage:null}:{}),getSource:()=>root.dataset.gpsKind==='search'&&root.dataset.gpsCorridorGuestSource!=='primary'?row.reference:row.pose});void row.corridor?.update();for(const segment of planned?.segments||[])if(segment.length>1)L.polyline(segment.map(x=>[x.latitude,x.longitude]),{color:'#63ff70',weight:3}).addTo(row.layers);drawRouteEndpointMarkers(L,row.layers,planned);for(const segment of reference?.segments||[])if(segment.length>1)L.polyline(segment.map(x=>[x.latitude,x.longitude]),{color:reference?.provenance==='prepared-geographic'?'#63ff70':['search','ops'].includes(root?.dataset.gpsKind)?'#ff405d':'#62c6c7',weight:3}).addTo(row.layers);drawPrimaryTrack(row,p);let events=[];try{events=JSON.parse(element.dataset.gpsEvents||'[]');}catch{}for(const event of Array.isArray(events)?events:[])if(event.point?.space==='wgs84'&&Number.isFinite(event.point.latitude)&&Number.isFinite(event.point.longitude)){
  if(event.type==='traceur-photo'&&L.marker&&L.divIcon){
   const time=new Date(event.createdAt).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});
   L.marker([event.point.latitude,event.point.longitude],{
