@@ -8,6 +8,8 @@ import { OperationalMap } from './operational-map.mjs';
 import { OPERATIONAL_EVENT_TYPES } from './operational-missions.mjs';
 import { gpxFixtures } from './track-library.mjs';
 import { operationalMissionView } from './operational-views.mjs';
+import {formatTimestamp} from './coaching-time.mjs';
+import {validIsoTimestamp} from './iso-timestamp.mjs';
 import { OperationalEntryChoices, QuickStartForm, PreparedMissionForm, OperationalNavigation, DepartureNavigation, operationalDeparture } from './operational-intake.mjs';
 
 const entryMission = mission => `<a class="card operational-resume-card" href="/operational/missions/${encodeURIComponent(mission.id)}"><span class="operational-resume-mark">${Icon('navLive')}</span><span><small>${StatusBadge(mission.status, mission.status === 'En cours' ? 'cyan' : 'gold')}</small><strong>Mission · ${e(mission.dog?.name || 'Chien indisponible')}</strong><em>Reprendre la mission</em></span>${Icon('arrow')}</a>`;
@@ -20,7 +22,10 @@ export function operationalJournalMarkup(journal = [], events = [], trace = [], 
     const linkedEvent=entry.eventId?events.find(item=>item.id===entry.eventId):null;
     const linkedPoint=entry.pointSequence?trace.find(item=>item.sequence===entry.pointSequence):null;
     const detail=linkedEvent?`${linkedEvent.type}${linkedEvent.note?` · ${linkedEvent.note}`:''}`:linkedPoint?.label||'';
-    return `<li data-operational-journal-kind="${e(entry.kind)}"><span>${String(index+1).padStart(2,'0')}</span><strong>${e(linkedEvent?.type||(realMode&&entry.kind==='progress'?'Progression non mesurée':JOURNAL_LABELS[entry.kind])||entry.kind)}</strong><small>${e(entry.timeLabel)}${detail&&detail!==linkedEvent?.type?` · ${e(detail)}`:''} · ${e(handler)}</small></li>`;
+    const timeLabel=validIsoTimestamp(entry.timeLabel)
+      ? `<time datetime="${e(entry.timeLabel)}">${e(formatTimestamp(entry.timeLabel))}</time>`
+      : e(entry.timeLabel||'Heure indisponible');
+    return `<li data-operational-journal-kind="${e(entry.kind)}"><span>${String(index+1).padStart(2,'0')}</span><strong>${e(linkedEvent?.type||(realMode&&entry.kind==='progress'?'Progression non mesurée':JOURNAL_LABELS[entry.kind])||entry.kind)}</strong><small>${timeLabel}${detail&&detail!==linkedEvent?.type?` · ${e(detail)}`:''} · ${e(handler)}</small></li>`;
   }).join('')}</ol>`;
 }
 

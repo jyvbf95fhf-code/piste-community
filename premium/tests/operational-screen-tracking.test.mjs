@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { OperationalScreen } from '../src/operational-screen.mjs';
 import { createOperationalMissionStore } from '../src/operational-missions.mjs';
-import { operationalMissionView } from '../src/operational-views.mjs';
+import { operationalMissionView, operationalReplayView } from '../src/operational-views.mjs';
 import { createHoldToUnlockController } from '../src/operational-lock.mjs';
+import { OperationalReplayScreen } from '../src/operational-replay-screen.mjs';
 
 const dog = { id: 'nox', name: 'Nox', breed: 'Malinois' };
 const handler = { id: 'h1', name: 'Sébastien' };
@@ -67,6 +68,31 @@ test('le journal affiche l’heure T+ simulée et les actions de suivi dans l’
   assert.match(html, /data-operational-journal-kind="terrain_event"/);
   assert.match(html, /Fin de piste/);
   assert.match(html, /T\+00:00:04 · simulation/);
+});
+
+test('le journal GPS affiche la date et l’heure locales après l’arrêt et dans le replay', () => {
+  const startedAt = '2026-12-10T09:45:33.060Z';
+  const stoppedAt = '2026-12-10T09:46:01.071Z';
+  let clock = Date.parse(startedAt);
+  const store = createOperationalMissionStore({ idFactory: () => 'gps-journal', clock: () => clock, ownerId: handler.id });
+  const draft = store.createDraft({ dog, handler });
+  store.enableGps(draft.id, handler.id);
+  store.startTracking(draft.id);
+  clock = Date.parse(stoppedAt);
+  store.stopTracking(draft.id);
+
+  const formatLocal = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeStyle: 'medium' });
+  const timeMarkup = value => `<time datetime="${value}">${formatLocal.format(new Date(value))}</time>`;
+  const stopped = store.get(draft.id);
+  const html = render(stopped, { realMode: true });
+  assert.ok(html.includes('Début du pistage</strong><small>' + timeMarkup(startedAt)));
+  assert.ok(html.includes('Arrêt du suivi</strong><small>' + timeMarkup(stoppedAt)));
+  assert.ok(html.includes('Mission à compléter</strong><small>' + timeMarkup(stoppedAt)));
+  assert.deepEqual(stopped.journal.map(entry => entry.timeLabel), [startedAt, stoppedAt, stoppedAt]);
+
+  store.complete(draft.id);
+  const replay = OperationalReplayScreen(operationalReplayView(store.get(draft.id)));
+  assert.ok(replay.includes('Arrêt du suivi</strong><small>' + timeMarkup(stoppedAt)));
 });
 
 test('l’écran verrouillé ne montre que le HUD mock et le maintien de déverrouillage', async () => {
