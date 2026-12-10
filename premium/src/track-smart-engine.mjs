@@ -16,14 +16,14 @@ const coord=n=>[n.lon,n.lat];
 const meters=(a,b)=>geographicDistance({x:a[0],y:a[1]},{x:b[0],y:b[1]});
 const validNode=n=>Number.isSafeInteger(n?.id)&&Number.isFinite(n.lon)&&Math.abs(n.lon)<=180&&Number.isFinite(n.lat)&&Math.abs(n.lat)<=90;
 const blocked=t=>['no','private','customers','permit','discouraged'].includes(t?.access)||['no','private','discouraged','use_sidepath'].includes(t?.foot)||t?.construction||t?.highway==='construction'||t?.area==='yes';
-export function validateSmartOptions({commune,distanceKm,terrain,transitions,geometry,startPoint,objective,length,boundary,allowOverlap=false}={}){
+export function validateSmartOptions({commune,distanceKm,terrain,transitions,geometry,startPoint,objective,length,boundary,pathPreference='any',allowOverlap=false}={}){
  if(!commune||!/^(?:\d{5}|2[AB]\d{3})$/.test(commune.code)||!Array.isArray(commune.center)||!validNode({id:1,lon:commune.center[0],lat:commune.center[1]}))throw Error('Sélectionnez une commune de France.');
  if(geometry&&(!Number.isInteger(geometry.maxTurns)||geometry.maxTurns<0||geometry.maxTurns>30||!Number.isFinite(geometry.minAngle)||geometry.minAngle<30||geometry.minAngle>150))throw Error('Critères géométriques invalides.');
  const km=Number(distanceKm);if(!Number.isFinite(km)||km<(geometry||objective ? .05 : .5)||km>10)throw Error(geometry||objective?'Choisissez une distance entre 0,05 et 10 km.':'Choisissez une distance entre 0,5 et 10 km.');
- if(!['urban','nature','mixed','any'].includes(terrain)||!['any','few','several'].includes(transitions))throw Error('Critères de parcours invalides.');
+ if(!['any','prefer'].includes(pathPreference)||!['urban','nature','mixed','any'].includes(terrain)||!['any','few','several'].includes(transitions))throw Error('Critères de parcours invalides.');
  if(objective&&(!SMART_OBJECTIVES.some(([key])=>key===objective&&key!=='free')||!Object.hasOwn(SMART_LENGTH_TARGETS,length)))throw Error('Objectif ou longueur invalide.');
  const start=Array.isArray(startPoint)&&validNode({id:1,lon:startPoint[0],lat:startPoint[1]})?startPoint:null;
- return {commune,distanceKm:km,terrain,transitions,...start?{startPoint:start}:{},objective,length,boundary,allowOverlap,...geometry?{geometry:{...geometry}}:{}};
+ return {commune,distanceKm:km,terrain,transitions,...start?{startPoint:start}:{},objective,length,boundary,pathPreference,allowOverlap,...geometry?{geometry:{...geometry}}:{}};
 }
 function networkGraph(data,options){
  if(!Array.isArray(data?.elements)||data.elements.length>150000||data.remark)throw Error('Données cartographiques incomplètes. Réessayez plus tard.');
@@ -52,7 +52,30 @@ const hard=new Set(['asphalt','concrete','concrete:plates','concrete:lanes','pav
 const sameMaterial=(a,b)=>a===b||[a,b].every(x=>['ground','dirt','earth'].includes(x))||[a,b].every(x=>['paving_stones','sett','cobblestone','unhewn_cobblestone'].includes(x));
 const confirmedTransition=(a,b)=>a&&b&&!sameMaterial(a,b)&&!([a,b].includes('paved')&&hard.has(a)&&hard.has(b))&&!([a,b].includes('unpaved')&&!hard.has(a)&&!hard.has(b));
 export function smartSurfaceTransitions(proposal){let last=null,distanceM=0;const rows=[];for(const edge of proposal?.edges||[]){if(confirmedTransition(last,edge.surface))rows.push({kind:'transition',coordinate:edge.coordinates[0],distanceM,label:surfaceLabel(last)+' → '+surfaceLabel(edge.surface)});last=edge.surface;distanceM+=edge.distanceM;}return rows;}
-function statistics(edges){let distanceM=0,known=0,urban=0,nature=0,forest=0,country=0,transitions=0,last=null;const surfaceDistances={};for(const e of edges){distanceM+=e.distanceM;if(e.surface){known+=e.distanceM;surfaceDistances[e.surface]=(surfaceDistances[e.surface]||0)+e.distanceM;if(confirmedTransition(last,e.surface))transitions++;}last=e.surface;if(e.terrain==='urban')urban+=e.distanceM;else nature+=e.distanceM;if(e.forest)forest+=e.distanceM;if(e.country)country+=e.distanceM;}return {distanceM,knownSurfaceRatio:known/distanceM,urbanRatio:urban/distanceM,natureRatio:nature/distanceM,forestRatio:forest/distanceM,countryRatio:country/distanceM,transitions,surfaceDistances};}
+function statistics(edges){
+ let distanceM=0,known=0,urban=0,nature=0,forest=0,country=0,continuousPaths=0,longestPath=0,transitions=0,last=null;
+ const surfaceDistances={};
+ for(const edge of edges){
+  distanceM+=edge.distanceM;
+  if(edge.surface){
+   known+=edge.distanceM;
+   surfaceDistances[edge.surface]=(surfaceDistances[edge.surface]||0)+edge.distanceM;
+   if(confirmedTransition(last,edge.surface))transitions++;
+  }
+  last=edge.surface;
+  if(edge.terrain==='urban')urban+=edge.distanceM;
+  else nature+=edge.distanceM;
+  if(edge.forest)forest+=edge.distanceM;
+  if(edge.country){
+   country+=edge.distanceM;
+   continuousPaths+=edge.distanceM;
+   longestPath=Math.max(longestPath,continuousPaths);
+  }else continuousPaths=0;
+ }
+ return {distanceM,knownSurfaceRatio:known/distanceM,urbanRatio:urban/distanceM,natureRatio:nature/distanceM,
+  forestRatio:forest/distanceM,countryRatio:country/distanceM,continuousPathRatio:longestPath/distanceM,transitions,surfaceDistances};
+}
+const pathBonus=(stats,options)=>options.pathPreference==='prefer'?3*stats.countryRatio+2*stats.continuousPathRatio:0;
 const transitionSatisfied=(stats,wanted)=>wanted==='any'||wanted==='few'&&stats.transitions<=1||wanted==='several'&&stats.transitions>=2;
 function score(stats,options){const terrain=options.terrain==='urban'?stats.urbanRatio:options.terrain==='nature'?stats.natureRatio:1-Math.abs(stats.urbanRatio-.5);const transition=options.transitions==='few'?-Math.min(stats.transitions,10)*.15:options.transitions==='several'?Math.min(stats.transitions,4)*.3:0;return terrain*3+stats.knownSurfaceRatio+transition;}
 function junctionTurn(previous, edge, degree) {
@@ -112,10 +135,10 @@ function collectCandidates({nodes,adj,degree},options,target) {
     const geometry=options.objective==='angles'?{turns:corners.length,corners}:options.geometry?trackGeometry(coordinates,options.geometry):null;
     const signature=new Set(edges.flatMap(e=>e.nodeIds.slice(1,e.coordinates.length).map((id,i)=>[id,e.nodeIds[i]].sort((a,b)=>a-b).join(':'))));
     candidates.push({...(geometry?{geometry}:{}),edges,coordinates,nodeIds:[...ids],...stats,
-     transitionsSatisfied:transitionSatisfied(stats,options.transitions),requested:{...options,boundary:undefined,distanceKm:target/1000},rank,signature});
+     transitionsSatisfied:transitionSatisfied(stats,options.transitions),requested:{...options,boundary:undefined,distanceKm:target/1000},rank:rank+pathBonus(stats,options),signature});
    }else{
     const key=s.edges[0]?.from??edge.from,rows=groups.get(key)||[];
-    rows.push({node:e.to,ids,edges,corners,length,start:s.start,rank:rank+length/target*.3});
+    rows.push({node:e.to,ids,edges,corners,length,start:s.start,rank:rank+pathBonus(stats,options)+length/target*.3});
     groups.set(key,rows);
    }
   }
@@ -134,6 +157,7 @@ export function generateSmartTracks(data,input,random=Math.random){
    const j=Math.floor(random()*(i+1));
    [candidates[i],candidates[j]]=[candidates[j],candidates[i]];
   }
+  if(options.pathPreference==='prefer')candidates.sort((a,b)=>b.rank-a.rank);
  }else candidates.sort((a,b)=>Number(b.geometry?.satisfied??true)-Number(a.geometry?.satisfied??true)
   ||Number(b.transitionsSatisfied)-Number(a.transitionsSatisfied)||b.rank-a.rank||b.knownSurfaceRatio-a.knownSurfaceRatio);
  const selected=[];

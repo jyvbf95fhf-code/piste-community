@@ -9,13 +9,14 @@ function trainingControls(state){
  const objective=state.objective||'free';
  const distance=`<label>Distance souhaitée (km)<input type="number" name="distanceKm" data-smart-option="distanceKm" min="0.05" max="10" step="0.05" inputmode="decimal" value="${e(String(state.distanceKm??2))}" required></label>`;
  const length=`<label>Longueur${select('length',state.length||'medium',SMART_LENGTHS)}</label>`;
+ const paths=`<label>Chemins et sentiers${select('pathPreference',state.pathPreference||'any',[['any','Sans préférence'],['prefer','Privilégier les sentiers']])}</label>`;
  const advanced=`<details class="smart-advanced"><summary>Options avancées</summary><div class="smart-criteria">
  <label>Terrain${select('terrain',state.terrain||'mixed',[['any','Tous terrains'],['urban','Urbain'],['nature','Nature'],['mixed','Mixte']])}</label>
  <label>Transitions de surface souhaitées${select('transitions',state.transitions||'any',[['any','Indifférent'],['few','Peu'],['several','Plusieurs']])}</label>
  <label>Maximum de changements de direction<input name="maxTurns" data-smart-option="maxTurns" type="number" min="0" max="30" step="1" value="${e(String(state.maxTurns??30))}" required></label>
  <label>Déviation minimale comptée (°)<input name="minAngle" data-smart-option="minAngle" type="number" min="30" max="150" step="1" value="${e(String(state.minAngle??45))}" required></label>
  </div></details>`;
- return `<div class="smart-essential"><label>Objectif du tracé${select('objective',objective,SMART_OBJECTIVES)}</label>${objective==='free'?distance:length}</div>${objective==='free'?advanced:''}`;
+ return `<div class="smart-essential"><label>Objectif du tracé${select('objective',objective,SMART_OBJECTIVES)}</label>${objective==='free'?distance:length}</div>${paths}${objective==='free'?advanced:''}`;
 }
 export function smartCommuneSuggestions({communes=[],suggesting=false,error='',retryAction='',notice=''}={}, {map=false}={}){
  if(suggesting)return '<small role="status">Recherche de communes…</small>';
@@ -26,6 +27,9 @@ export function smartCommuneSuggestions({communes=[],suggesting=false,error='',r
 export function smartProposalCriteria(proposal,state={}){
  const requested=proposal.requested||state,ratio=proposal.knownSurfaceRatio;
  const status=(label,value,detail)=>({label,status:value===null?'Non vérifiable':value?'Respecté':'Partiel',detail});
+ const mappedPaths=Number.isFinite(proposal.countryRatio)
+  ?{label:'Chemins et sentiers',detail:`${Math.round(proposal.countryRatio*100)} % de chemins et sentiers`}
+  :null;
  const terrain=requested.terrain||'mixed',urban=proposal.urbanRatio,nature=proposal.natureRatio;
  const terrainKnown=Number.isFinite(urban)&&Number.isFinite(nature);
  const terrainSatisfied=terrain==='any'||(terrain==='urban'?urban>=.75:terrain==='nature'?nature>=.75:urban>=.15&&nature>=.15);
@@ -34,14 +38,15 @@ export function smartProposalCriteria(proposal,state={}){
   const metrics={angles:['Angles',`${proposal.geometry?.turns||0} changements de direction aux carrefours`],
    surfaces:['Transitions',`${proposal.transitions||0} changements de revêtement renseignés`],
    urban:['Urbain',`${Math.round(proposal.urbanRatio*100)} % de rues dans la commune`],
-   country:['Campagne',`${Math.round(proposal.countryRatio*100)} % de chemins et sentiers`],
    forest:['Forêt',`${Math.round(proposal.forestRatio*100)} % en zone boisée cartographiée`]};
   const metric=metrics[requested.objective];
   if(metric)rows.push({label:metric[0],detail:metric[1]});
+  if(mappedPaths)rows.push(mappedPaths);
   return rows;
  }
  const target=Number(requested.distanceKm)*1000;
  const rows=[status('Distance',Number.isFinite(target)&&target>0&&Number.isFinite(proposal.distanceM)?Math.abs(proposal.distanceM-target)<=Math.max(1,target*.02):null,`${Math.round(proposal.distanceM||0)} m sur les chemins cartographiés`),status('Terrain',terrainKnown?terrainSatisfied:null,terrainKnown?`${Math.round(urban*100)} % rues / ${Math.round(nature*100)} % chemins`:'Types de chemins inconnus')];
+ if(mappedPaths)rows.push(mappedPaths);
  if(requested.transitions&&requested.transitions!=='any')rows.push(status('Transitions',!Number.isFinite(ratio)||ratio<1?null:typeof proposal.transitionsSatisfied==='boolean'?proposal.transitionsSatisfied:null,`${proposal.transitions||0} renseignées${proposal.transitionsSatisfied===false?' · transitions demandées non confirmées':''}`));
  if(state.level||requested.geometry)rows.push(status('Angles',typeof proposal.geometry?.satisfied==='boolean'?proposal.geometry.satisfied:null,proposal.geometry?`${proposal.geometry.turns} changements de direction calculés`:'Géométrie non calculée'));
  rows.push(status('Accès et conditions',null,'Autorisations, surfaces et sécurité à vérifier sur le terrain'));

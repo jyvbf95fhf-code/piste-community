@@ -1,4 +1,5 @@
 import {test} from 'node:test';
+import {readFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {generateSmartTracks} from '../src/track-smart-engine.mjs';
 import {createSmartTrackController} from '../src/track-smart-controller.mjs';
@@ -82,4 +83,16 @@ test('wooded multipolygons retain their inner clearing when their outer ways are
  assert.equal(mapped.length,1);
  assert.equal(mapped[0].length,2);
  assert.deepEqual(mapped[0][1],inner);
+});
+
+test('trail preference favors connected mapped paths at the requested distance in Epfig', async()=>{
+ const network=JSON.parse(await readFile(new URL('./fixtures/epfig-smart-network.json',import.meta.url),'utf8'));
+ const base={commune:{code:'67125',name:'Epfig',center:[7.4675,48.3485]},distanceKm:2,terrain:'mixed',
+  transitions:'few',geometry:{maxTurns:30,minAngle:45},allowOverlap:true};
+ const neutral=generateSmartTracks(network,base),preferred=generateSmartTracks(network,{...base,pathPreference:'prefer'});
+ assert.equal(preferred.length,3);
+ assert.ok(preferred.every(route=>Math.abs(route.distanceM-2000)<.01));
+ assert.ok(preferred[0].countryRatio>neutral[0].countryRatio);
+ assert.ok(preferred[0].continuousPathRatio>neutral[0].continuousPathRatio);
+ assert.ok(preferred.every(route=>route.edges.slice(1).every((edge,i)=>route.edges[i].to===edge.from)));
 });

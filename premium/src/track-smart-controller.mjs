@@ -2,7 +2,7 @@ import {generateSmartTracks,validateSmartOptions} from './track-smart-engine.mjs
 import {SMART_LENGTH_TARGETS} from './track-smart-options.mjs';
 import {canineOptions} from './track-canine.mjs';
 export const canUseSmartTracks=access=>access?.entitlement_valid===true&&access.entitlement==='premium';
-const initial=()=>({startPoint:null,lastMapStart:null,startCommuneCode:null,objective:'free',length:'medium',maxTurns:30,minAngle:45,query:'',communes:[],commune:null,distanceKm:2,terrain:'mixed',transitions:'any',proposals:[],busy:false,error:'',notice:'',retryAction:''});
+const initial=()=>({startPoint:null,lastMapStart:null,startCommuneCode:null,objective:'free',length:'medium',maxTurns:30,minAngle:45,query:'',communes:[],commune:null,distanceKm:2,terrain:'mixed',pathPreference:'any',transitions:'any',proposals:[],busy:false,error:'',notice:'',retryAction:''});
 export function createSmartTrackController({service,getContext,onChange=()=>{},onSuggestions=onChange,suggestionDelay=300,generate:build=generateSmartTracks}={}){
  let state=initial(),request=null,scope=null,suggestionTimer=null;
  const scopeKey=c=>c?JSON.stringify([c.ownerId,c.key]):null;
@@ -19,7 +19,7 @@ export function createSmartTrackController({service,getContext,onChange=()=>{},o
    scope=scopeKey(getContext());
    suggestionTimer=setTimeout(()=>void this.search({suggestion:true}),suggestionDelay);
   },
-  setOptions(patch){if(!suggestionTimer&&request?.action!=='suggest')stop();let defaults={};if(Object.hasOwn(patch,'level')){try{defaults=patch.level?canineOptions({level:patch.level}):{level:'',distanceKm:2,terrain:'mixed',transitions:'any',maxTurns:30,minAngle:45};}catch{defaults={level:patch.level};}}const values={};for(const key of ['level','skill','dogId','objective','length','maxTurns','minAngle','distanceKm','terrain','transitions'])if(Object.hasOwn(patch,key))values[key]=['maxTurns','minAngle','distanceKm'].includes(key)?Number(String(patch[key]).replace(',','.')):String(patch[key]);if(values.objective&&values.objective!=='free')values.level='';state={...state,...defaults,...values,proposals:[],error:'',notice:'',retryAction:''};},
+  setOptions(patch){if(!suggestionTimer&&request?.action!=='suggest')stop();let defaults={};if(Object.hasOwn(patch,'level')){try{defaults=patch.level?canineOptions({level:patch.level}):{level:'',distanceKm:2,terrain:'mixed',transitions:'any',maxTurns:30,minAngle:45};}catch{defaults={level:patch.level};}}const values={};for(const key of ['level','skill','dogId','objective','length','maxTurns','minAngle','distanceKm','terrain','pathPreference','transitions'])if(Object.hasOwn(patch,key))values[key]=['maxTurns','minAngle','distanceKm'].includes(key)?Number(String(patch[key]).replace(',','.')):String(patch[key]);if(values.objective&&values.objective!=='free')values.level='';state={...state,...defaults,...values,proposals:[],error:'',notice:'',retryAction:''};},
   setStartPoint(point){stop();const startPoint=Array.isArray(point)&&point.length===2&&point.every(Number.isFinite)?[...point]:null;state={...state,startPoint,lastMapStart:startPoint,startCommuneCode:null,proposals:[],error:'',notice:startPoint?'Départ fixé sur la carte. Les parcours commenceront près de ce point.':''};onChange();},
   async detectCommune(point){if(!Array.isArray(point)||point.length!==2||!point.every(Number.isFinite))return;
    this.setStartPoint(point);
@@ -30,7 +30,7 @@ export function createSmartTrackController({service,getContext,onChange=()=>{},o
   async generate(){let options;try{
    const targets=state.objective==='free'?null:SMART_LENGTH_TARGETS[state.length];
    if(state.objective!=='free'&&!targets)throw Error('Choisissez une longueur de piste.');
-   options={commune:state.commune,startPoint:state.startPoint,allowOverlap:true,...(targets?{objective:state.objective,length:state.length,distanceKm:targets[0],terrain:'any',transitions:'any'}:state.level?canineOptions(state):{distanceKm:state.distanceKm,terrain:state.terrain,transitions:state.transitions,geometry:{maxTurns:state.maxTurns,minAngle:state.minAngle}})};
+   options={commune:state.commune,startPoint:state.startPoint,pathPreference:state.pathPreference,allowOverlap:true,...(targets?{objective:state.objective,length:state.length,distanceKm:targets[0],terrain:'any',transitions:'any'}:state.level?canineOptions(state):{distanceKm:state.distanceKm,terrain:state.terrain,transitions:state.transitions,geometry:{maxTurns:state.maxTurns,minAngle:state.minAngle}})};
    validateSmartOptions(options);
   }catch(error){state={...state,error:error.message,retryAction:''};onChange();return;}
    await run('generate',async r=>{
