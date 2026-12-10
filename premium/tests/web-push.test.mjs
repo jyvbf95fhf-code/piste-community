@@ -30,7 +30,8 @@ test('Live start Push sends a generic alert to claimed devices and opens Live',a
  runInNewContext(await readFile(new URL('../sw.js',import.meta.url),'utf8'),{self,URL});
  const fire=async(type,data)=>{let pending;events.get(type)({...data,waitUntil:work=>{pending=work;}});await pending;};
  await fire('push',{data:{json:()=>sent[0]}});
- assert.equal(notices[0].options.body,'Un Live OPS vient de démarrer.');
+ assert.equal(notices[0].title,'🔴 Piste opérationnelle en cours');
+ assert.equal(notices[0].options.body,'Touchez pour suivre le direct.');
  await fire('notificationclick',{notification:{data:notices[0].options.data,close(){}}});
  assert.deepEqual(windows,['/live']);
  await fire('push',{data:{json:()=>({tag:'piste-coaching'})}});
@@ -38,8 +39,8 @@ test('Live start Push sends a generic alert to claimed devices and opens Live',a
  await notify({kind:'ops',id:'private-id',actor:'private-actor',commandId:'private-command',conductorName:'  Camille Martin  '});
  assert.equal(sent[1].conductorName,'Camille Martin');
  await fire('push',{data:{json:()=>sent[1]}});
- assert.equal(notices[2].title,'Live OPS · PISTE Community');
- assert.equal(notices[2].options.body,'Camille Martin vient de démarrer une piste opérationnelle.');
+ assert.equal(notices[2].title,'🔴 Piste opérationnelle en cours');
+ assert.equal(notices[2].options.body,'Camille Martin a démarré le pistage. Touchez pour suivre le direct.');
  await fire('push',{data:{json:()=>({tag:'piste-live-coaching',conductorName:'Alex Dupont'})}});
  assert.equal(notices[3].title,'Live Coaching · PISTE Community');
  assert.equal(notices[3].options.body,'Alex Dupont et son chien viennent de démarrer la recherche.');

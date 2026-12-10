@@ -27,7 +27,7 @@ const PUSH_MESSAGES={
  'piste-coaching':'Vous avez reçu une invitation Coaching.',
  'piste-coaching-pose-started':'La pose de la piste vient de commencer.',
  'piste-coaching-traceur-ready':'La piste est prête. Le conducteur peut démarrer.',
- 'piste-live-ops':'Un Live OPS vient de démarrer.',
+ 'piste-live-ops':'Touchez pour suivre le direct.',
  'piste-live-coaching':'Un Live Coaching vient de démarrer.'
 };
 const coachingPushRoute=value=>typeof value==='string'&&/^\/coaching\/session\?session=[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
@@ -40,8 +40,8 @@ self.addEventListener('push',event=>event.waitUntil((async()=>{
  const sessionRoute=stage&&coachingPushRoute(payload.url)?payload.url:null;
  const conductor=live&&typeof payload.conductorName==='string'?payload.conductorName.replace(/[\p{Cc}\p{Cf}]+/gu,' ').trim().slice(0,160):'';
  const ops=type==='piste-live-ops';
- const title=live?(ops?'Live OPS · PISTE Community':'Live Coaching · PISTE Community'):'PISTE COMMUNITY';
- const body=conductor?(ops?`${conductor} vient de démarrer une piste opérationnelle.`:`${conductor} et son chien viennent de démarrer la recherche.`)
+ const title=live?(ops?'🔴 Piste opérationnelle en cours':'Live Coaching · PISTE Community'):'PISTE COMMUNITY';
+ const body=conductor?(ops?`${conductor} a démarré le pistage. ${PUSH_MESSAGES[type]}`:`${conductor} et son chien viennent de démarrer la recherche.`)
   :PUSH_MESSAGES[type]||'Une notification vous attend dans PISTE.';
  await self.registration.showNotification(title,{
   body,
