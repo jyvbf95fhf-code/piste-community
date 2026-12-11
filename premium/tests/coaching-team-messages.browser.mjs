@@ -82,6 +82,14 @@ try{
  await page.reload();
  await expect(badge).toHaveText('18');
  assert.match(await badge.evaluate(node=>getComputedStyle(node).backgroundColor),/191, 23, 52/);
+ for(const width of [320,390,430]){
+  await page.setViewportSize({width,height:844});
+  const icon=await messages.locator('svg').boundingBox(),counter=await badge.boundingBox();
+  const badgeCenter=counter.x+counter.width/2;
+  assert.ok(Math.abs(icon.x+icon.width-badgeCenter)<=14,'badge must stay at the right edge of the icon');
+  assert.ok(Math.abs(icon.y-(counter.y+counter.height/2))<=14,'badge must stay at the top corner');
+ }
+ await page.setViewportSize({width:390,height:844});
  await messages.tap();
  await expect(page.getByText('Nouveaux messages')).toBeVisible();
  const list=page.locator('.shared-message-sheet [data-remote-messages]');

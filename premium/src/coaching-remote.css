@@ -58,6 +58,7 @@
 .shared-session-sheet[data-panel="session"]>.departure-navigation>button{align-self:end;min-height:44px}
 .shared-session-sheet[data-panel="session"]>.departure-navigation>output:empty{display:none}
 
+[data-gps-live] .coaching-message-icon{position:relative;display:grid;place-items:center;flex:none}
 [data-gps-live] .coaching-message-badge:not([hidden]){
  position:absolute;z-index:2;top:-3px;right:-4px;display:grid;place-items:center;
  min-width:22px;height:22px;padding:0 4px;box-sizing:border-box;border-radius:20px;
