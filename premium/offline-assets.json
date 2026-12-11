@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "revision": "d8d7c4fae312269a",
+  "revision": "439d6e9c12fce6ee",
   "files": [
     "/index.html",
     "/src/account-analysis-sources.mjs",
@@ -379,5 +379,5 @@
     "/src/vendor/supabase-client.mjs",
     "/src/web-push-client.mjs"
   ],
-  "bytes": 7123264
+  "bytes": 7123985
 }

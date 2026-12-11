@@ -22,3 +22,16 @@
 .live-map-refresh:disabled{opacity:.55}
 @media(max-width:420px){[data-live-role="observer"] .live-map-overlay-top{flex-wrap:wrap;gap:4px 6px}
  [data-live-role="observer"] .live-map-overlay-top>strong{flex-basis:100%}}
+
+
+.live-map-overlay-top>[data-ops-chat-slot]{flex:none;margin-inline-start:auto}
+.live-map-overlay-top>[data-ops-chat-slot]:has(button)+.live-map-close{margin-left:0}
+.live-map-overlay-top [data-ops-chat-slot] .gps-round{
+ display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;
+ padding:0 10px;border:1px solid #ffffff40;border-radius:12px;background:#13273c;color:white;
+}
+.live-map-overlay-top [data-ops-chat-slot] .gps-round svg{width:20px;height:20px}
+.live-map-overlay-top [data-ops-chat-slot] .gps-round .coaching-message-badge{opacity:1}
+@media(max-width:380px){
+ .live-map-overlay-top:has([data-ops-chat-slot] button)>span:not([data-ops-chat-slot]){display:none}
+}

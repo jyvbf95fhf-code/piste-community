@@ -73,14 +73,14 @@ export function LiveDetailScreen(projection,{wide=false,now=Date.now(),refreshin
    <div class="live-observer-navigation">
     <a class="back-link" href="/live">← Live</a><span class="live-observer-chip">Lecture seule</span>
     <a class="button button-dark" href="${expanded?'?ecran=0':'?ecran=1'}">${expanded?'Fermer la carte':'Grand écran'}</a>${ops?'<button type="button" class="button button-dark" data-copy-ops-screen>Copier le lien grand écran</button>':''}
-   ${teamChat}</div>
+   ${expanded?'':teamChat}</div>
    <div class="live-observer-title"><h1>${e(dog||`Live ${type}`)}</h1>${dog?StatusBadge(type,ops?'terrain':'cyan'):''}${coachingModeBadge(projection)}</div>
    ${details?`<p>Organisé par ${e(details)}</p>`:''}
    ${ops&&!expanded?DepartureNavigation(operationalDeparture(projection)):''}
   </header>
   ${resultScreen?`<div class="live-observer-result" role="status"><span>Mission terminée</span><strong>${e(outcome||'Résultat en attente')}</strong></div>`:''}
   <div class="live-observer-map">
-   ${expanded?`<div class="live-map-overlay-top"><strong>${e(dog||`Live ${type}`)}</strong><span>Lecture seule</span>${coachingModeBadge(projection)}${ops?'':`<button type="button" class="live-map-refresh" data-refresh-friend-live aria-label="Actualiser le Live" title="Actualiser le Live" ${refreshing?'disabled':''}>↻</button>`}<a href="?ecran=0" class="live-map-close" aria-label="Fermer la carte">✕ Fermer la carte</a></div>`:''}
+   ${expanded?`<div class="live-map-overlay-top"><strong>${e(dog||`Live ${type}`)}</strong><span>Lecture seule</span>${coachingModeBadge(projection)}${ops?'':`<button type="button" class="live-map-refresh" data-refresh-friend-live aria-label="Actualiser le Live" title="Actualiser le Live" ${refreshing?'disabled':''}>↻</button>`}${teamChat}<a href="?ecran=0" class="live-map-close" aria-label="Fermer la carte">✕ Fermer la carte</a></div>`:''}
    <div class="live-observer-status" data-observer-activity="${activityState}" ${!resultScreen&&(phase||gps)?'':'hidden'}>
     ${phase?`<strong>${e(phase)}</strong>`:''}
     ${gps?`<span role="status">${e(gps)}</span>`:''}

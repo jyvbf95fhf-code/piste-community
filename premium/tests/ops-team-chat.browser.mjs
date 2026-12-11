@@ -7,14 +7,22 @@ const id='12345678-1000-4000-8000-000000000001';
 const root=new URL('../',import.meta.url);
 const html=`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="stylesheet" href="/src/styles.css"><link rel="stylesheet" href="/src/coaching-gps.css">
-<link rel="stylesheet" href="/src/coaching-remote.css"><span data-ops-chat-slot="${id}"></span><script type="module">
-import {mountOpsTeamChat} from '/src/ops-team-chat.mjs';
+<link rel="stylesheet" href="/src/coaching-remote.css"><link rel="stylesheet" href="/src/ops-observer-fullscreen.css">
+<main></main><script type="module">
+import {mountOpsTeamChat,OpsTeamChatSlot} from '/src/ops-team-chat.mjs';
+import {LiveDetailScreen} from '/src/live-screen.mjs';
+const query=new URLSearchParams(location.search);
+const projection={sessionType:'ops',sessionId:'${id}',state:'En cours',dogName:'Aegon',isOwner:false,distance:22,trackingSeconds:49};
+document.querySelector('main').innerHTML=LiveDetailScreen(projection,{
+ wide:query.get('ecran')!=='0',teamChat:query.has('public')?'':OpsTeamChatSlot(projection.sessionId)
+});
 const calls=[];
 window.calls=calls;
 const message=(id,text,outgoing=false)=>({id,text,sender:'Camille',time:'2026-12-11T08:46:31.422Z',outgoing,read:outgoing});
 const messages=[message('received','Bien reçu'),message('own','Mon message',true)];
-window.chat=mountOpsTeamChat({id:'${id}',autoOpen:new URLSearchParams(location.search).has('messages'),call:async command=>{
+if(!query.has('public'))window.chat=mountOpsTeamChat({id:'${id}',autoOpen:new URLSearchParams(location.search).has('messages'),call:async command=>{
  calls.push(command);
+ if(query.has('readOnly'))throw Object.assign(Error('Accès refusé.'),{status:403});
  if(command.action==='send')messages.push(message(command.messageId,command.text,true));
  if(command.action==='read')for(const entry of messages)if(command.ids.includes(entry.id))entry.read=true;
  return {messages:structuredClone(messages),canSend:true};
@@ -40,6 +48,13 @@ try{
  await page.goto(url);
  const badge=page.locator('[data-coaching-message-badge]');
  await expect(badge).toHaveText('1');
+ const observerButton=page.locator('.live-map-overlay-top [data-ops-chat]');
+ await expect(observerButton).toBeVisible();
+ assert.equal(await page.locator('[data-ops-chat-slot]').count(),1);
+ const closeMap=await page.getByRole('link',{name:'Fermer la carte'}).boundingBox();
+ const chatButton=await observerButton.boundingBox();
+ assert.ok(chatButton.x+chatButton.width<=closeMap.x&&chatButton.y>=59);
+ assert.ok(closeMap.x+closeMap.width<=320);
  const icon=await page.locator('[data-ops-chat] svg').boundingBox(),counter=await badge.boundingBox();
  assert.ok(Math.abs(icon.x+icon.width-counter.x-counter.width/2)<=14);
  await page.locator('[data-ops-chat]').tap();
@@ -60,6 +75,13 @@ try{
  assert.deepEqual((await page.evaluate(()=>window.calls)).filter(call=>call.action==='read').flatMap(call=>call.ids),['received']);
  await page.goto(url+'/?messages=1');
  await expect(dialog.getByText('Bien reçu')).toBeVisible();
+ await page.goto(url+'/?ecran=0');
+ await expect(page.locator('.live-observer-navigation [data-ops-chat]')).toBeVisible();
+ await page.goto(url+'/?public=1');
+ await expect(page.locator('[data-ops-chat-slot]')).toHaveCount(0);
+ await page.goto(url+'/?readOnly=1');
+ await expect.poll(()=>page.evaluate(()=>window.calls?.length||0)).toBeGreaterThan(0);
+ await expect(page.locator('[data-ops-chat]')).toHaveCount(0);
  assert.deepEqual(errors,[]);
  console.log('PASS: OPS badge, composer, safe areas, unread receipt and notification deep link.');
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
