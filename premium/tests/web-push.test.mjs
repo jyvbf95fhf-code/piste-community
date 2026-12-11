@@ -77,3 +77,27 @@ test('Coaching stages send a neutral alert and open only the verified session ro
  await fire('push',{data:{json:()=>({...sent[0],url:'https://wrong.test'})}});
  assert.equal(notices[1].data.url,'/notifications');
 });
+
+test('Team message pushes hide content and open only their conversation',async()=>{
+ const {notifyTeamMessage}=await import('../src/server/team-message-push.mjs');
+ const {readFile}=await import('node:fs/promises');
+ const {runInNewContext}=await import('node:vm');
+ const id='12345678-1000-4000-8000-000000000001';
+ const payloads=[],notices=[],windows=[],events=new Map();
+ const push={async notify(recipient,payload){assert.equal(recipient,'participant');payloads.push(payload);}};
+ for(const kind of ['ops','coaching'])await notifyTeamMessage(push,['participant'],kind,id);
+ const self={location:{origin:'https://piste.test'},registration:{async showNotification(title,options){notices.push({title,options});}},
+  clients:{async matchAll(){return [];},async openWindow(url){windows.push(url);}},
+  addEventListener(type,callback){events.set(type,callback);}};
+ runInNewContext(await readFile(new URL('../sw.js',import.meta.url),'utf8'),{self,URL});
+ const fire=async(type,data)=>{let pending;events.get(type)({...data,waitUntil:work=>{pending=work;}});await pending;};
+ for(const payload of payloads)await fire('push',{data:{json:()=>({...payload,body:'Message confidentiel'})}});
+ assert.deepEqual(notices.map(v=>v.title),['Nouveau message · OPS','Nouveau message · Coaching']);
+ for(const {options} of notices){
+  assert.equal(options.body,'Ouvrir la messagerie de la session.');
+  await fire('notificationclick',{notification:{data:options.data,close(){}}});
+ }
+ assert.deepEqual(windows,['/live/ops/'+id+'?messages=1','/coaching/session?session='+id+'&messages=1']);
+ await fire('push',{data:{json:()=>({...payloads[0],url:'https://wrong.test/live/ops/'+id+'?messages=1'})}});
+ assert.equal(notices.at(-1).options.data.url,'/notifications');
+});

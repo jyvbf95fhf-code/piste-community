@@ -41,7 +41,7 @@ const opsResultLabels={
  no_target:'Exercice sans personne à découvrir'
 };
 
-export function LiveDetailScreen(projection,{wide=false,now=Date.now(),refreshing=false}={}){
+export function LiveDetailScreen(projection,{wide=false,now=Date.now(),refreshing=false,teamChat=''}={}){
  const resultScreen=projection?.sessionType==='ops'&&projection.missionFinished===true;
  if(!resultScreen&&(projection?.ended||projection?.status==='ended'||projection?.state==='Fin de piste'))return `<section class="live-page live-ended" data-live-ended><span class="eyebrow">DIFFUSION CLÔTURÉE</span><h1>Live terminé</h1><p>La diffusion est arrêtée. Aucune nouvelle position n’est transmise aux observateurs.</p><a class="button button-gold" href="/live">Retour au Live</a></section>`;
  if(!projection)return `<section class="live-page">${EmptyState('Live indisponible','Cette session n’est pas partagée avec vous ou votre accès a été révoqué.','shield')}<a class="button button-dark" href="/live">Retour au Live</a></section>`;
@@ -73,7 +73,7 @@ export function LiveDetailScreen(projection,{wide=false,now=Date.now(),refreshin
    <div class="live-observer-navigation">
     <a class="back-link" href="/live">← Live</a><span class="live-observer-chip">Lecture seule</span>
     <a class="button button-dark" href="${expanded?'?ecran=0':'?ecran=1'}">${expanded?'Fermer la carte':'Grand écran'}</a>${ops?'<button type="button" class="button button-dark" data-copy-ops-screen>Copier le lien grand écran</button>':''}
-   </div>
+   ${teamChat}</div>
    <div class="live-observer-title"><h1>${e(dog||`Live ${type}`)}</h1>${dog?StatusBadge(type,ops?'terrain':'cyan'):''}${coachingModeBadge(projection)}</div>
    ${details?`<p>Organisé par ${e(details)}</p>`:''}
    ${ops&&!expanded?DepartureNavigation(operationalDeparture(projection)):''}

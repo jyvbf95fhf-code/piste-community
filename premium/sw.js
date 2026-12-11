@@ -1,5 +1,5 @@
 /* Static shell only. Never cache account API responses, GPS, reports or tokens. */
-const CACHE='piste-v2-static-ba0d46c780c0c4cd';
+const CACHE='piste-v2-static-d8d7c4fae312269a';
 const RELEASE={id:'track-creator-commune-objectives',items:[
  'Créateur de tracé : ouvrez Menu → Aller à une commune. Choisissez la commune pour centrer la carte et commencer à tracer. Disponible pour tous.',
  'Tracé intelligent Premium : choisissez un objectif et une longueur, ou essayez les modes Tracé libre et Aléatoire.'
@@ -31,29 +31,39 @@ const PUSH_MESSAGES={
  'piste-live-coaching':'Un Live Coaching vient de démarrer.'
 };
 const coachingPushRoute=value=>typeof value==='string'&&/^\/coaching\/session\?session=[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
+const messagePushRoute=(value,kind)=>typeof value==='string'&&(kind==='ops'
+ ? /^\/live\/ops\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\?messages=1$/i.test(value)
+ : value.endsWith('&messages=1')&&coachingPushRoute(value.slice(0,-11)));
+const messagePushKind=payload=>{
+ for(const kind of ['ops','coaching']){
+  if(messagePushRoute(payload.url,kind)&&payload.tag==='piste-message-'+kind+'-'+payload.url.match(/[0-9a-f-]{36}/i)?.[0])return kind;
+ }
+ return null;
+};
 self.addEventListener('push',event=>event.waitUntil((async()=>{
  let payload={};
  try{payload=event.data?.json()||{};}catch{}
  const type=Object.hasOwn(PUSH_MESSAGES,payload.tag)?payload.tag:null;
  const live=type?.startsWith('piste-live-');
  const stage=type==='piste-coaching-pose-started'||type==='piste-coaching-traceur-ready';
- const sessionRoute=stage&&coachingPushRoute(payload.url)?payload.url:null;
+ const chat=messagePushKind(payload);
+ const sessionRoute=chat?payload.url:stage&&coachingPushRoute(payload.url)?payload.url:null;
  const conductor=live&&typeof payload.conductorName==='string'?payload.conductorName.replace(/[\p{Cc}\p{Cf}]+/gu,' ').trim().slice(0,160):'';
  const ops=type==='piste-live-ops';
- const title=live?(ops?'🔴 Piste opérationnelle en cours':'Live Coaching · PISTE Community'):'PISTE COMMUNITY';
- const body=conductor?(ops?`${conductor} a démarré le pistage. ${PUSH_MESSAGES[type]}`:`${conductor} et son chien viennent de démarrer la recherche.`)
+ const title=chat?'Nouveau message · '+(chat==='ops'?'OPS':'Coaching'):live?(ops?'🔴 Piste opérationnelle en cours':'Live Coaching · PISTE Community'):'PISTE COMMUNITY';
+ const body=chat?'Ouvrir la messagerie de la session.':conductor?(ops?`${conductor} a démarré le pistage. ${PUSH_MESSAGES[type]}`:`${conductor} et son chien viennent de démarrer la recherche.`)
   :PUSH_MESSAGES[type]||'Une notification vous attend dans PISTE.';
  await self.registration.showNotification(title,{
   body,
   icon:'/src/assets/brand/icons/icon-192.png',
-  ...(live?{}:{tag:sessionRoute?type+':'+sessionRoute:type||'piste-coaching'}),
+  ...(live?{}:{tag:sessionRoute?(chat?payload.tag:type+':'+sessionRoute):type||'piste-coaching'}),
   data:{url:sessionRoute||(live?'/live':'/notifications')}
  });
 })()));
 self.addEventListener('notificationclick',event=>{
  event.notification.close();
  const route=event.notification.data?.url;
- const destination=route==='/live'||coachingPushRoute(route)?route:'/notifications';
+ const destination=route==='/live'||coachingPushRoute(route)||messagePushRoute(route,'ops')||messagePushRoute(route,'coaching')?route:'/notifications';
  event.waitUntil((async()=>{
   const windows=await self.clients.matchAll({type:'window',includeUncontrolled:true});
   const current=windows.find(w=>{const url=new URL(w.url);return url.origin===self.location.origin&&url.pathname+url.search===destination;});

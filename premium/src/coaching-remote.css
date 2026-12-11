@@ -58,13 +58,13 @@
 .shared-session-sheet[data-panel="session"]>.departure-navigation>button{align-self:end;min-height:44px}
 .shared-session-sheet[data-panel="session"]>.departure-navigation>output:empty{display:none}
 
-[data-gps-live] .coaching-message-icon{position:relative;display:grid;place-items:center;flex:none}
-[data-gps-live] .coaching-message-badge:not([hidden]){
+:is([data-gps-live],[data-ops-chat-slot]) .coaching-message-icon{position:relative;display:grid;place-items:center;flex:none}
+:is([data-gps-live],[data-ops-chat-slot]) .coaching-message-badge:not([hidden]){
  position:absolute;z-index:2;top:-3px;right:-4px;display:grid;place-items:center;
  min-width:22px;height:22px;padding:0 4px;box-sizing:border-box;border-radius:20px;
  border:2px solid #fff;background:#bf1734;color:#fff;font:700 12px system-ui;pointer-events:none
 }
-.shared-terrain>.shared-message-sheet:not([hidden]){
+.shared-terrain>.shared-message-sheet:not([hidden]),.ops-team-chat[open]{
  inset:auto max(10px,env(safe-area-inset-right,0px)) auto max(10px,env(safe-area-inset-left,0px));
  --message-top-inset:calc(env(safe-area-inset-top,0px) + 10px);
  --message-bottom-inset:max(10px,env(safe-area-inset-bottom,0px));
@@ -103,3 +103,15 @@
 .team-message-composer textarea{min-width:0;flex:1;min-height:44px;padding:8px 10px;font:16px system-ui;resize:none}
 .remote-message-card .team-message-composer button{flex:none;min-height:44px;margin:0;padding:0 10px}
 .team-message-feedback{margin:4px 14px}
+
+.ops-team-chat[open]{position:fixed;bottom:auto;margin:0 auto;width:auto;max-width:620px;min-height:0;max-height:none;box-sizing:border-box;border:1px solid #64798c;border-radius:22px;background:#0b1b2f;color:#edf3f6}
+.ops-team-chat::backdrop{background:#07121bd9}
+.ops-team-chat>[data-ops-chat-content]{display:flex;flex-direction:column;flex:1;min-height:0}
+.ops-team-chat .remote-message-card{display:flex;flex-direction:column;flex:1;min-height:0;margin:0;padding:0;border:0;border-radius:0;background:transparent}
+.ops-team-chat .remote-message-card>h2{display:none}
+.team-message-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
+[data-ops-chat-slot]:empty{display:none}
+[data-gps-kind="ops"]>.gps-actions>[data-ops-chat-slot]{order:2;flex:1 1 0;min-width:0}
+[data-gps-kind="ops"]>.gps-actions>[data-ops-chat-slot]>.gps-round{width:100%}
+.live-observer-navigation [data-ops-chat-slot] .gps-round{display:flex;align-items:center;gap:6px;min-height:44px}
+.live-observer-navigation [data-ops-chat-slot] .gps-round svg{width:20px;height:20px}

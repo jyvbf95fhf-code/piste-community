@@ -1,3 +1,5 @@
+import {createWebPushService} from './web-push-service.mjs';
+import {notifyTeamMessage} from './team-message-push.mjs';
 import {createLiveStartPush} from './live-start-push.mjs';
 
 // Authenticated OPS API. Dependencies and target project are supplied by the Edge entrypoint.
@@ -11,6 +13,7 @@ const sign=async(keyText,value)=>{
 const equal=(a,b)=>{if(typeof a!=='string'||a.length!==b.length)return false;let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);return diff===0;};
 export function createOpsLiveProposedHandler({authClient,admin,isAccountEnabled,isSessionActive=null,enabled=false,allowedOrigins=[],invitationKey=null,clock=Date.now,emitSignal=null,pushDelivery=null,liveStartPushEnabled=false,background=work=>{void work.catch(()=>{});}}={}){
  if(!authClient||!admin||typeof isAccountEnabled!=='function')throw Error('Explicit server dependencies required.');
+ const push=createWebPushService(admin,pushDelivery);
  const liveStartPush=createLiveStartPush({admin,delivery:pushDelivery,enabled:liveStartPushEnabled});
  return async request=>{
   const origin=request.headers.get('origin'),allowed=!origin||allowedOrigins.includes(origin);
@@ -55,6 +58,22 @@ export function createOpsLiveProposedHandler({authClient,admin,isAccountEnabled,
     if(body.operation==='head')result=await call('ops_live_head',{p_id:body.id,p_actor:actor});
     else if(body.operation==='accept-invite'){if(!uuid(body.commandId))return reply({error:'Commande invalide.'},400);result=await call('ops_live_accept_invite',{p_id:body.id,p_actor:actor,p_command:body.commandId});}
     else if(body.operation==='read')result=await call('ops_live_read',{p_id:body.id,p_actor:actor,p_after:body.after??0,p_version:body.version??null});
+    else if(body.operation==='team-chat'){
+     if(!['list','send','read'].includes(body.action))return reply({error:'Opération invalide.'},400);
+     const args={p_id:body.id,p_actor:actor,p_action:body.action};
+     if(body.action==='send'){
+      const text=typeof body.text==='string'?body.text.trim():'';
+      if(!uuid(body.messageId)||!text||text.length>120)return reply({error:'Message invalide.'},400);
+      Object.assign(args,{p_message:body.messageId,p_text:text});
+     }
+     if(body.action==='read'){
+      if(!Array.isArray(body.ids)||body.ids.length>500||!body.ids.every(uuid))return reply({error:'Lecture invalide.'},400);
+      args.p_read=body.ids;
+     }
+     const {recipients,...thread}=await call('ops_team_chat',args);
+     if(pushDelivery&&recipients?.length)background(notifyTeamMessage(push,recipients,'ops',body.id));
+     result=thread;
+    }
     else if(body.operation==='finish-observer'){
      if(body.seconds!=null&&(!Number.isSafeInteger(body.seconds)||body.seconds<0))return reply({error:'Durée invalide.'},400);
      if(body.outcome!=null&&!['positive','assisted_positive','oriented_not_found','negative','interrupted','no_target'].includes(body.outcome))return reply({error:'Résultat invalide.'},400);

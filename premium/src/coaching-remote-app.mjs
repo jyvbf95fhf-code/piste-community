@@ -1,4 +1,4 @@
-import {TeamMessageCard,unreadTeamMessages} from './coaching-team-messages.mjs';
+import {TeamMessageCard,TeamMessageHeading,unreadTeamMessages} from './coaching-team-messages.mjs';
 import {DepartureNavigation} from './operational-intake.mjs';
 import {CoachingHeadingButton} from './coaching-map-heading.mjs';
 import {mountFieldMedia} from './field-media.mjs';
@@ -28,7 +28,7 @@ import {createCoachingRemoteController} from './coaching-remote-controller.mjs';
 import {escapeHTML as e} from './components.mjs';
 import {GpsMapMarkup,mountGpsMaps,destroyGpsMaps,mountedGpsMap} from './coaching-gps-screen.mjs';
 import {GpsMapStage,GpsButton,GpsTouchLockMarkup} from './coaching-gps-ui.mjs';
-export function mountRemoteCoaching({root,client=createClient(config.url,config.publishableKey),preferList=false,embedded=false,dogs=[],getTracks=null,primaryDogId=null,resumeStoredSession=true,entry='create',sessionId=null,initialTab='summary',initialWizardState=null,onWizardChange=()=>{},onProjection=()=>{},onSessions=()=>{},onCreated=()=>{},onDogLink=()=>{},associationMarkup=()=>'',resolveJumolfPreparation=p=>p}={}){
+export function mountRemoteCoaching({root,client=createClient(config.url,config.publishableKey),preferList=false,embedded=false,dogs=[],getTracks=null,primaryDogId=null,resumeStoredSession=true,entry='create',sessionId=null,openMessages=false,initialTab='summary',initialWizardState=null,onWizardChange=()=>{},onProjection=()=>{},onSessions=()=>{},onCreated=()=>{},onDogLink=()=>{},associationMarkup=()=>'',resolveJumolfPreparation=p=>p}={}){
 const auth=createCoachingRemoteAuth({client,allowedProjectRef:config.projectRef});
 let disposed=false,pointerActive=false,deferredRender=false;const cleanups=[];const drafts={};
 function listen(target,type,fn){target.addEventListener(type,fn);cleanups.push(()=>target.removeEventListener(type,fn));}
@@ -205,7 +205,7 @@ function renderCockpit(){if(root.querySelector('.gps-touch-lock-panel:not([hidde
    if(p.role==='coach'&&p.phase==='PREPARATION'&&p.traceType==='direct')panel.insertAdjacentHTML('beforeend',`<details><summary>Placer un rendez-vous</summary><form data-remote-form="rendezvous"><label>Latitude<input name="latitude" type="number" step="any" min="-90" max="90" required value="${e(p.departure?.latitude??'')}"></label><label>Longitude<input name="longitude" type="number" step="any" min="-180" max="180" required value="${e(p.departure?.longitude??'')}"></label><button class="button button-dark">Enregistrer le rendez-vous</button></form></details>`);
   }
   if(sharedSheet==='messages')panel.innerHTML=
-   '<header class="team-message-heading"><h2>Messages de l’équipe</h2><button type="button" class="button button-dark" data-remote="close-session" aria-label="Fermer la messagerie">×</button></header>'+
+   TeamMessageHeading('data-remote="close-session"')+
    (notice?`<p class="team-message-feedback" role="status">${e(notice)}</p>`:'')+
    TeamMessageCard(p,{drafts,busy:busy||state.pending,seen:seenMessages,firstUnread});
   if(sharedSheet==='preparation')panel.insertAdjacentHTML('beforeend',TraceurPreparationSheet(p,tracks(true),{busy:busy||state.pending}));
@@ -231,7 +231,7 @@ async function refreshTeam(){
  finally{teamRefresh=null;if(!disposed)render();}})();return teamRefresh;
 }
 async function run(fn){if(busy||disposed)return;busy=true;notice='';render();try{await fn();}catch(error){notice=error.message;if(opening)opening={...opening,error:error.message};}finally{busy=false;render();}}
-async function enter(id,token=null,retry=false){opening={id,token,error:''};render();try{if(!profile){if(!await auth.getUser())throw Error('Connexion requise pour ouvrir la session.');profile=await controller.profile();}if(token&&retry){try{await controller.connect(id);}catch(error){if(error.status!==403)throw error;await controller.joinSession(id,token);}}else if(token)await controller.joinSession(id,token);else await controller.connect(id);if(disposed)return;sessionStorage.setItem('piste.remote.session',id);opening=null;}catch(error){if(!disposed)opening={id,token,error:error.message};throw error;}finally{if(!disposed)render();}}
+async function enter(id,token=null,retry=false){opening={id,token,error:''};render();try{if(!profile){if(!await auth.getUser())throw Error('Connexion requise pour ouvrir la session.');profile=await controller.profile();}if(token&&retry){try{await controller.connect(id);}catch(error){if(error.status!==403)throw error;await controller.joinSession(id,token);}}else if(token)await controller.joinSession(id,token);else await controller.connect(id);if(disposed)return;sessionStorage.setItem('piste.remote.session',id);if(openMessages&&id===sessionId){sharedSheet='messages';firstUnread=unreadTeamMessages(state.projection)[0]?.id??null;openMessages=false;}opening=null;}catch(error){if(!disposed)opening={id,token,error:error.message};throw error;}finally{if(!disposed)render();}}
 listen(root,'gps-touch-unlocked',()=>{if(deferredRender)queueMicrotask(()=>render());});
 const hudTimer=embedded?setInterval(()=>{const clock=root.querySelector('.shared-terrain [data-gps-clock]');if(clock&&state.projection)clock.textContent=sharedCockpitClock(state.projection,state);},1000):null;cleanups.push(()=>{if(hudTimer)clearInterval(hudTimer);});
 listen(root,'pointerdown',()=>{pointerActive=true;});

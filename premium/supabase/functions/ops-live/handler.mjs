@@ -1,4 +1,4 @@
-// src/server/web-push-service.mjs
+// premium/src/server/web-push-service.mjs
 var allowedEndpoint = (value) => {
   try {
     const u = new URL(value);
@@ -45,7 +45,7 @@ function createWebPushService(admin, delivery) {
       unwrap(await admin.from("v2_push_subscriptions").delete().eq("owner_id", ownerId).eq("endpoint", endpoint));
       return { subscribed: false };
     },
-    async notify(ownerId, { title = "PISTE COMMUNITY", body = "Une nouvelle notification vous attend.", tag = "piste-notification", ttl = 3600 } = {}) {
+    async notify(ownerId, { title = "PISTE COMMUNITY", body = "Une nouvelle notification vous attend.", tag = "piste-notification", ttl = 3600, url = "/notifications", conductorName } = {}) {
       if (!delivery || !ownerId) return;
       const rows = unwrap(await admin.from("v2_push_subscriptions").select("endpoint,subscription").eq("owner_id", ownerId));
       if (!rows.length) return;
@@ -53,7 +53,7 @@ function createWebPushService(admin, delivery) {
       await Promise.allSettled(rows.map(async (row) => {
         try {
           cleanPushSubscription(row.subscription);
-          await delivery.sendNotification(row.subscription, JSON.stringify({ title, body, tag, url: "/notifications" }), { TTL: ttl, vapidDetails: { subject: "https://piste-community-v2-premium.vercel.app", publicKey: pair.public_key, privateKey: pair.private_key } });
+          await delivery.sendNotification(row.subscription, JSON.stringify({ title, body, tag, url, ...typeof conductorName === "string" && conductorName.trim() ? { conductorName: conductorName.trim().slice(0, 160) } : {} }), { TTL: ttl, vapidDetails: { subject: "https://piste-community-v2-premium.vercel.app", publicKey: pair.public_key, privateKey: pair.private_key } });
         } catch (error) {
           if ([404, 410].includes(error.statusCode)) await admin.from("v2_push_subscriptions").delete().eq("owner_id", ownerId).eq("endpoint", row.endpoint);
         }
@@ -62,11 +62,27 @@ function createWebPushService(admin, delivery) {
   };
 }
 
-// src/server/live-start-push.mjs
+// premium/src/server/team-message-push.mjs
+async function notifyTeamMessage(push, recipients, kind, id) {
+  const ops = kind === "ops";
+  const url = ops ? "/live/ops/" + encodeURIComponent(id) + "?messages=1" : "/coaching/session?session=" + encodeURIComponent(id) + "&messages=1";
+  const payload = {
+    title: ops ? "Nouveau message \xB7 OPS" : "Nouveau message \xB7 Coaching",
+    body: "Ouvrir la messagerie de la session.",
+    tag: "piste-message-" + kind + "-" + id,
+    url,
+    ttl: 300
+  };
+  for (let offset = 0; offset < (recipients || []).length; offset += 10) {
+    await Promise.allSettled(recipients.slice(offset, offset + 10).map((recipient) => push.notify(recipient, payload)));
+  }
+}
+
+// premium/src/server/live-start-push.mjs
 function createLiveStartPush({ admin, delivery, enabled = false }) {
   if (!enabled || !delivery) return null;
   const push = createWebPushService(admin, delivery);
-  return async ({ kind, id, actor, commandId }) => {
+  return async ({ kind, id, actor, commandId, conductorName }) => {
     const { data: recipients, error } = await admin.rpc("claim_live_start_push", {
       p_kind: kind,
       p_id: id,
@@ -77,15 +93,17 @@ function createLiveStartPush({ admin, delivery, enabled = false }) {
     const payload = {
       body: kind === "ops" ? "Un Live OPS vient de d\xE9marrer." : "Un Live Coaching vient de d\xE9marrer.",
       tag: kind === "ops" ? "piste-live-ops" : "piste-live-coaching",
+      conductorName,
       ttl: 300
     };
-    for (let offset = 0; offset < (recipients || []).length; offset += 10) {
-      await Promise.allSettled(recipients.slice(offset, offset + 10).map((recipient) => push.notify(recipient, payload)));
+    const targets = recipients || [];
+    for (let offset = 0; offset < targets.length; offset += 10) {
+      await Promise.allSettled(targets.slice(offset, offset + 10).map((recipient) => push.notify(recipient, payload)));
     }
   };
 }
 
-// src/server/ops-live-http.mjs
+// premium/src/server/ops-live-http.mjs
 var uuid = (value) => typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 var hash = async (value) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value))), (x) => x.toString(16).padStart(2, "0")).join("");
 var sign = async (keyText, value) => {
@@ -104,6 +122,7 @@ function createOpsLiveProposedHandler({ authClient, admin, isAccountEnabled, isS
   });
 } } = {}) {
   if (!authClient || !admin || typeof isAccountEnabled !== "function") throw Error("Explicit server dependencies required.");
+  const push = createWebPushService(admin, pushDelivery);
   const liveStartPush = createLiveStartPush({ admin, delivery: pushDelivery, enabled: liveStartPushEnabled });
   return async (request) => {
     const origin = request.headers.get("origin"), allowed = !origin || allowedOrigins.includes(origin);
@@ -178,7 +197,22 @@ function createOpsLiveProposedHandler({ authClient, admin, isAccountEnabled, isS
           if (!uuid(body.commandId)) return reply({ error: "Commande invalide." }, 400);
           result = await call("ops_live_accept_invite", { p_id: body.id, p_actor: actor, p_command: body.commandId });
         } else if (body.operation === "read") result = await call("ops_live_read", { p_id: body.id, p_actor: actor, p_after: body.after ?? 0, p_version: body.version ?? null });
-        else if (body.operation === "finish-observer") {
+        else if (body.operation === "team-chat") {
+          if (!["list", "send", "read"].includes(body.action)) return reply({ error: "Op\xE9ration invalide." }, 400);
+          const args = { p_id: body.id, p_actor: actor, p_action: body.action };
+          if (body.action === "send") {
+            const text = typeof body.text === "string" ? body.text.trim() : "";
+            if (!uuid(body.messageId) || !text || text.length > 120) return reply({ error: "Message invalide." }, 400);
+            Object.assign(args, { p_message: body.messageId, p_text: text });
+          }
+          if (body.action === "read") {
+            if (!Array.isArray(body.ids) || body.ids.length > 500 || !body.ids.every(uuid)) return reply({ error: "Lecture invalide." }, 400);
+            args.p_read = body.ids;
+          }
+          const { recipients, ...thread } = await call("ops_team_chat", args);
+          if (pushDelivery && recipients?.length) background(notifyTeamMessage(push, recipients, "ops", body.id));
+          result = thread;
+        } else if (body.operation === "finish-observer") {
           if (body.seconds != null && (!Number.isSafeInteger(body.seconds) || body.seconds < 0)) return reply({ error: "Dur\xE9e invalide." }, 400);
           if (body.outcome != null && !["positive", "assisted_positive", "oriented_not_found", "negative", "interrupted", "no_target"].includes(body.outcome)) return reply({ error: "R\xE9sultat invalide." }, 400);
           result = await call("ops_live_finish_observer", { p_id: body.id, p_actor: actor, p_seconds: body.seconds ?? null, p_outcome: body.outcome ?? null });
@@ -200,7 +234,10 @@ function createOpsLiveProposedHandler({ authClient, admin, isAccountEnabled, isS
             payload = { tokenHash: await hash(payload.token) };
           }
           result = await call("ops_live_commit", { p_id: body.id, p_actor: actor, p_command: body.commandId, p_expected: body.expectedVersion, p_type: body.type, p_payload: payload });
-          if (liveStartPush && body.type === "publish") background(liveStartPush({ kind: "ops", id: body.id, actor, commandId: body.commandId }));
+          if (liveStartPush && body.type === "publish") {
+            const conductorName = payload.options?.showHandler === true ? payload.metadata?.handlerName : null;
+            background(liveStartPush({ kind: "ops", id: body.id, actor, commandId: body.commandId, conductorName }));
+          }
           if (invitationToken) result = { ...result, invitationToken };
           if (typeof emitSignal === "function" && body.type !== "join" && body.type !== "mark-notification-read") {
             try {
