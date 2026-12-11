@@ -1,3 +1,4 @@
+import {unreadTeamMessages} from './coaching-team-messages.mjs';
 import {fieldMediaControls,fieldMediaPremiumLink} from './field-media.mjs';
 import {coachingVideoSlot} from './coaching-video-pilot.mjs';
 import {poseHandoffStatus} from './coaching-pose-handoff.mjs';
@@ -47,7 +48,7 @@ export function SharedCoachingCockpit(p,state={},ui={}){
  html=html.replace(/<details class="gps-details">[\s\S]*?<\/details>/,`<details class="gps-details"><summary>Informations GPS</summary><p>${e(state.status||'Données GPS synchronisées avec la session.')}</p></details>`);
  let actions=ui.actions;
  if(actions===undefined){const button=(id,label)=>GpsButton('remote',id,label);actions=p.phase==='SEARCH_RUNNING'&&['driver','coach'].includes(p.role)?button(p.trackingState==='paused'?'resume-search':'pause-search',p.trackingState==='paused'?'Reprendre':'Pause')+(p.role==='driver'?button('finish-search','Terminer la recherche'):''):'';}
- if(!actions.includes('data-remote="open-messages"')&&p.role!=='observer')actions+=GpsButton('remote','open-messages',p.role==='traceur'?'Messages':`Messages${p.unread?' · '+p.unread:''}`,'',p.role==='traceur'?Number(p.unread)||0:0);
+ if(!actions.includes('data-remote="open-messages"')&&p.role!=='observer')actions+=GpsButton('remote','open-messages','Messages','',unreadTeamMessages(p).filter(message=>!ui.seenMessages?.has(String(message.id))).length);
  const driverSearching=p.role==='driver'&&p.phase==='SEARCH_RUNNING';
  const tracerLaying=p.role==='traceur'&&p.phase==='LAYING'&&poseView;
  const canPublish=activeLive&&['driver','coach','observer'].includes(p.role);

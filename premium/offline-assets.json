@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "revision": "9fb8efa2c7a5162c",
+  "revision": "ab824392f5e0ef1a",
   "files": [
     "/index.html",
     "/src/account-analysis-sources.mjs",
@@ -111,6 +111,7 @@
     "/src/coaching-shared-entry.mjs",
     "/src/coaching-shared-review.mjs",
     "/src/coaching-shared-wizard.mjs",
+    "/src/coaching-team-messages.mjs",
     "/src/coaching-team.mjs",
     "/src/coaching-terrain-access.mjs",
     "/src/coaching-time.mjs",
@@ -377,5 +378,5 @@
     "/src/vendor/supabase-client.mjs",
     "/src/web-push-client.mjs"
   ],
-  "bytes": 7104810
+  "bytes": 7113767
 }

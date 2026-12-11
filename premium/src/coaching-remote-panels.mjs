@@ -1,5 +1,6 @@
+import {TeamMessageCard} from './coaching-team-messages.mjs';
 import {escapeHTML as e} from './components.mjs';
-export function remoteCompletionPanels(p,{profile,busy,drafts,tracks=[]}){
+export function remoteCompletionPanels(p,{profile,busy,drafts,tracks=[],includeMessages=true,seenMessages}){
  const action=(type,label)=>`<button type="button" class="button button-dark" data-remote="${type}" ${busy?'disabled':''}>${label}</button>`;
  const terminal=['ARCHIVED','CANCELLED','INTERRUPTED','LEFT'].includes(p.phase),poser=p.role===p.poseRecorder;
  const reference=p.traceType==='prepared'||p.traceType==='gpx';
@@ -15,7 +16,7 @@ export function remoteCompletionPanels(p,{profile,busy,drafts,tracks=[]}){
  if(p.phase==='DEBRIEF'||p.phase==='ARCHIVED'){
   html+=`<section class="card"><h2>Notes du débrief</h2>${(p.notes||[]).map(n=>`<p><strong>${e(n.authorName)}</strong> · ${e(n.text)}</p>`).join('')||'<p>Aucune note enregistrée.</p>'}${p.phase==='DEBRIEF'&&['driver','coach'].includes(p.role)?`<form data-remote-form="note"><input name="expectedRevision" type="hidden" value="${drafts.noteRevision??p.notes?.find(n=>n.authorParticipantId===profile.id)?.revision??0}"><label>Votre note personnelle<textarea name="text" maxlength="2000" rows="4">${e(drafts.note??p.notes?.find(n=>n.authorParticipantId===profile.id)?.text??'')}</textarea></label><button class="button button-gold" ${busy?'disabled':''}>Enregistrer ma note</button></form>`:''}${p.archivePermission?.canManageArchive?action(p.archivePermission.status==='active'?'revoke-archive':'grant-archive',p.archivePermission.status==='active'?'Retirer l’autorisation d’archiver au Coach':'Autoriser le Coach à archiver'):''}${p.archivePermission?.canArchive?action('archive','Archiver la session'):''}</section>`;
  }
- if(p.role!=='observer'&&p.phase!=='LEFT')html+=`<section class="card remote-message-card"><h2>Messages</h2><div data-remote-messages>${(p.messages||[]).map(m=>`<article class="remote-message${m.outgoing?' remote-message-own':''}"><header><strong>${e(m.sender)}</strong><small>${e(m.time||'')}${!m.read&&!m.outgoing?' · Non lu':''}</small></header><p>${e(m.text)}</p></article>`).join('')||'<p>Aucun message.</p>'}</div>${p.unread&&!terminal&&p.phase!=='DEBRIEF'?action('read-messages','Marquer les messages comme lus'):''}${!terminal&&p.phase!=='DEBRIEF'?`<form data-remote-form="message"><label>Message à l’équipe<textarea name="text" required maxlength="120" rows="2">${e(drafts.message||'')}</textarea></label><button class="button button-gold" ${busy?'disabled':''}>Envoyer le message</button></form>`:''}</section>`;
+ if(includeMessages&&p.role!=='observer'&&p.phase!=='LEFT')html+=TeamMessageCard(p,{drafts,busy,seen:seenMessages,canSend:!terminal&&p.phase!=='DEBRIEF'});
  const control=p.control;
  if(control&&(control.canCancel||control.canInterrupt||control.canLeave))html+=`<section class="card"><h2>Gérer la participation</h2>${control.canCancel?action('cancel','Annuler cette session'):''}${control.canInterrupt?action('interrupt','Interrompre la session pour tous'):''}${control.canLeave?action('leave','Quitter cette session'):''}</section>`;
  return html;
