@@ -24,19 +24,19 @@
  [data-live-role="observer"] .live-map-overlay-top>strong{flex-basis:100%}}
 
 
-.live-map-overlay-top>[data-ops-chat-slot]{flex:none;margin-inline-start:auto}
-.live-map-overlay-top>[data-ops-chat-slot]:has(button)+.live-map-close{margin-left:0}
-.live-map-overlay-top [data-ops-chat-slot] .gps-round{
- display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;
- padding:0 10px;border:1px solid #ffffff40;border-radius:12px;background:#13273c;color:white;
+.ops-observer-bottom{
+ position:absolute;z-index:1002;left:12px;right:12px;
+ bottom:calc(env(safe-area-inset-bottom) + 12px);
+ display:grid;gap:8px;pointer-events:none;
 }
-.live-map-overlay-top [data-ops-chat-slot] .gps-round svg{width:20px;height:20px}
-.live-map-overlay-top [data-ops-chat-slot] .gps-round .coaching-message-badge{opacity:1}
-@media(max-width:380px){
- .live-map-overlay-top:has([data-ops-chat-slot] button)>span:not([data-ops-chat-slot]){display:none}
+.live-observer-map-fullscreen .ops-observer-bottom>.live-observer-metrics{position:static!important;margin:0}
+.ops-observer-actions{display:flex;align-items:flex-start;justify-content:center;gap:8px}
+.ops-observer-actions>[data-coaching-video]:empty{display:none}
+.ops-observer-actions>[data-coaching-video],.ops-observer-actions>[data-ops-chat-slot]{
+ flex:1 1 0;min-width:0;max-width:14rem;pointer-events:auto;
 }
-
-.live-observer-map-fullscreen .live-observer-map>[data-coaching-video="viewer"][data-video-type="ops"]{
- top:auto;right:auto;left:12px;bottom:calc(env(safe-area-inset-bottom) + 92px);
- z-index:1002;width:min(46%,12rem);
+.ops-observer-actions :is(.gps-action-messages,[data-coaching-video]>button){
+ display:flex;align-items:center;justify-content:center;gap:6px;width:100%;min-height:44px;
+ margin:0;padding:6px 10px;border:1px solid #ffffff40;border-radius:12px;background:#13273c;color:white;
 }
+.ops-observer-actions .gps-action-messages svg{width:20px;height:20px}

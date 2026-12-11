@@ -17,6 +17,7 @@ document.querySelector('main').innerHTML=LiveDetailScreen(projection,{
  wide:query.get('ecran')!=='0',teamChat:query.has('public')?'':OpsTeamChatSlot(projection.sessionId)
 });
 document.querySelector('[data-coaching-video=viewer]').innerHTML='<button type="button" class="button button-dark">Ouvrir la vidéo</button>';
+document.querySelector('[data-coaching-video=viewer] button').addEventListener('click',()=>{window.videoOpened=true;});
 const calls=[];
 window.calls=calls;
 const message=(id,text,outgoing=false)=>({id,text,sender:'Camille',time:'2026-12-11T08:46:31.422Z',outgoing,read:outgoing});
@@ -50,17 +51,22 @@ try{
  await page.goto(url);
  const badge=page.locator('[data-coaching-message-badge]');
  await expect(badge).toHaveText('1');
- const observerButton=page.locator('.live-map-overlay-top [data-ops-chat]');
+ const observerButton=page.locator('.ops-observer-actions [data-ops-chat]');
  await expect(observerButton).toBeVisible();
  assert.equal(await page.locator('[data-ops-chat-slot]').count(),1);
  const closeMap=await page.getByRole('link',{name:'Fermer la carte'}).boundingBox();
  const chatButton=await observerButton.boundingBox();
- assert.ok(chatButton.x+chatButton.width<=closeMap.x&&chatButton.y>=59);
+ assert.ok(chatButton.y>=closeMap.y+closeMap.height);
  assert.ok(closeMap.x+closeMap.width<=320);
  const status=await page.locator('.live-observer-status').boundingBox();
  const video=await page.getByRole('button',{name:'Ouvrir la vidéo'}).boundingBox();
  const metrics=await page.locator('.live-observer-metrics').boundingBox();
  assert.ok(video.y>=status.y+status.height&&video.y+video.height<=metrics.y);
+ assert.ok(video.x+video.width<=chatButton.x&&Math.abs(video.y-chatButton.y)<=1);
+ assert.ok(chatButton.x+chatButton.width<=320&&metrics.y+metrics.height<=646);
+ assert.equal(await page.locator('.live-map-overlay-top [data-ops-chat]').count(),0);
+ await page.getByRole('button',{name:'Ouvrir la vidéo'}).tap();
+ assert.equal(await page.evaluate(()=>window.videoOpened),true);
  const icon=await page.locator('[data-ops-chat] svg').boundingBox(),counter=await badge.boundingBox();
  assert.ok(Math.abs(icon.x+icon.width-counter.x-counter.width/2)<=14);
  await page.locator('[data-ops-chat]').tap();

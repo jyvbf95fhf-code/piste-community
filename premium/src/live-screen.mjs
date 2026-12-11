@@ -68,6 +68,11 @@ export function LiveDetailScreen(projection,{wide=false,now=Date.now(),refreshin
   [ops?'Âge de piste':'Âge au départ',ops?projection.trackAge:formatLiveTrackAge(projection.trackAgeAtSearchStart)]
  ].filter(([,value])=>value!==null&&value!==undefined&&value!=='Non renseigné');
  const details=ops?projection.handlerName:projection.mode!=='full_blind'&&projection.ownerDisplayName;
+ const opsVideo=ops&&!resultScreen&&projection.isOwner===false&&['En cours','Pause'].includes(projection.state)
+  ?coachingVideoSlot(projection.sessionId,'viewer','ops'):'';
+ const metricsMarkup=metrics.length?`<dl class="live-observer-metrics">${metrics.map(([label,value])=>`<div><dt>${label}</dt><dd>${e(value)}</dd></div>`).join('')}</dl>`:'';
+ const opsActions=opsVideo||teamChat?`<div class="ops-observer-actions">${opsVideo}${teamChat}</div>`:'';
+
  return `<section class="live-page live-detail live-observer-view${expanded?' live-observer-wide live-observer-map-fullscreen':''}" data-live-role="${ops?'ops_trace_observer':'observer'}" data-live-view-session="${e(sessionId)}">
   <header class="live-observer-header">
    <div class="live-observer-navigation">
@@ -80,15 +85,16 @@ export function LiveDetailScreen(projection,{wide=false,now=Date.now(),refreshin
   </header>
   ${resultScreen?`<div class="live-observer-result" role="status"><span>Mission terminée</span><strong>${e(outcome||'Résultat en attente')}</strong></div>`:''}
   <div class="live-observer-map">
-   ${expanded?`<div class="live-map-overlay-top"><strong>${e(dog||`Live ${type}`)}</strong><span>Lecture seule</span>${coachingModeBadge(projection)}${ops?'':`<button type="button" class="live-map-refresh" data-refresh-friend-live aria-label="Actualiser le Live" title="Actualiser le Live" ${refreshing?'disabled':''}>↻</button>`}${teamChat}<a href="?ecran=0" class="live-map-close" aria-label="Fermer la carte">✕ Fermer la carte</a></div>`:''}
+   ${expanded?`<div class="live-map-overlay-top"><strong>${e(dog||`Live ${type}`)}</strong><span>Lecture seule</span>${coachingModeBadge(projection)}${ops?'':`<button type="button" class="live-map-refresh" data-refresh-friend-live aria-label="Actualiser le Live" title="Actualiser le Live" ${refreshing?'disabled':''}>↻</button>`}<a href="?ecran=0" class="live-map-close" aria-label="Fermer la carte">✕ Fermer la carte</a></div>`:''}
    <div class="live-observer-status" data-observer-activity="${activityState}" ${!resultScreen&&(phase||gps)?'':'hidden'}>
     ${phase?`<strong>${e(phase)}</strong>`:''}
     ${gps?`<span role="status">${e(gps)}</span>`:''}
    </div>
    ${ReadOnlyRealMap(map,{terrainDetails:true,label:`Carte Live ${type} · lecture seule`,followSessionId:sessionId,conductorMarker:ops||!!map.gpsSearch,defaultBase:ops?null:'aerial'})}
    ${!ops&&projection.phase==='SEARCH_RUNNING'?coachingVideoSlot(projection.id,'viewer'):''}
-  ${ops&&!resultScreen&&projection.isOwner===false&&['En cours','Pause'].includes(projection.state)?coachingVideoSlot(projection.sessionId,'viewer','ops'):''}
-   ${metrics.length?`<dl class="live-observer-metrics">${metrics.map(([label,value])=>`<div><dt>${label}</dt><dd>${e(value)}</dd></div>`).join('')}</dl>`:''}
+   ${expanded&&ops
+    ?`<div class="ops-observer-bottom">${opsActions}${metricsMarkup}</div>`
+    :opsVideo+metricsMarkup}
   </div>
   ${ops&&projection.corridor?`<p class="live-estimated-corridor">${e(projection.corridor.label)} · couche estimée autour de la trace</p>`:''}
   ${ops&&projection.events?.length?`<details class="live-observer-events"><summary>Événements partagés · ${projection.events.length}</summary><ul>${projection.events.map(event=>`<li>${e(event.type)}</li>`).join('')}</ul></details>`:''}
