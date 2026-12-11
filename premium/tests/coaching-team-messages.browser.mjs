@@ -12,7 +12,7 @@ const projection={id:'12345678-1000-4000-8000-000000000001',version:1,dog:'Valak
   message(1,'Mon premier message',true),message(2,RETURN_LATER_MESSAGE)
  ]};
 const sent=[];
-const fixture=`<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
+const fixture=`<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="stylesheet" href="/src/styles.css"><link rel="stylesheet" href="/src/coaching-gps.css">
 <link rel="stylesheet" href="/src/coaching-remote.css"><div class="app-shell" data-module-theme="coaching"><div id="mount"></div></div>
 <script type="module" src="/fixture.mjs"></script>`;
@@ -52,6 +52,8 @@ const server=createServer(async(req,res)=>{
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const browser=await chromium.launch({executablePath:process.env.PISTE_CHROMIUM_PATH||'/tmp/chromium',args:['--no-sandbox','--disable-dev-shm-usage']});
 const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,timezoneId:'Europe/Paris'});
+const cdp=await page.context().newCDPSession(page);
+await cdp.send('Emulation.setSafeAreaInsetsOverride',{insets:{top:59,bottom:34}});
 const errors=[];
 page.on('pageerror',error=>errors.push(error.message));
 try{
@@ -62,6 +64,10 @@ try{
  await messages.waitFor();
  await expect(badge).toBeHidden();
  await messages.tap();
+ const close=page.getByRole('button',{name:'Fermer la messagerie'});
+ const headingBox=await page.getByRole('heading',{name:'Messages de l’équipe'}).boundingBox();
+ assert.ok(headingBox.y>=69,'the title must sit below the safe area');
+ assert.ok((await close.boundingBox()).y>=69,'the close button must sit below the safe area');
  await expect(page.getByText('Statut · Xavier')).toBeVisible();
  await expect(page.locator('.remote-message-status time')).toHaveText('09:46');
  const composer=page.getByRole('textbox',{name:'Message à l’équipe'});
@@ -92,7 +98,7 @@ try{
  await page.setViewportSize({width:390,height:460});
  await composer.focus();
  const box=await composer.boundingBox();
- assert.ok(box.y+box.height<=460);
+ assert.ok(box.y+box.height<=460-34);
  await page.getByRole('button',{name:'Fermer la messagerie'}).tap();
  await expect(messages).toBeFocused();
  assert.deepEqual(errors,[]);

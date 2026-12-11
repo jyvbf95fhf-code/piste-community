@@ -65,8 +65,10 @@
 }
 .shared-terrain>.shared-message-sheet:not([hidden]){
  inset:auto max(10px,env(safe-area-inset-right,0px)) auto max(10px,env(safe-area-inset-left,0px));
- top:calc(var(--message-viewport-top,0px) + 10px);
- height:calc(var(--message-viewport-height,100dvh) - 20px);
+ --message-top-inset:calc(env(safe-area-inset-top,0px) + 10px);
+ --message-bottom-inset:max(10px,env(safe-area-inset-bottom,0px));
+ top:calc(var(--message-viewport-top,0px) + var(--message-top-inset));
+ height:calc(var(--message-viewport-height,100dvh) - var(--message-top-inset) - var(--message-bottom-inset));
  max-height:none;padding:0;display:flex;flex-direction:column;overflow:hidden;text-align:left
 }
 .shared-message-sheet>.team-message-heading{
@@ -95,7 +97,7 @@
 .team-message-list .remote-message p{margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
 .team-message-divider{margin:2px 0;text-align:center;color:#ffadba;font-size:12px}
 .remote-message-card .team-message-composer{
- flex:none;display:flex;align-items:flex-end;gap:8px;margin:0;padding:8px 12px max(10px,env(safe-area-inset-bottom,0px));border-top:1px solid #64798c55
+ flex:none;display:flex;align-items:flex-end;gap:8px;margin:0;padding:8px 12px 10px;border-top:1px solid #64798c55
 }
 .team-message-composer textarea{min-width:0;flex:1;min-height:44px;padding:8px 10px;font:16px system-ui;resize:none}
 .remote-message-card .team-message-composer button{flex:none;min-height:44px;margin:0;padding:0 10px}
