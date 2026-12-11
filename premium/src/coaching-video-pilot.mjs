@@ -6,6 +6,7 @@ export function coachingVideoSlot(sessionId,kind,sessionType='coaching',localId=
 }
 
 // Load the pinned SDK only when the user opens a video room.
+const isTeamViewer=state=>state.kind==='viewer'&&['session','coach'].includes(state.surface);
 const sdkUrl=new URL('./vendor/livekit-client.mjs',import.meta.url).href;
 let current;
 
@@ -38,14 +39,14 @@ function paint(state){
  button.type='button';
  button.className='button button-dark';
  const label=placeholder?'Caméra':state.busy?'Connexion vidéo…':state.room?camera?'Couper la vidéo':'Fermer la vidéo':camera?'Activer la caméra':'Ouvrir la vidéo';
- if(camera||state.surface==='session'){
+ if(camera||isTeamViewer(state)){
   button.classList.add('video-camera-toggle');
-  button.setAttribute('aria-label',label+(state.surface==='session'&&state.broadcasting?' · caméra en direct':''));
+  button.setAttribute('aria-label',label+(isTeamViewer(state)&&state.broadcasting?' · caméra en direct':''));
   button.setAttribute('aria-pressed',String(!!state.media));
   button.title=label;
   const stopIcon=camera&&state.media?'<path d="m3 3 18 18" stroke-width="2.5"/>':'';
   button.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="12" height="12" rx="2"/><path d="m15 10 5-3v10l-5-3"/>'+stopIcon+'</svg>';
-  if(state.surface==='session'&&state.broadcasting)button.insertAdjacentHTML('beforeend','<span class="coaching-unread-dot" aria-hidden="true"></span>');
+  if(isTeamViewer(state)&&state.broadcasting)button.insertAdjacentHTML('beforeend','<span class="coaching-unread-dot" aria-hidden="true"></span>');
  }else button.textContent=label;
  button.disabled=state.busy;
  button.addEventListener('click',()=>{
@@ -95,12 +96,13 @@ function paint(state){
  }else slot.append(state.media,resize);
 }
 
-async function request(state,action){
- if(state.requestVideo)return state.requestVideo(action);
+async function request(state,action,kind=state.kind){
+ const surface=state.surface==='coach'?(kind==='viewer'?'session':undefined):state.surface;
+ if(state.requestVideo)return state.requestVideo(action,{kind,surface});
  const accessToken=await state.getAccessToken();
  if(!accessToken)throw Error('Connexion requise.');
  return fetch('/api/coaching-video',{method:'POST',headers:{Authorization:'Bearer '+accessToken,'Content-Type':'application/json'},
-  body:JSON.stringify({sessionId:state.sessionId,kind:state.kind,sessionType:state.sessionType,surface:state.surface,action,connected:!!state.room&&state.kind==='camera'}),signal:AbortSignal.timeout(18000)});
+  body:JSON.stringify({sessionId:state.sessionId,kind,sessionType:state.sessionType,surface,action,connected:!!state.room&&kind==='camera'}),signal:AbortSignal.timeout(18000)});
 }
 
 async function close(state,message=''){
@@ -127,7 +129,7 @@ function showTrack(state,track){
  video.playsInline=true;
  video.autoplay=true;
  state.media=video;
- if(state.surface==='session')state.broadcasting=true;
+ if(isTeamViewer(state))state.broadcasting=true;
  state.message=state.kind==='camera'?'Caméra active · vidéo diffusée, micro coupé':'Vidéo en direct';
  paint(state);
  void video.play().catch(()=>{video.controls=true;});
@@ -139,10 +141,12 @@ async function join(state){
  const active=()=>current===state&&state.attempt===attempt;
  state.busy=true;state.message='';paint(state);
  try{
-  const response=await request(state,'join');
+  let response=await request(state,'join');
   if(response.status===409&&state.sessionType==='coaching'&&state.kind==='camera'){
-   if(active())await close(state,'Une caméra diffuse déjà dans cette séance.');
-   return;
+   if(!active())return;
+   if(state.surface!=='coach'){await close(state,'Une caméra diffuse déjà dans cette séance.');return;}
+   state.kind='viewer';
+   response=await request(state,'join');
   }
   if(!response.ok)throw Error('Accès vidéo indisponible.');
   const {url,token}=await response.json();
@@ -211,7 +215,7 @@ export function syncCoachingVideo(document,{ownerId,getAccessToken,requestVideo}
  if(!slot)return;
  const state={key,slot,getAccessToken,requestVideo,kind:slot.dataset.coachingVideo,sessionId:slot.dataset.videoSession,sessionType:slot.dataset.videoType,surface:slot.dataset.videoSurface,attempt:0,allowed:false};
  current=state;
- if(state.surface==='session')state.statusTimer=setInterval(()=>{
+ if(['session','coach'].includes(state.surface))state.statusTimer=setInterval(()=>{
   if(!state.room&&!state.busy&&globalThis.document?.visibilityState!=='hidden')void checkAccess(state);
  },15000);
  if(state.sessionId)void checkAccess(state);
@@ -222,12 +226,16 @@ async function checkAccess(state){
  if(state.checking)return;
  state.checking=true;
  try{
-  const response=await request(state,'check');
-  const result=response.ok&&state.surface!=='session'?null:await response.json().catch(()=>null);
+  const coach=state.surface==='coach';
+  const team=coach||state.surface==='session';
+  const response=await request(state,'check',coach?'viewer':state.kind);
+  const result=response.ok&&!team?null:await response.json().catch(()=>null);
   const error=response.ok?null:result;
-  if(current!==state)return;
+  if(current!==state||coach&&(state.room||state.busy))return;
   const broadcasting=response.ok&&result?.broadcasting===true;
-  if(state.surface==='session'&&state.allowed===response.ok&&state.broadcasting===broadcasting)return;
+  const kind=coach?(response.ok&&result?.canPublish===true&&!broadcasting?'camera':'viewer'):state.kind;
+  if(team&&state.allowed===response.ok&&state.broadcasting===broadcasting&&state.kind===kind)return;
+  state.kind=kind;
   state.allowed=response.ok;
   state.broadcasting=broadcasting;
   state.unavailable=error?.code==='publisher-unavailable';

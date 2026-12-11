@@ -17,11 +17,20 @@ const tile='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMC
 const browser=await chromium.launch({executablePath:process.env.PISTE_CHROMIUM_PATH,args:['--no-sandbox']});
 try{
  const page=await browser.newPage();
+ const coachCalls=[];
  await page.route('https://**',route=>route.fulfill({contentType:'image/png',body:Buffer.from(tile,'base64')}));
  await page.route(`${origin}/**`,async route=>{
   const {pathname}=new URL(route.request().url());
   if(pathname==='/')return route.fulfill({contentType:'text/html',body:'<link rel="stylesheet" href="/src/vendor/leaflet.css"><style>.gps-map{height:320px}</style><div id="app"></div>'});
-  if(pathname==='/api/coaching-video')return route.fulfill({json:{available:true,url:'wss://test.invalid',token:'test'}});
+  if(pathname==='/api/coaching-video'){
+   const body=route.request().postDataJSON();
+   if(body.sessionId?.startsWith('coach-watch-')){
+    coachCalls.push([body.sessionId,body.action,body.kind,body.surface]);
+    if(body.action==='check')return route.fulfill({json:{available:true,broadcasting:body.sessionId==='coach-watch-live',canPublish:true}});
+    if(body.kind==='camera')return route.fulfill({status:409,json:{error:'Une caméra diffuse déjà dans cette séance.'}});
+   }
+   return route.fulfill({json:{available:true,url:'wss://test.invalid',token:'test'}});
+  }
   if(pathname==='/src/vendor/livekit-client.mjs')return route.fulfill({contentType:'text/javascript',body:mockSdk});
   if(pathname==='/src/vendor/leaflet.js')return route.fulfill({contentType:'text/javascript',body:await readFile(new URL('vendor/leaflet.js',source),'utf8')});
   if(pathname==='/src/vendor/leaflet.css')return route.fulfill({contentType:'text/css',body:await readFile(new URL('vendor/leaflet.css',source),'utf8')});
@@ -104,7 +113,23 @@ try{
  assert.equal(coaching.zoom,15);
  assert.equal(coaching.marker,true);
  assert.match(coaching.metrics,/215 m/);
- console.log('The Live map and video stay mounted while new points and status are displayed.');
+ for(const [suffix,control,joins] of [
+  ['live','Ouvrir la vidéo · caméra en direct',[['join','viewer','session']]],
+  ['race','Activer la caméra',[['join','camera',undefined],['join','viewer','session']]]
+ ]){
+  const sessionId='coach-watch-'+suffix;
+  await page.evaluate(async id=>{
+   const {coachingVideoSlot,syncCoachingVideo}=await import('/src/coaching-video-pilot.mjs');
+   const {root,options}=window.liveTest;
+   root.innerHTML=coachingVideoSlot(id,'viewer','coaching',id,'coach');
+   syncCoachingVideo(document,options);
+  },sessionId);
+  await page.getByRole('button',{name:control,exact:true}).click();
+  await page.getByText('Vidéo en direct',{exact:true}).waitFor();
+  await page.locator('[data-video-surface=coach] video').waitFor();
+  assert.deepEqual(coachCalls.filter(call=>call[0]===sessionId&&call[1]==='join').map(call=>call.slice(1)),joins);
+ }
+ console.log('Live video stays mounted, and the Coach can watch an existing stream or join as a viewer after a camera conflict.');
 }finally{
  await browser.close();
 }

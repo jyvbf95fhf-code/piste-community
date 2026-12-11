@@ -28,12 +28,14 @@ export function SharedCoachingCockpit(p,state={},ui={}){
  const scentAllowed=!!p.pose&&(p.mode==='normal'||p.mode==='simple_blind'&&['coach','traceur'].includes(p.role));
  const status={running:state.gpsRunning};
  const cameraInMap=['driver','coach'].includes(p.role);
- const camera=ui.mediaPremium&&p.phase==='SEARCH_RUNNING'&&!p.liveEnded&&cameraInMap?coachingVideoSlot(p.id,'camera'):'';
  const activeLive=p.phase==='SEARCH_RUNNING'&&!p.liveEnded;
- const canWatch=activeLive&&p.role==='traceur';
- const viewer=ui.mediaPremium&&canWatch?coachingVideoSlot(p.id,'viewer','coaching',p.id,'session'):'';
+ const canWatch=activeLive&&['traceur','coach'].includes(p.role);
+ const video=ui.mediaPremium&&activeLive
+  ?canWatch?coachingVideoSlot(p.id,'viewer','coaching',p.id,p.role==='coach'?'coach':'session')
+   :p.role==='driver'?coachingVideoSlot(p.id,'camera'):''
+  :'';
 
- let html=poseView?TracerGpsScreen({phase:p.phase==='LAYING'?'active':p.phase==='TRACK_FINISHED'?'finished':p.phase==='LAYING_WAIT'?'in_place':'before',gpsPose:primary},status,{plannedReference:planned}):DriverGpsScreen({phase:p.phase,gpsSearch:primary,searchTrackingState:p.trackingState,search_started_at:new Date(0).toISOString(),searchPausedAt:new Date(p.searchActiveMs||0).toISOString(),searchTotalPausedMs:0},status,{now:p.searchActiveMs||0,videoControl:viewer||camera,pose:p.pose,photoMarkers:p.traceurPhotoMarkers,corridorAllowed:!!p.pose,scentAllowed,showTracerMarker:p.role==='coach'&&p.mode==='full_blind'&&!!p.pose,plannedReference:planned});
+ let html=poseView?TracerGpsScreen({phase:p.phase==='LAYING'?'active':p.phase==='TRACK_FINISHED'?'finished':p.phase==='LAYING_WAIT'?'in_place':'before',gpsPose:primary},status,{plannedReference:planned}):DriverGpsScreen({phase:p.phase,gpsSearch:primary,searchTrackingState:p.trackingState,search_started_at:new Date(0).toISOString(),searchPausedAt:new Date(p.searchActiveMs||0).toISOString(),searchTotalPausedMs:0},status,{now:p.searchActiveMs||0,videoControl:video,pose:p.pose,photoMarkers:p.traceurPhotoMarkers,corridorAllowed:!!p.pose,scentAllowed,showTracerMarker:p.role==='coach'&&p.mode==='full_blind'&&!!p.pose,plannedReference:planned});
  html=html.replace(/data-gps-clock>[^<]*/,`data-gps-clock>${sharedCockpitClock(p,state,ui.now)}`);
  const waiting=['PREPARATION','LAYING','TRACK_FINISHED','LAYING_WAIT','SEARCH_READY'].includes(p.phase)&&!poseView;
  const masked=simpleDriver;

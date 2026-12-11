@@ -26,7 +26,7 @@ export function videoPilotAccess(config,identity,{sessionId,kind,surface='live',
  if(!config||!uuid.test(identity||'')||!uuid.test(sessionId||'')||!['camera','viewer'].includes(kind))return false;
  if(projection?.id!==sessionId||!['normal','simple_blind','full_blind'].includes(projection.mode)||projection.phase!=='SEARCH_RUNNING'||projection.liveEnded||projection.ended||projection.status==='ended')return false;
  if(kind==='camera')return isVideoPilotPublisher(config,identity)&&['driver','coach','observer'].includes(projection.role)&&projection.readOnly!==true;
- if(surface==='session')return projection.role==='traceur'&&projection.readOnly!==true;
+ if(surface==='session')return ['traceur','coach'].includes(projection.role)&&projection.readOnly!==true;
  if(member&&member.phase!=='SEARCH_RUNNING')return false;
  if(member?.role==='driver'&&projection.mode!=='normal')return false;
  return projection.readOnly===true&&projection.role==='observer';

@@ -67,7 +67,7 @@ export default async function handler(req,res){
   }
   if(body.action==='check'&&body.surface==='session'){
    const broadcasting=await coachingCameraInUse(pilot,body.sessionId,{publishedOnly:true}).catch(()=>false);
-   return res.json({available:true,broadcasting});
+   return res.json({available:true,broadcasting,...(member.role==='coach'?{canPublish:isVideoPilotPublisher(pilot,id)}:{})});
   }
   return res.json(body.action==='check'?{available:true}:{url:pilot.url,token:videoPilotToken(pilot,{...body,identity:id})});
  }catch(error){

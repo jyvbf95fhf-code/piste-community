@@ -358,27 +358,27 @@ body:has([data-shared-review]){overflow:hidden}
 
 /* Keep the camera above the bottom action dock on compact Coaching screens. */
 @media (max-width:390px), (max-height:740px) {
- .shared-terrain[data-gps-live] .gps-map-controls:has(>[data-coaching-video="camera"]:not(:empty)){
+ .shared-terrain[data-gps-live] .gps-map-controls:has(>:is([data-coaching-video="camera"],[data-video-surface="coach"]):not(:empty)){
   top:max(128px,calc(env(safe-area-inset-top,0px) + 108px));
   flex-direction:row;
   align-items:center;
   gap:6px;
  }
- .shared-terrain[data-gps-live] .gps-map-controls:has(>[data-coaching-video="camera"]:not(:empty)) .gps-map-control,
- .shared-terrain .gps-map-controls>[data-coaching-video="camera"]>.video-camera-toggle{
+ .shared-terrain[data-gps-live] .gps-map-controls:has(>:is([data-coaching-video="camera"],[data-video-surface="coach"]):not(:empty)) .gps-map-control,
+ .shared-terrain .gps-map-controls>:is([data-coaching-video="camera"],[data-video-surface="coach"])>.video-camera-toggle{
   width:44px;
   height:44px;
   min-width:44px;
   min-height:44px;
  }
- .shared-terrain .gps-map-controls>[data-coaching-video="camera"]>:is(video,small,.video-resize){
+ .shared-terrain .gps-map-controls>:is([data-coaching-video="camera"],[data-video-surface="coach"])>:is(video,small,.video-resize){
   top:calc(100% + 6px);
   right:0;
  }
- .shared-terrain .gps-map-controls>[data-coaching-video="camera"]:has(>video)>.video-resize{
+ .shared-terrain .gps-map-controls>:is([data-coaching-video="camera"],[data-video-surface="coach"]):has(>video)>.video-resize{
   top:calc(100% + min(30vw,135px) + 12px);
  }
- .shared-terrain[data-gps-live] .gps-map-controls:has(>[data-coaching-video="camera"]:not(:empty)) :is(.gps-layer-options,.gps-corridor-info){
+ .shared-terrain[data-gps-live] .gps-map-controls:has(>:is([data-coaching-video="camera"],[data-video-surface="coach"]):not(:empty)) :is(.gps-layer-options,.gps-corridor-info){
   top:calc(100% + 6px);
   right:-44px;
  }

@@ -47,12 +47,13 @@ test('existing authorized Live spectator gets only a short-lived video subscript
  assert.equal(claims('viewer').exp,160);
  assert.deepEqual(claims('camera').video.canPublishSources,['camera']);
 });
-test('traceur viewing requires membership during the search and blind conductors cannot watch through Live',()=>{
+test('team viewing requires Coach or Traceur membership during the search and blind conductors cannot watch through Live',()=>{
  const projection={...base,role:'observer',readOnly:true};
  for(const mode of ['normal','simple_blind','full_blind']){
   const member={...base,mode,role:'traceur'};
   const local={...plan('viewer',guest,member),surface:'session'};
   assert.equal(videoPilotAccess(config,guest,local),true);
+  assert.equal(videoPilotAccess(config,guest,{...local,projection:{...member,role:'coach'}}),true);
   assert.equal(videoPilotAccess(config,guest,{...local,projection:{...member,phase:'LAYING'}}),false);
   assert.equal(videoPilotAccess(config,guest,{...local,projection:{...member,role:'observer'}}),false);
   const live={...plan('viewer',guest,{...projection,mode}),member:{...member,role:'driver'}};
@@ -86,19 +87,18 @@ test('Coaching shows camera and viewer controls for their corresponding roles',(
  for(const mode of ['normal','simple_blind','full_blind']){
   assert.match(premiumCockpit({...p,mode}),/data-field-capture/);
   assert.match(premiumCockpit({...p,mode}),/data-coaching-video="camera"/);
-  for(const role of ['coach','observer']){
-   const html=premiumCockpit({...p,mode,role});
-   assert.match(html,/data-coaching-video="camera"/);
-   assert.doesNotMatch(html,/data-field-capture/);
-  }
+  const observer=premiumCockpit({...p,mode,role:'observer'});
+  assert.match(observer,/data-coaching-video="camera"/);
+  assert.doesNotMatch(observer,/data-field-capture/);
   const coach=premiumCockpit({...p,mode,role:'coach'});
-  assert.ok(coach.indexOf('data-coaching-video="camera"')<coach.indexOf('class="gps-actions"'));
-  assert.equal((coach.match(/data-coaching-video="camera"/g)||[]).length,1);
+  assert.match(coach,/data-coaching-video="viewer"[^>]*data-video-surface="coach"/);
+  assert.ok(coach.indexOf('data-video-surface="coach"')<coach.indexOf('class="gps-actions"'));
+  assert.doesNotMatch(coach,/data-field-capture/);
   const traceur=premiumCockpit({...p,mode,role:'traceur'});
   assert.match(traceur,/data-coaching-video="viewer".*data-video-surface="session"/);
   assert.ok(traceur.indexOf('data-video-surface="session"')<traceur.indexOf('class="gps-actions"'));
-  assert.match(SharedCoachingCockpit({...p,role:'traceur',unread:2}),/Messages, 2 non lu\(s\).*coaching-unread-dot/);
-  assert.doesNotMatch(SharedCoachingCockpit({...p,role:'traceur',unread:0}),/coaching-unread-dot/);
+  const messages=[{id:'one',text:'Un'},{id:'two',text:'Deux'}];
+  assert.match(SharedCoachingCockpit({...p,role:'traceur',messages}),/Messages, 2 non lu\(s\).*data-coaching-message-badge/);
   assert.doesNotMatch(traceur,/data-coaching-video="camera"/);
  }
  assert.doesNotMatch(premiumCockpit({...p,liveEnded:true}),/data-coaching-video/);
@@ -175,7 +175,7 @@ test('the endpoint distinguishes Coaching team roles from read-only Live contact
   if(operation==='community-live-read')return liveAllowed
    ?Response.json({projection:{...base,mode:'full_blind',role:'observer',readOnly:true}})
    :new Response(null,{status:403});
-  if(url.pathname.endsWith('/ListParticipants'))return Response.json({participants:cameraBusy?[{permission:{canPublish:true}}]:[]});
+  if(url.pathname.endsWith('/ListParticipants'))return Response.json({participants:cameraBusy?[{permission:{canPublish:true},tracks:[{type:'VIDEO',muted:false}]}]:[]});
   throw Error('Unexpected request');
  });
  async function request(kind,surface,action='join',sessionType='coaching'){
@@ -208,8 +208,18 @@ test('the endpoint distinguishes Coaching team roles from read-only Live contact
  liveAllowed=false;
  assert.equal((await request('viewer','session')).status,200);
  assert.deepEqual(calls,['authorize-feature','read']);
- assert.deepEqual((await request('viewer','session','check')).body,{available:true,broadcasting:false});
+ assert.deepEqual((await request('viewer','session','check')).body,{available:true,broadcasting:true});
  assert.deepEqual(calls,['authorize-feature','read','/twirp/livekit.RoomService/ListParticipants']);
+ member={...base,role:'coach',mode:'full_blind'};
+ assert.deepEqual((await request('viewer','session','check')).body,{available:true,broadcasting:true,canPublish:false});
+ const coachView=await request('viewer','session');
+ assert.equal(coachView.status,200);
+ const coachGrants=JSON.parse(Buffer.from(coachView.body.token.split('.')[1],'base64url')).video;
+ assert.equal(coachGrants.canSubscribe,true);
+ assert.equal(coachGrants.canPublish,false);
+ identity=owner;
+ assert.deepEqual((await request('viewer','session','check')).body,{available:true,broadcasting:true,canPublish:true});
+ identity=guest;
  premiumActive=false;
  assert.equal((await request('viewer','session')).status,403);
  assert.deepEqual(calls,['authorize-feature']);
@@ -220,7 +230,7 @@ test('the endpoint distinguishes Coaching team roles from read-only Live contact
  assert.equal((await request('camera')).status,403);
  premiumActive=true;
  identity=guest;
- member={...member,phase:'LAYING'};
+ member={...member,role:'traceur',phase:'LAYING'};
  assert.equal((await request('viewer','session')).status,403);
  process.env[additionalKey]=guest;
  member={...base,role:'driver'};
