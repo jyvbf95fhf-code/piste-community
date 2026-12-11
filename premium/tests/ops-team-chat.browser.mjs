@@ -16,12 +16,14 @@ const projection={sessionType:'ops',sessionId:'${id}',state:'En cours',dogName:'
 document.querySelector('main').innerHTML=LiveDetailScreen(projection,{
  wide:query.get('ecran')!=='0',teamChat:query.has('public')?'':OpsTeamChatSlot(projection.sessionId)
 });
+document.querySelector('[data-coaching-video=viewer]').innerHTML='<button type="button" class="button button-dark">Ouvrir la vidéo</button>';
 const calls=[];
 window.calls=calls;
 const message=(id,text,outgoing=false)=>({id,text,sender:'Camille',time:'2026-12-11T08:46:31.422Z',outgoing,read:outgoing});
 const messages=[message('received','Bien reçu'),message('own','Mon message',true)];
 if(!query.has('public'))window.chat=mountOpsTeamChat({id:'${id}',autoOpen:new URLSearchParams(location.search).has('messages'),call:async command=>{
  calls.push(command);
+ if(query.has('delayed'))await new Promise(resolve=>setTimeout(resolve,2000));
  if(query.has('readOnly'))throw Object.assign(Error('Accès refusé.'),{status:403});
  if(command.action==='send')messages.push(message(command.messageId,command.text,true));
  if(command.action==='read')for(const entry of messages)if(command.ids.includes(entry.id))entry.read=true;
@@ -55,6 +57,10 @@ try{
  const chatButton=await observerButton.boundingBox();
  assert.ok(chatButton.x+chatButton.width<=closeMap.x&&chatButton.y>=59);
  assert.ok(closeMap.x+closeMap.width<=320);
+ const status=await page.locator('.live-observer-status').boundingBox();
+ const video=await page.getByRole('button',{name:'Ouvrir la vidéo'}).boundingBox();
+ const metrics=await page.locator('.live-observer-metrics').boundingBox();
+ assert.ok(video.y>=status.y+status.height&&video.y+video.height<=metrics.y);
  const icon=await page.locator('[data-ops-chat] svg').boundingBox(),counter=await badge.boundingBox();
  assert.ok(Math.abs(icon.x+icon.width-counter.x-counter.width/2)<=14);
  await page.locator('[data-ops-chat]').tap();
@@ -81,7 +87,13 @@ try{
  await expect(page.locator('[data-ops-chat-slot]')).toHaveCount(0);
  await page.goto(url+'/?readOnly=1');
  await expect.poll(()=>page.evaluate(()=>window.calls?.length||0)).toBeGreaterThan(0);
- await expect(page.locator('[data-ops-chat]')).toHaveCount(0);
+ await page.locator('[data-ops-chat]').tap();
+ await expect(dialog.getByText('Votre accès à la messagerie de cette mission a été refusé.')).toBeVisible();
+ await expect(dialog.getByRole('textbox')).toHaveCount(0);
+ await page.goto(url+'/?delayed=1');
+ await page.locator('[data-ops-chat]').tap();
+ await expect(dialog.getByText('Chargement des messages…')).toBeVisible();
+ await expect(dialog.getByText('Bien reçu')).toBeVisible();
  assert.deepEqual(errors,[]);
  console.log('PASS: OPS badge, composer, safe areas, unread receipt and notification deep link.');
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}

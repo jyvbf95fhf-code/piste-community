@@ -25,13 +25,15 @@ export function mountOpsTeamChat({id,call,autoOpen=false,document=globalThis.doc
   const slot=document.querySelector('[data-ops-chat-slot="'+id+'"]');
   if(slot){
    const count=unreadTeamMessages(thread).length;
-   const html=thread?GpsButton('ops-chat','open-messages','Messages','',count):'';
-   if(slot.dataset.opsChatCount!==String(count)||Boolean(slot.firstElementChild)!==Boolean(html)){
+   const html=GpsButton('ops-chat','open-messages','Messages','',count);
+   if(slot.dataset.opsChatCount!==String(count)||!slot.firstElementChild){
     slot.innerHTML=html;slot.dataset.opsChatCount=String(count);
    }
   }
-  if(!dialog.open||!thread)return;
-  feedback.hidden=!notice;feedback.textContent=notice;
+  if(!dialog.open)return;
+  feedback.hidden=!notice&&!!thread;
+  feedback.textContent=notice||(!thread?'Chargement des messages…':'');
+  if(!thread)return;
   const list=content.querySelector('[data-remote-messages]');
   const state=JSON.stringify([thread.messages,thread.canSend,firstUnread]);
   if(state!==renderedMessages){
@@ -74,11 +76,12 @@ export function mountOpsTeamChat({id,call,autoOpen=false,document=globalThis.doc
   for(const item of list.querySelectorAll('[data-team-unread]'))observer.observe(item);
  }
  function open(){
-  if(!thread||dialog.open)return;
+  if(dialog.open)return;
   firstUnread=unreadTeamMessages(thread)[0]?.id??null;
   renderedMessages=null;initialScroll=true;
   dialog.showModal();updateViewport();draw();
   dialog.querySelector('[data-ops-chat-close]').focus();
+  if(!thread){recheckAt=0;void request('list');}
  }
  function request(action,data={}){
   if(disposed||work||Date.now()<recheckAt)return work;
@@ -86,13 +89,16 @@ export function mountOpsTeamChat({id,call,autoOpen=false,document=globalThis.doc
    try{
     thread={...await call({operation:'team-chat',id,action,...data}),kind:'ops'};
     if(disposed)return false;
-    if(action==='send')notice='';
+    if(action==='send'||action==='list')notice='';
     if(autoOpen){autoOpen=false;open();}
     return true;
    }catch(error){
     if(disposed)return false;
-    if([401,403].includes(error.status)){recheckAt=Date.now()+30000;thread=null;dialog.close();content.replaceChildren();}
-    else if(action==='send')notice=error.message||'Envoi indisponible. Réessayez.';
+    if([401,403].includes(error.status)){
+     recheckAt=Date.now()+30000;thread=null;renderedMessages=null;content.replaceChildren();
+     notice=error.status===401?'Reconnectez-vous pour accéder aux messages.':'Votre accès à la messagerie de cette mission a été refusé.';
+    }else if(action==='send')notice=error.message||'Envoi indisponible. Réessayez.';
+    else if(action==='list')notice='Messagerie temporairement indisponible. Nouvel essai automatique.';
     return false;
    }finally{work=null;if(!disposed){draw();if(action==='list')watch();}}
   })();
@@ -122,7 +128,7 @@ export function mountOpsTeamChat({id,call,autoOpen=false,document=globalThis.doc
  window.visualViewport?.addEventListener('resize',updateViewport);
  window.visualViewport?.addEventListener('scroll',updateViewport);
  const timer=window.setInterval(refresh,5000);
- refresh();
+ draw();refresh();
  return {draw,dispose(){
   disposed=true;observer?.disconnect();window.clearInterval(timer);
   document.removeEventListener('click',onClick);

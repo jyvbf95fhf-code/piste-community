@@ -35,3 +35,8 @@
 @media(max-width:380px){
  .live-map-overlay-top:has([data-ops-chat-slot] button)>span:not([data-ops-chat-slot]){display:none}
 }
+
+.live-observer-map-fullscreen .live-observer-map>[data-coaching-video="viewer"][data-video-type="ops"]{
+ top:auto;right:auto;left:12px;bottom:calc(env(safe-area-inset-bottom) + 92px);
+ z-index:1002;width:min(46%,12rem);
+}
