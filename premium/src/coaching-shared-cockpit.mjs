@@ -1,3 +1,4 @@
+import {coachingGpsAlert} from './gps-continuity.mjs';
 import {unreadTeamMessages} from './coaching-team-messages.mjs';
 import {fieldMediaControls,fieldMediaPremiumLink} from './field-media.mjs';
 import {coachingVideoSlot} from './coaching-video-pilot.mjs';
@@ -26,7 +27,7 @@ export function SharedCoachingCockpit(p,state={},ui={}){
  const entry=sharedCoachingEntry(p),planned=entry.planned;
  const simpleDriver=p.mode==='simple_blind'&&p.role==='driver';
  const scentAllowed=!!p.pose&&(p.mode==='normal'||p.mode==='simple_blind'&&['coach','traceur'].includes(p.role));
- const status={running:state.gpsRunning};
+ const status={running:state.gpsRunning,gpsAlert:coachingGpsAlert(p,state,ui.now)};
  const cameraInMap=['driver','coach'].includes(p.role);
  const activeLive=p.phase==='SEARCH_RUNNING'&&!p.liveEnded;
  const canWatch=activeLive&&['traceur','coach'].includes(p.role);

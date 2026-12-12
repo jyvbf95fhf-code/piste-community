@@ -1,3 +1,4 @@
+import {gpsAgeMessage} from './gps-continuity.mjs';
 import {formatLiveTrackAge} from './coaching-time.mjs';
 import {DepartureNavigation,operationalDeparture} from './operational-intake.mjs';
 import {coachingVideoSlot} from './coaching-video-pilot.mjs';
@@ -54,14 +55,14 @@ export function LiveDetailScreen(projection,{wide=false,now=Date.now(),refreshin
  const phase=!ops&&projection.trackingState==='paused'?'En pause':resultScreen?'Mission terminée':ops&&projection.state==='Pause'?'En pause':ops&&projection.state==='En cours'?'Pistage en cours':stateLabel(ops?projection.state:projection.phase);
  const outcome=resultScreen&&Object.hasOwn(opsResultLabels,projection.outcome)?opsResultLabels[projection.outcome]:null;
  const expanded=wide;
- const last=projection.lastPositionAt;
- const gps=ops&&!resultScreen&&Number.isFinite(last)&&now-last>15000
-  ? `Position GPS non actualisée · dernier point à ${new Date(last).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})}`
-  : projection.activity?.label;
+ const recording=projection.phase==='LAYING'?map.gpsPose:projection.phase==='SEARCH_RUNNING'?map.gpsSearch:null;
+ const last=ops?projection.lastPositionAt:recording?.segments?.at(-1)?.at(-1)?.timestamp;
+ const delayed=!resultScreen&&phase!=='En pause'?gpsAgeMessage(last,now):'';
+ const gps=delayed||projection.activity?.label;
  const type=ops?'OPS':'Coaching';
  const sessionId=ops?projection.sessionId:projection.id;
  const activity=projection.activity;
- const activityState=['live','waiting','disconnected'].includes(activity?.state)?activity.state:'unknown';
+ const activityState=delayed?'waiting':['live','waiting','disconnected'].includes(activity?.state)?activity.state:'unknown';
  const metrics=[
   ['Distance',Number.isFinite(distance)?`${Math.round(distance)} m`:null],
   ['Durée',Number.isFinite(seconds)?`${Math.floor(seconds/60)} min ${seconds%60} s`:null],

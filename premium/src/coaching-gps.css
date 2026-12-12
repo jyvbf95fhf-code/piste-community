@@ -404,3 +404,10 @@ body:has([data-shared-review]){overflow:hidden}
 .gps-speed-legend i[data-speed-color="#e7464d"]{color:#e7464d}
 .gps-speed-legend i[data-speed-color="#ff9d38"]{color:#ff9d38}
 .gps-speed-legend i[data-speed-color="#39ce76"]{color:#39ce76}
+
+[data-gps-live]>[data-gps-continuity]:not([hidden]){
+ position:relative;z-index:4;align-self:flex-start;flex:none;
+ max-width:calc(100% - 65px);margin:0;padding:6px 10px;
+ color:#ffe3a3;background:#242015ed;border:1px solid #c09b50;
+ border-radius:12px;font-size:12px;line-height:1.35;pointer-events:none;
+}

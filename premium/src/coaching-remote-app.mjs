@@ -1,3 +1,4 @@
+import {gpsJournal,coachingGpsAlert} from './gps-continuity.mjs';
 import {TeamMessageCard,TeamMessageHeading,unreadTeamMessages} from './coaching-team-messages.mjs';
 import {DepartureNavigation} from './operational-intake.mjs';
 import {CoachingHeadingButton} from './coaching-map-heading.mjs';
@@ -216,7 +217,7 @@ function renderCockpit(){if(root.querySelector('.gps-touch-lock-panel:not([hidde
    }
   }
   for(const el of panels){if(sharedSheet==='preparation')continue;if(sharedSheet==='messages')continue;panel.append(el);}
-  if(sharedSheet==='session')panel.insertAdjacentHTML('beforeend','<p>Gardez PISTE visible pendant le suivi. Après verrouillage de l’iPhone ou changement d’application, vérifiez la réception GPS et utilisez Reprendre le GPS si nécessaire. Le verrouillage tactile garde la carte ouverte.</p><button type="button" class="button button-dark" data-remote="refresh">Actualiser la session</button>');
+  if(sharedSheet==='session')panel.insertAdjacentHTML('beforeend',gpsJournal(p.pose,'pose')+gpsJournal(p.search,'search')+'<p>Gardez PISTE visible pendant le suivi. Au retour, PISTE tente de reprendre un enregistrement actif après vérification de la séance. Si la connexion manque, vérifiez la position et utilisez « Reprendre le GPS » si nécessaire. Le verrouillage tactile garde la carte ouverte.</p><button type="button" class="button button-dark" data-remote="refresh">Actualiser la session</button>');
   const shade=document.createElement('div');shade.className='tracer-shade';shade.hidden=!sharedSheet;shade.dataset.remote='close-session';
   cockpit.append(shade,panel);if(retainedCockpit)cockpit=reuseCockpit(retainedCockpit,cockpit);session.replaceChildren(cockpit);root.replaceChildren(session);
   if(panel.dataset.panel==='session')panel.scrollTop=previousScroll;
@@ -233,7 +234,14 @@ async function refreshTeam(){
 async function run(fn){if(busy||disposed)return;busy=true;notice='';render();try{await fn();}catch(error){notice=error.message;if(opening)opening={...opening,error:error.message};}finally{busy=false;render();}}
 async function enter(id,token=null,retry=false){opening={id,token,error:''};render();try{if(!profile){if(!await auth.getUser())throw Error('Connexion requise pour ouvrir la session.');profile=await controller.profile();}if(token&&retry){try{await controller.connect(id);}catch(error){if(error.status!==403)throw error;await controller.joinSession(id,token);}}else if(token)await controller.joinSession(id,token);else await controller.connect(id);if(disposed)return;sessionStorage.setItem('piste.remote.session',id);if(openMessages&&id===sessionId){sharedSheet='messages';firstUnread=unreadTeamMessages(state.projection)[0]?.id??null;openMessages=false;}opening=null;}catch(error){if(!disposed)opening={id,token,error:error.message};throw error;}finally{if(!disposed)render();}}
 listen(root,'gps-touch-unlocked',()=>{if(deferredRender)queueMicrotask(()=>render());});
-const hudTimer=embedded?setInterval(()=>{const clock=root.querySelector('.shared-terrain [data-gps-clock]');if(clock&&state.projection)clock.textContent=sharedCockpitClock(state.projection,state);},1000):null;cleanups.push(()=>{if(hudTimer)clearInterval(hudTimer);});
+const hudTimer=embedded?setInterval(()=>{
+ const warning=root.querySelector('[data-gps-continuity]');
+ if(warning&&state.projection){
+  const text=coachingGpsAlert(state.projection,{gpsAlert:controller.gpsAlert()});
+  if(warning.textContent!==text)warning.textContent=text;
+  warning.hidden=!text;
+ }
+ const clock=root.querySelector('.shared-terrain [data-gps-clock]');if(clock&&state.projection)clock.textContent=sharedCockpitClock(state.projection,state);},1000):null;cleanups.push(()=>{if(hudTimer)clearInterval(hudTimer);});
 listen(root,'pointerdown',()=>{pointerActive=true;});
 listen(root,'focusout',()=>setTimeout(()=>{
  if(!disposed&&deferredRender&&!busy&&!pointerActive&&!document.activeElement?.closest('[data-remote-form]'))render();

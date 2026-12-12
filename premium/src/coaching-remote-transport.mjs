@@ -51,7 +51,12 @@ export function createCoachingRemoteTransport({client,queue=null,sessionId=null,
    return refreshed;
   })().finally(()=>{flushing=null;});return flushing;
  }
- return {call,getProjection:read,async sendCommand(type,payload={},{beforeSend}={}){await flush();const commandId=crypto.randomUUID();for(let attempt=0;;attempt++){await read();if(beforeSend?.(snapshot)===false)return {projection:structuredClone(snapshot)};try{return await call({operation:'command',sessionId,commandId,expectedVersion:snapshot.version,type,payload});}catch(error){if(error.status!==409||attempt>=1)throw error;}}},async enqueueGps(batch){if(!queue)throw Error('File GPS absente.');await queue.enqueue(batch);},flush,
+ // A response started before the app was hidden cannot authorize a restart.
+ async function checkAfterReturn(){
+  if(reading)await reading;
+  return read();
+ }
+ return {call,getProjection:read,checkAfterReturn,async sendCommand(type,payload={},{beforeSend}={}){await flush();const commandId=crypto.randomUUID();for(let attempt=0;;attempt++){await read();if(beforeSend?.(snapshot)===false)return {projection:structuredClone(snapshot)};try{return await call({operation:'command',sessionId,commandId,expectedVersion:snapshot.version,type,payload});}catch(error){if(error.status!==409||attempt>=1)throw error;}}},async enqueueGps(batch){if(!queue)throw Error('File GPS absente.');await queue.enqueue(batch);},flush,
  async subscribe(){const user=await client.auth.getUser();if(closed)throw Error('Connexion partagée fermée.');if(user.error||!user.data.user)throw Error('Connexion requise.');channel=client.channel(`coaching:${sessionId}:${user.data.user.id}`,{config:{private:true}}).on('broadcast',{event:'version'},event=>{
   const signal=event?.payload;
   if(signal?.sessionId===sessionId&&snapshot?.id===sessionId&&Number.isSafeInteger(signal.version)&&signal.version<=snapshot.version)return;

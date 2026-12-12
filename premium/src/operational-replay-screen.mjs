@@ -1,3 +1,4 @@
+import {gpsJournal} from './gps-continuity.mjs';
 import {OperationalWeatherMarkup} from './operational-weather.mjs';
 import {formatOperationalGpsClock} from './operational-gps-screen.mjs';
 import { escapeHTML as e, EmptyState, StatusBadge } from './components.mjs';
@@ -11,7 +12,7 @@ export function OperationalReplayScreen(view,{weather:placeWeather}={}) {
   }
   const traceMessage = view.gpsTrack ? `${view.gpsTrack.segments.flat().length} point(s) GPS enregistrés · coupures conservées` : view.trace.length ? `${view.trace.length} point(s) de progression mock` : 'Tracé terrain indisponible';
   const eventContent = view.journal?.length
-    ? `${operationalJournalMarkup(view.journal,view.events,view.trace,view.handler?.name)}${view.events.length?'':'<p class="operational-events-empty">Événements indisponibles. Aucun événement terrain enregistré.</p>'}`
+    ? `${operationalJournalMarkup(view.journal,view.events,view.trace,view.handler?.name)}${gpsJournal(view.gpsTrack)}${view.events.length?'':'<p class="operational-events-empty">Événements indisponibles. Aucun événement terrain enregistré.</p>'}`
     : '<p>Journal indisponible.</p>';
   const confirmedStart=typeof view.places?.confirmedTrackStart==='object'?view.places.confirmedTrackStart?.description:view.places?.confirmedTrackStart;
   const detailRows = [

@@ -1,3 +1,4 @@
+import {gpsJournal} from './gps-continuity.mjs';
 import {coachingCorridorReview} from './coaching-corridor-review.mjs';
 import {DataExportsPanel} from './data-exports-client.mjs';
 import {formatTrackAge} from './coaching-time.mjs';
@@ -40,5 +41,5 @@ export function SharedCoachingDebrief(p,{tab='summary',profile={},drafts={},busy
  const action=(id,label)=>`<button type="button" class="button button-${id==='archive'?'gold debrief-archive':'dark'}" data-remote="${id}" ${busy?'disabled':''}>${label}</button>`;
  const permission=p.archivePermission||{};
  const archive=p.phase==='DEBRIEF'?(permission.canManageArchive?action(permission.status==='active'?'revoke-archive':'grant-archive',permission.status==='active'?'Retirer l’autorisation d’archiver au Coach':'Autoriser le Coach à archiver'):'')+(permission.canArchive?action('archive','Archiver la session'):''):'';
- return html+DataExportsPanel({user:{user_id:profile?.id},domain:'coaching'})+`<div class="coaching-shared-debrief-actions">${archive}${action('home','Retour aux sessions')}</div>`;
+ return html+gpsJournal(pose,"pose")+gpsJournal(search,"search")+DataExportsPanel({user:{user_id:profile?.id},domain:'coaching'})+`<div class="coaching-shared-debrief-actions">${archive}${action('home','Retour aux sessions')}</div>`;
 }
