@@ -10,7 +10,7 @@ export function createOperationalGpsController({getContext,getStore,render=()=>{
  const changed=()=>render();
  function gap(){const c=getContext();if(bound&&c?.user?.user_id===bound.ownerId){const mission=getStore().get(bound.missionId);if(mission?.gpsOwnerId===bound.ownerId)getStore().gapGpsTrack(bound.missionId);}}
  function stop(){sensor.stop();if(timer!==null)cancel(timer);timer=null;bound=null;lastPosition=null;lastReceived=null;}
- const sensor=createGpsSensor({navigator,document,onFix(position){const c=getContext();if(!same(c)){stop();return;}const now=clock(),fix=normalizeGpsFix(position,now);if(fix&&lastPosition&&fix.timestamp<=lastPosition.timestamp)return;
+ const sensor=createGpsSensor({clock,navigator,document,onFix(position){const c=getContext();if(!same(c)){stop();return;}const now=clock(),fix=normalizeGpsFix(position,now);if(fix&&lastPosition&&fix.timestamp<=lastPosition.timestamp)return;
   if(fix){lastPosition=position;lastReceived=now;status='fresh';if(c.mission.gpsNeedsResume)getStore().resumeGps(c.mission.id,c.user.user_id);if(c.mission.status==='En cours')getStore().appendGpsPoint(c.mission.id,position);}else{status='poor';gap();}
   changed();
  },onStatus(value){if(value.startsWith('wake-'))wake=value==='wake-active'?'active':'unavailable';else status=value;changed();},onGap(){lastPosition=null;gap();}});

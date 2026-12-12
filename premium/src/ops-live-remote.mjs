@@ -37,7 +37,13 @@ export function createOpsLiveRemote({ownerId,storage,call,locks=globalThis.navig
  }
  async function refresh({auxiliaryInterval=0}={}){if(retryPaused)return;if(refreshing){if(auxiliaryInterval===0)auxiliaryRequested=true;return refreshing;}auxiliaryRequested=auxiliaryInterval===0;const ticket=++epoch;
   refreshing=(async()=>{try{const list=await send({operation:'list'}),next=new Map(),nextRaw=new Map();for(const item of list){try{const previous=rawRows.get(item.id),row=previous&&previous.generation===item.generation&&previous.version===item.version?previous:await readTrack(item,previous);nextRaw.set(item.id,row);const p=opsLiveProjection(row);p.activity=liveActivity({ended:p.ended,lastPositionAt:p.lastPositionAt,updatedAt:item.updatedAt||row.updatedAt});p.isOwner=item.isOwner===true||item.ownerId===ownerId||Object.values(saved.missions).some(m=>m.id===item.id);p.ownerId=p.isOwner?ownerId:item.ownerId||null;next.set(item.id,p);}catch(e){if(![401,403].includes(e.status))throw e;}}
-   let notifications=notices,pending=invitations;const auxiliaryDue=auxiliaryRequested||clock()-lastAuxiliary>=auxiliaryInterval;if(auxiliaryDue){notifications=await send({operation:'notifications'});pending=await send({operation:'invitations'});}if(!disposed&&ticket===epoch){sessions=list.filter(x=>next.has(x.id));projections=next;rawRows=nextRaw;notices=notifications;invitations=pending;if(auxiliaryDue)lastAuxiliary=clock();connection='connected';onChange();}
+   let notifications=notices,pending=invitations;const auxiliaryDue=auxiliaryRequested||clock()-lastAuxiliary>=auxiliaryInterval;if(auxiliaryDue){
+    // Wait for both requests before releasing the refresh lock. Prioritize access loss.
+    const results=await Promise.allSettled([send({operation:'notifications'}),send({operation:'invitations'})]);
+    const failure=results.find(r=>r.status==='rejected'&&[401,403].includes(r.reason?.status))||results.find(r=>r.status==='rejected');
+    if(failure)throw failure.reason;
+    [notifications,pending]=results.map(r=>r.value);
+   }if(!disposed&&ticket===epoch){sessions=list.filter(x=>next.has(x.id));projections=next;rawRows=nextRaw;notices=notifications;invitations=pending;if(auxiliaryDue)lastAuxiliary=clock();connection='connected';onChange();}
   }catch(e){if(!disposed&&ticket===epoch){connection=retryPaused?'paused':[401,403].includes(e.status)?'forbidden':'offline';if(connection==='forbidden'){projections.clear();rawRows.clear();sessions=[];notices=[];invitations=[];}else for(const [id,p] of projections)if(!p.ended)projections.set(id,{...p,activity:{state:'disconnected',label:'Déconnecté · dernière réception conservée'}});onChange();}}finally{refreshing=null;}})();return refreshing;
  }
  async function command(state,type,payload,expected=state.version){

@@ -26,25 +26,34 @@ export function createCoachingRemoteTransport({client,queue=null,sessionId=null,
   if(flushing)return flushing;if(!queue)return;
   if(!sessionId||queue.sessionId&&sessionId!==queue.sessionId)throw Error('La file GPS appartient à une autre séance.');
   flushing=(async()=>{
-   const retained=new Set();
+   let refreshed=false;const retained=new Set();
    for(;;){
     const batches=(await (queue.sealPending?queue.sealPending():queue.listPending())).filter(b=>!retained.has(b.batchId));
     if(!batches.length)break;
     for(const batch of batches){
      let retried=false;
      for(;;){
-      await read();
+      // An active snapshot is sufficient for an optimistic write. The server
+      // enforces expectedVersion and returns the new projection with the ack.
+      const activePhase=batch.kind==='pose'?'LAYING':'SEARCH_RUNNING';
+      if(retried||snapshot?.id!==sessionId||snapshot.phase!==activePhase){
+       await read();refreshed=true;
+      }
       if(closedFor(batch)){retained.add(batch.batchId);break;}
       try{
        await call({operation:'command',sessionId,commandId:batch.batchId,expectedVersion:snapshot.version,type:'gps-batch',payload:{kind:batch.kind,points:batch.points}});
-       await queue.acknowledge(batch.batchId);break;
+       refreshed=true;await queue.acknowledge(batch.batchId);break;
       }catch(e){if(e.status===409&&!retried){retried=true;continue;}throw e;}
      }
     }
    }
    onStatus(retained.size?'Points tardifs conservés sur cet iPhone · tracé serveur déjà terminé.':'Synchronisé');
+   return refreshed;
   })().finally(()=>{flushing=null;});return flushing;
  }
  return {call,getProjection:read,async sendCommand(type,payload={},{beforeSend}={}){await flush();const commandId=crypto.randomUUID();for(let attempt=0;;attempt++){await read();if(beforeSend?.(snapshot)===false)return {projection:structuredClone(snapshot)};try{return await call({operation:'command',sessionId,commandId,expectedVersion:snapshot.version,type,payload});}catch(error){if(error.status!==409||attempt>=1)throw error;}}},async enqueueGps(batch){if(!queue)throw Error('File GPS absente.');await queue.enqueue(batch);},flush,
- async subscribe(){const user=await client.auth.getUser();if(closed)throw Error('Connexion partagée fermée.');if(user.error||!user.data.user)throw Error('Connexion requise.');channel=client.channel(`coaching:${sessionId}:${user.data.user.id}`,{config:{private:true}}).on('broadcast',{event:'version'},()=>{if(reading)readAgain=true;void read().catch(e=>onStatus(e.message));});channel.subscribe(status=>{if(['CHANNEL_ERROR','TIMED_OUT','CLOSED'].includes(status))onStatus('Suivi direct interrompu · reconnexion nécessaire.');if(status==='SUBSCRIBED')void read().catch(e=>onStatus(e.message));});return ()=>{if(channel)void client.removeChannel(channel);channel=null;};},disconnect(){closed=true;readAgain=false;if(channel)void client.removeChannel(channel);channel=null;snapshot=null;onProjection(null);}};
+ async subscribe(){const user=await client.auth.getUser();if(closed)throw Error('Connexion partagée fermée.');if(user.error||!user.data.user)throw Error('Connexion requise.');channel=client.channel(`coaching:${sessionId}:${user.data.user.id}`,{config:{private:true}}).on('broadcast',{event:'version'},event=>{
+  const signal=event?.payload;
+  if(signal?.sessionId===sessionId&&snapshot?.id===sessionId&&Number.isSafeInteger(signal.version)&&signal.version<=snapshot.version)return;
+  if(reading)readAgain=true;void read().catch(e=>onStatus(e.message));});channel.subscribe(status=>{if(['CHANNEL_ERROR','TIMED_OUT','CLOSED'].includes(status))onStatus('Suivi direct interrompu · reconnexion nécessaire.');if(status==='SUBSCRIBED')void read().catch(e=>onStatus(e.message));});return ()=>{if(channel)void client.removeChannel(channel);channel=null;};},disconnect(){closed=true;readAgain=false;if(channel)void client.removeChannel(channel);channel=null;snapshot=null;onProjection(null);}};
 }
