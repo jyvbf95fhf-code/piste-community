@@ -1,7 +1,18 @@
 import {COACHING_REMOTE as config} from './coaching-remote-config.mjs';
 export function createCoachingRemoteTransport({client,queue=null,sessionId=null,request=fetch,onProjection=()=>{},onStatus=()=>{}}={}){
  let snapshot=null,channel=null,flushing=null,reading=null,readAgain=false,closed=false;const accept=p=>{if(p&&(!snapshot||p.id!==snapshot.id||p.version>snapshot.version)){snapshot=p;onProjection(structuredClone(p));}return snapshot;};
- async function call(body){if(closed)throw Error('Connexion partagée fermée.');const {data,error}=await client.auth.getSession();if(closed)throw Error('Connexion partagée fermée.');if(error||!data.session){readAgain=false;snapshot=null;onProjection(null);throw Object.assign(Error('Connexion requise.'),{status:401});}let response;try{response=await request(config.endpoint,{method:'POST',headers:{apikey:config.publishableKey,Authorization:'Bearer '+data.session.access_token,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});}catch{onStatus('Hors connexion · points conservés sur ce téléphone.');throw Error('Serveur injoignable · réessayez.');}const value=await response.json();if(closed)throw Error('Connexion partagée fermée.');if(!response.ok){if([401,403].includes(response.status)){readAgain=false;snapshot=null;onProjection(null);}throw Object.assign(Error(value.error||'Synchronisation impossible.'),{status:response.status});}if(value.projection)accept(value.projection);return value;}
+ async function call(body){if(closed)throw Error('Connexion partagée fermée.');const {data,error}=await client.auth.getSession();if(closed)throw Error('Connexion partagée fermée.');if(error||!data.session||queue?.ownerId&&data.session.user?.id!==queue.ownerId){readAgain=false;snapshot=null;onProjection(null);throw Object.assign(Error('Connexion requise.'),{status:401});}let response;try{response=await request(config.endpoint,{method:'POST',headers:{apikey:config.publishableKey,Authorization:'Bearer '+data.session.access_token,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});}catch{onStatus('Hors connexion · points conservés sur ce téléphone.');throw Error('Serveur injoignable · réessayez.');}const value=await response.json();if(closed)throw Error('Connexion partagée fermée.');if(!response.ok){if([401,403].includes(response.status)){readAgain=false;snapshot=null;onProjection(null);}throw Object.assign(Error(value.error||'Synchronisation impossible.'),{status:response.status});}
+  if(queue&&body.sessionId===sessionId&&(body.operation==='read'||body.type==='gps-batch')){
+   const p=value?.projection;
+   if(p?.id!==sessionId||!Number.isSafeInteger(p.version)||p.version<0||typeof p.phase!=='string'||!p.phase)
+    throw Error('Séance non confirmée. Points conservés sur cet appareil.');
+   // A previous request may already have succeeded before the connection dropped.
+   // Its accepted version can be older than the current projection.
+   if(body.type==='gps-batch'&&(!Number.isSafeInteger(value.acknowledgedVersion)||
+      value.acknowledgedVersion<1||value.acknowledgedVersion>p.version))
+    throw Error('Enregistrement GPS non confirmé. Points conservés sur cet appareil.');
+  }
+  if(value.projection)accept(value.projection);return value;}
  // Share overlapping reads, but a broadcast received mid-read needs one fresh
  // trailing snapshot: a final-phase session no longer has a polling fallback.
  const read=()=>{if(reading)return reading;reading=call({operation:'read',sessionId}).finally(()=>{reading=null;if(readAgain&&!closed){readAgain=false;void read().catch(e=>onStatus(e.message));}});return reading;};
@@ -13,6 +24,7 @@ export function createCoachingRemoteTransport({client,queue=null,sessionId=null,
   : batch.kind==='search'&&['DEBRIEF','ARCHIVED','CANCELLED','INTERRUPTED','LEFT'].includes(snapshot?.phase);
  async function flush(){
   if(flushing)return flushing;if(!queue)return;
+  if(!sessionId||queue.sessionId&&sessionId!==queue.sessionId)throw Error('La file GPS appartient à une autre séance.');
   flushing=(async()=>{
    const retained=new Set();
    for(;;){
