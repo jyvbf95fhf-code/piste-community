@@ -47,9 +47,33 @@ export function createCoachingRemoteTransport({client,queue=null,sessionId=null,
     value.acknowledgedVersion>value.projection.version))
    throw Error('Envoi non confirmé. Réessayez le même message.');
   if(value.projection)accept(value.projection);return value;}
- // Share overlapping reads, but a broadcast received mid-read needs one fresh
- // trailing snapshot: a final-phase session no longer has a polling fallback.
- const read=()=>{if(reading)return reading;reading=call({operation:'read',sessionId}).finally(()=>{reading=null;if(readAgain&&!closed){readAgain=false;void read().catch(e=>onStatus(e.message));}});return reading;};
+ // Poll against the start of the last successful read, never its completion.
+ // Explicit reads (resume, reconnect, conflict handling) always bypass this budget.
+ let lastRead=null;
+ function pollDelay(){
+  if(lastRead===null)return 0;
+  const age=Date.now()-lastRead;
+  return age<0?0:Math.max(0,5000-age);
+ }
+ function read(){
+  if(reading)return reading;
+  const started=Date.now();
+  reading=call({operation:'read',sessionId}).then(value=>{
+   const p=value.projection;
+   if(p?.id===sessionId&&Number.isSafeInteger(p.version)){
+    lastRead=started;
+    if(typeof readAgain==='number'&&p.version>=readAgain)readAgain=false;
+   }
+   return value;
+  }).catch(error=>{lastRead=null;throw error;}).finally(()=>{
+   reading=null;
+   if(readAgain!==false&&!closed){
+    readAgain=false;
+    void read().catch(e=>onStatus(e.message));
+   }
+  });
+  return reading;
+ }
  // A private version notification often beats the HTTP response that
  // contains the same projection. Keep a short fallback for lost responses.
  let uploadingVersion=null,echoTimer=null;
@@ -57,9 +81,14 @@ export function createCoachingRemoteTransport({client,queue=null,sessionId=null,
   if(echoTimer!==null)clearTimeout(echoTimer);
   echoTimer=null;
  }
- function refreshSignal(){
+ function refreshSignal(signal){
   if(closed)return;
-  if(reading)readAgain=true;
+  if(reading){
+   // An unversioned broadcast must still force a fresh read.
+   if(signal?.sessionId!==sessionId||!Number.isSafeInteger(signal.version)||signal.version<0)readAgain=true;
+   else if(readAgain!==true)readAgain=Math.max(readAgain||0,signal.version);
+   return;
+  }
   void read().catch(e=>onStatus(e.message));
  }
  async function sendGps(command){
@@ -132,16 +161,17 @@ export function createCoachingRemoteTransport({client,queue=null,sessionId=null,
   return entry.pending;
  }
  async function perform(type,payload,{beforeSend},commandId){await flush();for(let attempt=0;;attempt++){await read();if(beforeSend?.(snapshot)===false)return {projection:structuredClone(snapshot)};try{return await call({operation:'command',sessionId,commandId,expectedVersion:snapshot.version,type,payload});}catch(error){if(error.status!==409||attempt>=1)throw error;}}}
- return {call,getProjection:read,checkAfterReturn,sendCommand,async enqueueGps(batch){if(!queue)throw Error('File GPS absente.');await queue.enqueue(batch);},flush,
+ return {call,pollDelay,getProjection:read,checkAfterReturn,sendCommand,async enqueueGps(batch){if(!queue)throw Error('File GPS absente.');await queue.enqueue(batch);},flush,
  async subscribe(){const user=await client.auth.getUser();if(closed)throw Error('Connexion partagée fermée.');if(user.error||!user.data?.user?.id||queue?.ownerId&&user.data.user.id!==queue.ownerId){
    readAgain=false;snapshot=null;onProjection(null);throw accountChanged();
   }
+  lastRead=null;
   channel=client.channel(`coaching:${sessionId}:${user.data.user.id}`,{config:{private:true}}).on('broadcast',{event:'version'},event=>{
   const signal=event?.payload;
   if(signal?.sessionId===sessionId&&snapshot?.id===sessionId&&Number.isSafeInteger(signal.version)&&signal.version<=snapshot.version)return;
   if(uploadingVersion!==null&&signal?.sessionId===sessionId&&signal.version===uploadingVersion){
-   if(echoTimer===null)echoTimer=setTimeout(()=>{echoTimer=null;refreshSignal();},250);
+   if(echoTimer===null)echoTimer=setTimeout(()=>{echoTimer=null;refreshSignal(signal);},250);
    return;
   }
-  clearEcho();refreshSignal();});channel.subscribe(status=>{if(['CHANNEL_ERROR','TIMED_OUT','CLOSED'].includes(status))onStatus('Suivi direct interrompu · reconnexion nécessaire.');if(status==='SUBSCRIBED')void read().catch(e=>onStatus(e.message));});return ()=>{if(channel)void client.removeChannel(channel);channel=null;};},disconnect(){draft=null;clearEcho();closed=true;readAgain=false;if(channel)void client.removeChannel(channel);channel=null;snapshot=null;onProjection(null);}};
+  clearEcho();refreshSignal(signal);});channel.subscribe(status=>{if(['CHANNEL_ERROR','TIMED_OUT','CLOSED'].includes(status))onStatus('Suivi direct interrompu · reconnexion nécessaire.');if(status==='SUBSCRIBED')void read().catch(e=>onStatus(e.message));});return ()=>{if(channel)void client.removeChannel(channel);channel=null;};},disconnect(){draft=null;clearEcho();closed=true;readAgain=false;if(channel)void client.removeChannel(channel);channel=null;snapshot=null;onProjection(null);}};
 }

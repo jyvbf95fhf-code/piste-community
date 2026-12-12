@@ -9,7 +9,9 @@ export function createCoachingRemoteController({client,onChange=()=>{},onWalking
  let lastMediaFix=null;
  let transport=null,queue=null,projection=null,status='',pending=false,gpsAttention=false,user=null,kind=null,sequence=0,segment=crypto.randomUUID(),starting=false,pendingStart=null,saving=Promise.resolve(),disposed=false,poller=null,connectionEpoch=0;
  const finalPhase=p=>['DEBRIEF','ARCHIVED','CANCELLED','INTERRUPTED','LEFT'].includes(p?.phase);
- const stopPolling=()=>{if(poller!==null)clearInterval(poller);poller=null;};
+ let deferred=null;
+ const cancelDeferred=()=>{if(deferred!==null)clearTimeout(deferred);deferred=null;};
+ const stopPolling=()=>{cancelDeferred();if(poller!==null)clearInterval(poller);poller=null;};
  const changed=()=>{if(!disposed)onChange(view());};const note=message=>{if(status===message)return;status=message;changed();};
  const canResume=()=>!disposed&&!pending&&!starting&&!!transport&&!!projection&&(
   kind==='pose'&&projection.phase==='LAYING'&&projection.role===(projection.poseRecorder??'traceur')||
@@ -52,13 +54,25 @@ export function createCoachingRemoteController({client,onChange=()=>{},onWalking
    if(busy||navigator?.onLine===false||document?.visibilityState==='hidden')return;
    if(intermediate&&(failed||!sensor.running()||lastSequence===sequence))return;
    lastSequence=sequence;busy=true;
-   void flush().then(()=>{failed=false;},()=>{failed=true;}).finally(()=>{busy=false;});
+   void flush(true).then(()=>{failed=false;},()=>{failed=true;}).finally(()=>{busy=false;});
   },2500);
  }return projection;}
- async function flush(){const target=transport;await saving;if(!target||target!==transport||disposed)return;
+ // Only postpone empty periodic reads. Never defer the GPS queue itself.
+ async function poll(target){
+  if(disposed||target!==transport||!projection||finalPhase(projection))return;
+  cancelDeferred();
+  if(navigator?.onLine===false||document?.visibilityState==='hidden')return;
+  const wait=target.pollDelay();
+  if(!wait)return target.getProjection();
+  deferred=setTimeout(()=>{
+   deferred=null;
+   void poll(target).catch(e=>{if(!disposed&&target===transport)note(e.message);});
+  },wait);
+ }
+ async function flush(periodic=false){const target=transport;await saving;if(!target||target!==transport||disposed)return;
   try{
    if(navigator?.onLine===false){await queue.retryLocal();return;}
-   const refreshed=await target.flush();if(!refreshed&&target===transport&&!disposed)await target.getProjection();}
+   const refreshed=await target.flush();if(!refreshed&&target===transport&&!disposed)await (periodic?poll(target):target.getProjection());}
   catch(e){if(target===transport&&!disposed)note(e.message);throw e;}}
  const api=createCoachingRemoteTransport({client});
  return {view,connect,gpsAlert:sensor.alert,localMediaFix:sessionId=>projection?.id===sessionId&&(projection.role==='driver'&&projection.phase==='SEARCH_RUNNING'||projection.role==='traceur'&&projection.phase==='LAYING')?lastMediaFix:null,async createSession(input,{onCreated=()=>{}}={}){const id=crypto.randomUUID();const result=await api.call({operation:'create',sessionId:id,commandId:crypto.randomUUID(),payload:input});await onCreated(result.projection);await connect(id);if(result.invitationsPending)note('Session créée, invitations en attente : demandez aux invités d’actualiser leur accueil.');return {...result.projection,invitationsPending:result.invitationsPending===true};},async joinSession(sessionId,token){await api.call({operation:'join',sessionId,token,commandId:crypto.randomUUID()});return connect(sessionId);},async listSessions(){return (await api.call({operation:'list'})).sessions;},async profile(){return api.call({operation:'profile'});},async teamContacts(){return loadCoachingTeamCatalogue(body=>api.call(body));},async exportData(body){return api.call({...body,operation:'export-data',domain:'coaching'});},
@@ -96,7 +110,7 @@ export function createCoachingRemoteController({client,onChange=()=>{},onWalking
      : ['DEBRIEF','ARCHIVED'];
     await target.sendCommand(type,payload,{beforeSend:p=>!completed.includes(p?.phase)});
    }else await target.sendCommand(type,payload);
-   note('Synchronisé');}catch(e){note(e.message);throw e;}finally{pending=false;changed();}},flush,
+   note('Synchronisé');}catch(e){note(e.message);throw e;}finally{pending=false;changed();}},flush:()=>flush(),
  destroy(){disposed=true;connectionEpoch++;sensor.destroy();stopPolling();transport?.disconnect();api.disconnect();}
  };
 }
