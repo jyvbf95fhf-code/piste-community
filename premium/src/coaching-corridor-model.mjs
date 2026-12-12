@@ -1,3 +1,4 @@
+import {alongTrack,terrainProfile,terrainLength} from './corridor-terrain.mjs';
 import {windSamples,windForPeriod} from './corridor-wind-history.mjs';
 import {computeScentCorridor} from './scent-corridor-engine.mjs';
 export const CORRIDOR_WEATHER_FIELDS=Object.freeze({wind_speed_kmh:[0,150],wind_direction_deg:[0,360],wind_gusts_kmh:[0,200],temperature_c:[-80,80],humidity_pct:[0,100],precipitation_mm:[0,1000]});
@@ -20,7 +21,7 @@ export function applyWeatherCorrection(base,patch,now=Date.now()){
 export function corridorPoseSegments(pose,now=Date.now()){
  return (Array.isArray(pose?.segments)?pose.segments:[]).filter(segment=>Array.isArray(segment)&&segment.length>=2&&segment.every((p,i)=>numeric(p?.latitude,-90,90)&&numeric(p?.longitude,-180,180)&&typeof p.timestamp==='number'&&Number.isFinite(p.timestamp)&&p.timestamp>1e12&&p.timestamp<=now&&(i===0||p.timestamp>segment[i-1].timestamp))).map(segment=>segment.map(p=>({lat:p.latitude,lon:p.longitude,recorded_at:new Date(p.timestamp).toISOString(),...(numeric(p.accuracy,0,10000)?{accuracy_m:p.accuracy}:{})})));
 }
-export function buildGpsCorridor({pose,weather,now=Date.now(),allowed=false,enabled=true,referenceAt=null}={}){
+export function buildGpsCorridor({pose,weather,terrain,now=Date.now(),allowed=false,enabled=true,referenceAt=null}={}){
  const unavailable=state=>({state,features:[],weather:null,confidence:null});
  if(!allowed)return unavailable('hidden');if(!enabled)return unavailable('off');
  const segments=corridorPoseSegments(pose,now);if(!segments.length)return unavailable('pose-unavailable');
@@ -29,11 +30,16 @@ export function buildGpsCorridor({pose,weather,now=Date.now(),allowed=false,enab
  const stale=clean.stale||!Number.isFinite(clean.observedAt)||now-clean.observedAt>7200000||clean.observedAt>now+300000;
  const until=Number.isFinite(weather.windHistoryUntil)?Math.min(now,weather.windHistoryUntil):now;
  const samples=stale||clean.manual||clean.source==='Correction manuelle'?[]:windSamples(weather.windHistory,until);
- const features=segments.map(track=>{
+ let samplesByRun;
+ if(terrain?.length){
+  try{samplesByRun=alongTrack(segments,terrainProfile(terrain,terrainLength(pose)));}
+  catch{ /* A replay can temporarily shorten the pose. Keep its original contour. */ }
+ }
+ const features=segments.map((track,index)=>{
   const trackStartedAt=referenceAt||track[0].recorded_at;
   const start=typeof trackStartedAt==='number'?trackStartedAt:Date.parse(trackStartedAt);
   const windSummary=windForPeriod(samples,start,until);
-  const result=computeScentCorridor({track,weather:clean,currentTime:new Date(now).toISOString(),trackStartedAt,windSummary});
+  const result=computeScentCorridor({track,weather:clean,currentTime:new Date(now).toISOString(),trackStartedAt,windSummary,terrainSamples:samplesByRun?.[index]});
   return {...result,windSummary};
  }).filter(r=>r.geometry);
  const levels={low:0,medium:1,high:2};const confidence=stale?'low':features.reduce((level,r)=>levels[r.confidence.level]<levels[level]?r.confidence.level:level,'high');

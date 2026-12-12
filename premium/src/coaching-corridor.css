@@ -15,3 +15,13 @@
 
 /* Archive cards have narrower maps than the live cockpit: keep the wind panel inside. */
 [data-real-map-reader][data-gps-corridor-review] .gps-corridor-info{right:0;top:calc(100% + 8px);max-height:min(240px,calc(48dvh - 145px))}
+
+.corridor-terrain{margin-top:10px;color:#eaf3f5;font-size:12px;line-height:1.45;min-width:0;max-width:100%;grid-column:1/-1}
+.corridor-terrain summary{cursor:pointer;padding:7px 0}
+.corridor-terrain label{display:block;color:#c8d7e4;margin-top:8px}
+.corridor-terrain :is(input,select,button){box-sizing:border-box;width:100%;min-height:44px;padding:8px;margin-top:4px;border:1px solid #9dbad652;border-radius:9px;color:#fff;background:#10293f;font-size:16px}
+.corridor-terrain ol{padding-left:18px;margin:6px 0}
+.corridor-terrain [role=status]{color:#ffcca0}
+.corridor-terrain[hidden],.corridor-terrain [hidden]{display:none!important}
+.coaching-scent-review .remote-scent-controls .corridor-terrain{flex:1 0 100%;box-sizing:border-box}
+.coaching-scent-review .remote-scent-controls .corridor-terrain button{white-space:normal}

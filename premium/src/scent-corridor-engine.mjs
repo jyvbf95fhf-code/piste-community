@@ -1,9 +1,10 @@
+import {factors,terrainDrift} from './corridor-terrain.mjs';
 /*
  * Native, deterministic and UI-agnostic model for the estimated scent corridor.
  * It is an explanatory geometry heuristic, never a measured position of scent.
  */
 
-export const SCENT_CORRIDOR_VERSION = '1.2';
+export const SCENT_CORRIDOR_VERSION = '1.3';
 export const SCENT_CORRIDOR_DEFAULT_ON = true;
 const EARTH_RADIUS_M = 6371008.8;
 const MAX_WIDTH_M = 500;
@@ -201,13 +202,15 @@ export function computeScentCorridor(input = {}) {
   const downwind = (effectiveDirection + 180) % 360;
   const age = ageHours ?? 0;
   const environment = input.environment || input.terrainContext?.environment || 'unknown';
-  const terrainFactor = { open: 1, mixed: .9, forest: .7, urban: .8 }[environment] ?? 1;
+  const terrainFactor = Object.hasOwn(factors,environment) ? factors[environment] : 1;
   const gustFactor = gust === null ? 1 : 1 + clamp(Math.max(0, gust - speed), 0, 80) / 180;
   const moistureFactor = humidity === null ? 1 : 1 + clamp((humidity - 50) / 200, -.2, .25);
   const rainFactor = rain === null ? 1 : 1 + clamp(rain / 80, 0, .25);
   const temperatureFactor = temperature === null ? 1 : 1 + clamp((20 - temperature) / 200, -.15, .15);
   const drift = clamp(driftSpeed * (12 + 7 * Math.sqrt(Math.max(age, .05))) * gustFactor * terrainFactor, 0, MAX_DRIFT_M);
-  const centerline = track.points.map(point => destination(point, downwind, drift));
+  const local = input.terrainSamples?.length === track.points.length
+    ? terrainDrift(input.terrainSamples, drift) : null;
+  const centerline = track.points.map((point,i) => destination(point, downwind, local?.[i] ?? drift));
   const outerWidthsM = track.points.map((_, index) => clamp((9 + speed * 1.35 + age * 3.2) * gustFactor * moistureFactor * rainFactor * temperatureFactor * (1 + index / Math.max(1, track.points.length - 1) * .12), 8, MAX_WIDTH_M));
   const innerWidthsM = outerWidthsM.map(width => clamp(width * .52, 5, MAX_WIDTH_M / 2));
   const innerBoundary = corridorBoundary(centerline, innerWidthsM);
@@ -221,7 +224,7 @@ export function computeScentCorridor(input = {}) {
   return {
     version: SCENT_CORRIDOR_VERSION,
     enabled: SCENT_CORRIDOR_DEFAULT_ON,
-    geometry: { type: 'estimated_corridor', centerline, innerBoundary, outerBoundary, downwindBearingDeg: downwind, driftM: Number(drift.toFixed(2)), environment },
+    geometry: { type: 'estimated_corridor', centerline, innerBoundary, outerBoundary, downwindBearingDeg: downwind, driftM: local ? null : Number(drift.toFixed(2)), environment, ...(local ? {terrainDriftM:local,terrainSource:"manual-simulation"} : {}) },
     centerline,
     innerBoundary,
     outerBoundary,

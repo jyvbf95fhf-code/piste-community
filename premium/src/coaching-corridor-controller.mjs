@@ -1,3 +1,4 @@
+import {terrainPanel} from './corridor-terrain-panel.mjs';
 import {windSamples} from './corridor-wind-history.mjs';
 import {selectCorridorWeather} from './session-weather-history.mjs';
 import {buildGpsCorridor,corridorPoseSegments,applyWeatherCorrection,cleanCorridorWeather,CORRIDOR_WEATHER_FIELDS} from './coaching-corridor-model.mjs';
@@ -19,6 +20,8 @@ export function createGpsCorridorController({root,map,L,getSource,weatherService
  const alive=()=>!disposed&&root.isConnected!==false;
  const save=()=>{try{if(sessionId)storage?.setItem(key,JSON.stringify({version:1,enabled,manual}));}catch{}};
  const text=value=>{const target=root.querySelector?.('[data-corridor-status]');if(target)target.textContent=value;};
+ const coaching=()=>allowed()&&!root.dataset.gpsCorridorGuestSource&&root.dataset.gpsCorridorBasis!=='ops-recorded-path'&&['pose','search'].includes(root.dataset.gpsKind);
+ const panel=coaching()?terrainPanel(root,paint):null;
  function paint(){
   if(!alive())return;
   const referenceAt=root.dataset.gpsCorridorReferenceAt||null,ops=root.dataset.gpsCorridorBasis==='ops-recorded-path',ageMissing=ops&&(!referenceAt||!Number.isFinite(Date.parse(referenceAt))||Date.parse(referenceAt)>clock());
@@ -27,7 +30,9 @@ export function createGpsCorridorController({root,map,L,getSource,weatherService
   const archived=historicalReview()?selectCorridorWeather(history,reviewAt,snapshot):null;
   const recorded=ops||root.dataset.gpsCorridorGuestSource?selectCorridorWeather([],reviewAt,snapshot):null;
   const liveWeather=manual||recorded||(automatic&&{...automatic,windHistory});
-  const result=historicalReview()?buildGpsCorridor({pose:source,weather:archived,allowed:allowed(),enabled,now:Number.isFinite(reviewAt)?reviewAt+1000:clock()}):ageMissing&&!recorded&&allowed()&&enabled?{state:'age-unavailable',features:[],weather:null,confidence:null}:buildGpsCorridor({pose:getSource(),weather:liveWeather,allowed:allowed(),enabled,now:recorded&&!manual?reviewAt+1000:clock(),referenceAt:ops?referenceAt:null});layer.clearLayers();
+  const terrain=coaching()?panel?.profile():null;
+  const result=historicalReview()?buildGpsCorridor({pose:source,terrain,weather:archived,allowed:allowed(),enabled,now:Number.isFinite(reviewAt)?reviewAt+1000:clock()}):ageMissing&&!recorded&&allowed()&&enabled?{state:'age-unavailable',features:[],weather:null,confidence:null}:buildGpsCorridor({pose:source,terrain,weather:liveWeather,allowed:allowed(),enabled,now:recorded&&!manual?reviewAt+1000:clock(),referenceAt:ops?referenceAt:null});layer.clearLayers();
+  panel?.update(source,coaching()&&result.state==='available');
   if(result.state==='available')for(const feature of result.features){
    for(const [boundary,opacity] of [['outerBoundary',.09],['innerBoundary',.18]])L.polygon(feature[boundary].map(p=>[p.lat,p.lon]),{...(pane?{pane}:{}),color:'#bca7ef',weight:1,opacity:.45,fillColor:'#bca7ef',fillRule:'nonzero',fillOpacity:opacity,interactive:false}).addTo(layer);
   }
@@ -40,7 +45,7 @@ export function createGpsCorridorController({root,map,L,getSource,weatherService
    const basis=combined===0?'Vent ponctuel':combined===result.features.length?'Vents pondérés dans le temps':'Vents pondérés selon la couverture';
    const confidence={high:'élevée',medium:'moyenne',low:'faible'}[result.confidence];
    const hour=Number.isFinite(current.observedAt)?new Date(current.observedAt).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}):'heure inconnue';
-   text(`Couloir ${historicalReview()?'historique estimé':'estimé'} · qualité des données ${confidence}. ${current.source==='Correction manuelle'?'Correction manuelle':'Météo modélisée · Open-Meteo'} · ${hour}${result.weather.stale?' · donnée ancienne':''}. ${basis} · relevé de ${current.wind_direction_deg}° · ${current.wind_speed_kmh} km/h.${ops?' Calcul autour du trajet GPS du binôme ; trajectoire de la personne recherchée inconnue.':''}`);
+   text(`${result.features.some(f=>f.geometry.terrainDriftM)?'Simulation terrain · ':''}Couloir ${historicalReview()?'historique estimé':'estimé'} · qualité des données ${confidence}. ${current.source==='Correction manuelle'?'Correction manuelle':'Météo modélisée · Open-Meteo'} · ${hour}${result.weather.stale?' · donnée ancienne':''}. ${basis} · relevé de ${current.wind_direction_deg}° · ${current.wind_speed_kmh} km/h.${ops?' Calcul autour du trajet GPS du binôme ; trajectoire de la personne recherchée inconnue.':''}`);
   }else if(historicalReview()){text(!allowed()?labels.hidden:!enabled?'Couloir historique masqué.':archived?'Couloir historique indisponible : le relevé archivé ne contient pas de vent exploitable pour cette pose.':'Couloir historique indisponible : aucun relevé de vent exploitable et daté de la séance n’est archivé. La pose GPS reste consultable.');}
   else text(result.state==='weather-unavailable'&&!automaticAuthorized?'Météo automatique inactive · renseignez les conditions manuellement.':labels[result.state]);
   const f=form();if(f){f.hidden=!allowed()||historicalReview();if(!f.contains?.(root.ownerDocument?.activeElement))for(const input of f.querySelectorAll?.('[data-corridor-field]')||[])input.value=current?.[input.name]??'';}
@@ -63,5 +68,5 @@ export function createGpsCorridorController({root,map,L,getSource,weatherService
  const submit=event=>{const f=event.target.closest?.('[data-corridor-form]');if(!f)return;event.preventDefault();try{const patch=Object.fromEntries([...f.querySelectorAll('[data-corridor-field]')].map(input=>[input.name,input.value]));correct(patch);}catch(error){text(error.message);}};
  root.addEventListener?.('click',click);root.addEventListener?.('submit',submit);
  const timer=schedule(()=>{void update();},60000);
- return {update,setEnabled,correct,useAutomatic,weather:()=>automatic,dispose(){disposed=true;generation++;cancel(timer);layer.clearLayers();layer.remove?.();root.removeEventListener?.('click',click);root.removeEventListener?.('submit',submit);}};
+ return {update,setEnabled,correct,useAutomatic,weather:()=>automatic,dispose(){panel?.remove();disposed=true;generation++;cancel(timer);layer.clearLayers();layer.remove?.();root.removeEventListener?.('click',click);root.removeEventListener?.('submit',submit);}};
 }
