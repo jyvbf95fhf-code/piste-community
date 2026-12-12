@@ -8,6 +8,11 @@ export function createOperationalGpsController({getContext,getStore,render=()=>{
  let bound=null,lastPosition=null,lastReceived=null,status='idle',wake='unavailable',timer=null;
  const same=c=>bound&&ownsOperationalGps(c)&&c.mission.id===bound.missionId&&c.user.user_id===bound.ownerId;
  const changed=()=>render();
+ const retrySave=()=>getStore()?.retryLocalSave?.();
+ const win=document?.defaultView;
+ win?.addEventListener('online',retrySave);
+ win?.addEventListener('pagehide',retrySave);
+ document?.addEventListener('visibilitychange',retrySave);
  function gap(){const c=getContext();if(bound&&c?.user?.user_id===bound.ownerId){const mission=getStore().get(bound.missionId);if(mission?.gpsOwnerId===bound.ownerId)getStore().gapGpsTrack(bound.missionId);}}
  function stop(){sensor.stop();if(timer!==null)cancel(timer);timer=null;bound=null;lastPosition=null;lastReceived=null;}
  const sensor=createGpsSensor({clock,navigator,document,canResume(){const c=getContext();return same(c)&&c.mission.status==='En cours'&&c.mission.trackingState==='active';},onFix(position){const c=getContext();if(!same(c)){stop();return;}const now=clock(),fix=normalizeGpsFix(position,now);if(fix&&lastPosition&&fix.timestamp<=lastPosition.timestamp)return;
@@ -22,6 +27,10 @@ export function createOperationalGpsController({getContext,getStore,render=()=>{
   seed(){const c=getContext();if(same(c)&&lastPosition&&c.mission.status==='En cours')getStore().appendGpsPoint(c.mission.id,lastPosition);},
   reconcile(){if(bound&&!same(getContext())){gap();stop();}},
   pause(){gap();stop();status='hidden';},
-  dispose(){gap();stop();sensor.destroy();}
+  dispose(){gap();stop();sensor.destroy();
+   win?.removeEventListener('online',retrySave);
+   win?.removeEventListener('pagehide',retrySave);
+   document?.removeEventListener('visibilitychange',retrySave);
+  }
  };
 }

@@ -7,7 +7,7 @@ export function opsLiveProjection(r){
  for(const p of r.points||[]){if(segment!==p.segmentId){segments.push([]);segment=p.segmentId;}segments.at(-1).push({latitude:p.latitude,longitude:p.longitude,accuracy:p.accuracy,timestamp:Date.parse(p.capturedAt),receivedAt:Date.parse(p.capturedAt)});}
  const m=r.metadata||{};return {sessionId:r.id,sessionType:'ops',role:'ops_trace_observer',roleLabel:'Observateur de trace OPS',readOnly:true,canAct:false,ended:r.closed===true||m.state==='Fin de piste',status:r.closed===true||m.state==='Fin de piste'?'ended':'active',state:m.state,missionFinished:r.missionFinished===true,outcome:r.outcome??null,dogName:m.dogName??null,handlerName:m.handlerName??null,events:m.events||[],trackAge:m.trackAge??null,trackingSeconds:m.trackingSeconds??null,distance:r.distanceM,corridor:null,lastPositionAt:Date.parse(r.lastPositionAt),gpsTrack:{provenance:'device-geolocation',phase:r.closed?'finished':'recording',segments,distanceM:r.distanceM},trace:[]};
 }
-export function createOpsLiveRemote({ownerId,storage,call,locks=globalThis.navigator?.locks,clock=Date.now,onChange=()=>{}}={}){
+export function createOpsLiveRemote({ownerId,storage,call,locks=globalThis.navigator?.locks,online=()=>globalThis.navigator?.onLine!==false,clock=Date.now,onChange=()=>{}}={}){
  if(!uuid(ownerId)||!storage||typeof call!=='function')throw Error('Identité et stockage OPS requis.');
  const key='piste-v2-ops-live-remote:'+ownerId;let saved={ownerId,missions:{}};
  const raw=storage.getItem(key);if(raw!==null){saved=JSON.parse(raw);if(saved.ownerId!==ownerId||!saved.missions||typeof saved.missions!=='object')throw Error('Stockage OPS illisible : original conservé.');}
@@ -15,7 +15,9 @@ export function createOpsLiveRemote({ownerId,storage,call,locks=globalThis.navig
  const save=()=>storage.setItem(key,JSON.stringify(saved));
  const active=()=>{if(disposed)throw Error('Suivi OPS fermé.');};
  const pausedError=()=>Object.assign(Error('Synchronisation Live en pause après plusieurs échecs. Réessayez manuellement.'),{retryPaused:true});
- const send=async body=>{active();if(retryPaused)throw pausedError();const requestKey=JSON.stringify([body.operation,body.id||'',body.type||'']);try{const result=await call(body);active();failures.delete(requestKey);return result;}catch(error){if(disposed)throw error;if(![400,401,403,404].includes(error.status)){const count=(failures.get(requestKey)||0)+1;failures.set(requestKey,count);if(count>=3){retryPaused=true;connection='paused';for(const [id,p] of projections)if(!p.ended)projections.set(id,{...p,activity:{state:'disconnected',label:'Synchronisation en pause · dernière réception conservée'}});onChange();}}throw error;}};
+ const send=async body=>{active();if(retryPaused)throw pausedError();
+  if(!online())throw Error('Réseau indisponible.');
+  const requestKey=JSON.stringify([body.operation,body.id||'',body.type||'']);try{const result=await call(body);active();failures.delete(requestKey);return result;}catch(error){if(disposed)throw error;if(online()&&![400,401,403,404].includes(error.status)){const count=(failures.get(requestKey)||0)+1;failures.set(requestKey,count);if(count>=3){retryPaused=true;connection='paused';for(const [id,p] of projections)if(!p.ended)projections.set(id,{...p,activity:{state:'disconnected',label:'Synchronisation en pause · dernière réception conservée'}});onChange();}}throw error;}};
  const view=()=>({connection,retryPaused,sessions:structuredClone(sessions.map(s=>({...s,ended:projections.get(s.id)?.ended===true}))),notifications:structuredClone(notices),invitations:structuredClone(invitations),directory:structuredClone(directory)});
  async function read(id){const result=await send({operation:'head',id});if(!result)throw Object.assign(Error('Accès refusé.'),{status:403});return result;}
  async function readTrack(item,previous=null){
@@ -78,7 +80,11 @@ export function createOpsLiveRemote({ownerId,storage,call,locks=globalThis.navig
  }
 
  async function sync(mission,policy){
-  active();let state=saved.missions[mission.id];if(state?.ending)return finishBroadcast(mission.id);
+  active();
+  // OPS stores the whole track locally. Avoid queuing repeated copies
+  // during a known outage. Explicit stop and revocation still persist.
+  if(!online()&&policy.share_live&&mission.status==='En cours')return;
+  let state=saved.missions[mission.id];if(state?.ending)return finishBroadcast(mission.id);
   if(state){state.policy={share_live:policy.share_live===true,notify_observers:policy.notify_observers!==false,projectionOptions:structuredClone(policy.projectionOptions||{})};save();}
   if(!policy.share_live){if(state&&!state.stopped){if(state.pending?.type!=='stop-sharing'){if(state.pending){state.retainedPending=state.pending;state.pending=null;save();}try{state.version=(await read(state.id)).version;}catch(e){if(e.status!==403)throw e;state.stopped=true;if(state.version===-1)state.id=null;save();return;}}await command(state,'stop-sharing',{});state.stopped=true;save();}return;}
   if(mission.status!=='En cours'&&!state)return;

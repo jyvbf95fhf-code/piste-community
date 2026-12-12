@@ -22,25 +22,43 @@ export function createCoachingRemoteController({client,onChange=()=>{},onWalking
    try{onWalkingFix(projection.id,fix,position.coords.heading,position.coords.speed);}catch{/* A map failure must not interrupt GPS recording. */}
   }if(kind==='search'&&projection?.role==='driver'||kind==='pose'&&projection?.role==='traceur')lastMediaFix=fix;position={timestamp:position.timestamp,coords:{latitude:position.coords.latitude,longitude:position.coords.longitude,accuracy:position.coords.accuracy}};
   if(pendingStart&&!starting){const command=pendingStart,epoch=connectionEpoch,target=transport;pendingStart=null;starting=true;saving=saving.then(async()=>{if(disposed||epoch!==connectionEpoch)return;try{await target.sendCommand(command,{fix:position,segmentId:segment});if(disposed||epoch!==connectionEpoch)return;starting=false;pending=false;note(sensor.running()?'GPS réel · synchronisé':'GPS suspendu : reprise explicite nécessaire.');if(weatherService){const weatherKind=command==='start-pose'?'pose':'search';void weatherService.get(position.coords).then(weather=>{if(weather&&!disposed&&epoch===connectionEpoch)return target.sendCommand('capture-weather',{kind:weatherKind,weather});}).catch(()=>{});}}catch(e){if(disposed||epoch!==connectionEpoch)return;sensor.stop();starting=false;pending=false;note(e.message);}});return;}
-  if(kind&&transport&&(['LAYING','SEARCH_RUNNING'].includes(projection?.phase)||starting)){const point={timestamp:position.timestamp,coords:{latitude:position.coords.latitude,longitude:position.coords.longitude,accuracy:position.coords.accuracy},capturedAt:Date.now(),segmentId:segment,sequence:++sequence};saving=saving.then(()=>['LAYING','SEARCH_RUNNING'].includes(projection?.phase)?queue.appendPoint(kind,point):undefined).catch(e=>{sensor.stop();note('Sauvegarde locale impossible : '+e.message);});}
+  if(kind&&transport&&(['LAYING','SEARCH_RUNNING'].includes(projection?.phase)||starting)){const point={timestamp:position.timestamp,coords:{latitude:position.coords.latitude,longitude:position.coords.longitude,accuracy:position.coords.accuracy},capturedAt:Date.now(),segmentId:segment,sequence:++sequence};
+   // Bind a fix at capture time. Navigation clears projection before the
+   // promise chain runs, and the next session has its own queue.
+   const destination=queue,recording=kind,epoch=connectionEpoch,confirmed=['LAYING','SEARCH_RUNNING'].includes(projection?.phase);
+   saving=saving.then(()=>{
+    if(confirmed||epoch===connectionEpoch&&['LAYING','SEARCH_RUNNING'].includes(projection?.phase))
+     return destination.appendPoint(recording,point);
+   }).catch(e=>{
+    if(epoch!==connectionEpoch||disposed)return;
+    sensor.stop();gpsAttention=true;note('Écriture GPS en attente. Gardez cette page ouverte. '+e.message);
+   });}
  }});
  const view=()=>({projection:projection?structuredClone(projection):null,status,pending,gpsRunning:sensor.running(),gpsAlert:sensor.alert()});
- async function connect(sessionId){if(disposed)throw Error('Connexion partagée fermée.');const epoch=++connectionEpoch;const active=()=>{if(disposed||epoch!==connectionEpoch)throw Error('Connexion fermée ou remplacée.');};sensor.stop();lastMediaFix=null;pendingStart=null;starting=false;pending=false;gpsAttention=false;kind=null;status='';stopPolling();transport?.disconnect();const result=await client.auth.getUser();active();if(result.error||!result.data.user)throw Error('Connexion requise.');user=result.data.user;queue=createCoachingRemoteQueue({storage,userId:user.id,sessionId});transport=createCoachingRemoteTransport({client,queue,sessionId,onProjection:p=>{projection=p;if(p){sequence=Math.max(sequence,p.recorderSequence||0);if(finalPhase(p)){sensor.stop();stopPolling();}
+ async function connect(sessionId){if(disposed)throw Error('Connexion partagée fermée.');const epoch=++connectionEpoch;const active=()=>{if(disposed||epoch!==connectionEpoch)throw Error('Connexion fermée ou remplacée.');};sensor.stop();lastMediaFix=null;pendingStart=null;starting=false;pending=false;gpsAttention=false;kind=null;status='';stopPolling();transport?.disconnect();
+  if(queue){
+   const previous=queue;
+   await saving;active();
+   await previous.retryLocal();active();
+  }
+  const result=await client.auth.getUser();active();if(result.error||!result.data.user)throw Error('Connexion requise.');user=result.data.user;queue=createCoachingRemoteQueue({storage,userId:user.id,sessionId});transport=createCoachingRemoteTransport({client,queue,sessionId,online:()=>navigator?.onLine!==false,onProjection:p=>{projection=p;if(p){sequence=Math.max(sequence,p.recorderSequence||0);if(finalPhase(p)){sensor.stop();stopPolling();}
     else if(kind&&!starting&&!pendingStart&&
      (kind==='pose'&&(p.phase!=='LAYING'||p.role!==(p.poseRecorder??'traceur'))||
-      kind==='search'&&(p.phase!=='SEARCH_RUNNING'||p.role!=='driver')))sensor.stop();}else{sensor.stop();stopPolling();}changed();},onStatus:message=>{if(message==='Synchronisé'&&(pending||gpsAttention))return;note(message);}});await transport.getProjection();active();const pendingBatches=await queue.listPending();active();sequence=Math.max(sequence,...pendingBatches.flatMap(b=>b.points.map(p=>p.sequence)));await transport.subscribe();active();if(!finalPhase(projection)){
+      kind==='search'&&(p.phase!=='SEARCH_RUNNING'||p.role!=='driver')))sensor.stop();}else{sensor.stop();stopPolling();}changed();},onStatus:message=>{if(message==='Synchronisé'&&(pending||gpsAttention))return;note(message);}});await transport.getProjection();active();const pendingBatches=await queue.listPending();active();for(const batch of pendingBatches)for(const point of batch.points)sequence=Math.max(sequence,point.sequence);await transport.subscribe();active();if(!finalPhase(projection)){
   // Keep the five-second fallback. Only use the intermediate tick for new fixes.
   let intermediate=false,lastSequence=sequence,busy=false,failed=false;
   poller=setInterval(()=>{
    intermediate=!intermediate;
-   if(busy||document?.visibilityState==='hidden')return;
+   if(busy||navigator?.onLine===false||document?.visibilityState==='hidden')return;
    if(intermediate&&(failed||!sensor.running()||lastSequence===sequence))return;
    lastSequence=sequence;busy=true;
    void flush().then(()=>{failed=false;},()=>{failed=true;}).finally(()=>{busy=false;});
   },2500);
  }return projection;}
  async function flush(){const target=transport;await saving;if(!target||target!==transport||disposed)return;
-  try{const refreshed=await target.flush();if(!refreshed&&target===transport&&!disposed)await target.getProjection();}
+  try{
+   if(navigator?.onLine===false){await queue.retryLocal();return;}
+   const refreshed=await target.flush();if(!refreshed&&target===transport&&!disposed)await target.getProjection();}
   catch(e){if(target===transport&&!disposed)note(e.message);throw e;}}
  const api=createCoachingRemoteTransport({client});
  return {view,connect,gpsAlert:sensor.alert,localMediaFix:sessionId=>projection?.id===sessionId&&(projection.role==='driver'&&projection.phase==='SEARCH_RUNNING'||projection.role==='traceur'&&projection.phase==='LAYING')?lastMediaFix:null,async createSession(input,{onCreated=()=>{}}={}){const id=crypto.randomUUID();const result=await api.call({operation:'create',sessionId:id,commandId:crypto.randomUUID(),payload:input});await onCreated(result.projection);await connect(id);if(result.invitationsPending)note('Session créée, invitations en attente : demandez aux invités d’actualiser leur accueil.');return {...result.projection,invitationsPending:result.invitationsPending===true};},async joinSession(sessionId,token){await api.call({operation:'join',sessionId,token,commandId:crypto.randomUUID()});return connect(sessionId);},async listSessions(){return (await api.call({operation:'list'})).sessions;},async profile(){return api.call({operation:'profile'});},async teamContacts(){return loadCoachingTeamCatalogue(body=>api.call(body));},async exportData(body){return api.call({...body,operation:'export-data',domain:'coaching'});},
@@ -54,7 +72,8 @@ export function createCoachingRemoteController({client,onChange=()=>{},onWalking
    return latest?.id===sessionId&&!finalPhase(latest)&&unread.length>0&&unread.every(message=>seen.has(String(message.id)));
   }});
  },
- async command(type,payload={}){if(!transport)throw Error('Session requise.');pending=true;changed();try{if(['finish-pose','finish-search','cancel','interrupt','leave'].includes(type))sensor.stop();await saving;
+ async command(type,payload={}){const target=transport;if(!transport)throw Error('Session requise.');pending=true;changed();try{if(['finish-pose','finish-search','cancel','interrupt','leave'].includes(type))sensor.stop();await saving;
+   if(disposed||target!==transport)throw Error('Séance remplacée.');
    if(type==='return-later'){
     await transport.sendCommand('send-message',{text:RETURN_LATER_MESSAGE},{beforeSend:p=>{
      if(p?.phase!=='TRACK_FINISHED'||p.role!==(p.poseRecorder??'traceur'))throw Error('La session n’est plus en attente de mise en place. Actualisez avant de continuer.');
@@ -69,7 +88,14 @@ export function createCoachingRemoteController({client,onChange=()=>{},onWalking
      if(projection?.approachPhase===from)await transport.sendCommand(command);
     }
     if(projection?.approachPhase!=='ready')throw Error('Départ non confirmé : actualisez la session puis réessayez.');
-   }else await transport.sendCommand(type,payload);
+   }else if(type==='finish-pose'||type==='finish-search'){
+    // The server may have committed the finish before the response was lost.
+    // Only the fresh projection from this session can confirm that transition.
+    const completed=type==='finish-pose'
+     ? ['TRACK_FINISHED','LAYING_WAIT','SEARCH_READY','SEARCH_RUNNING','DEBRIEF','ARCHIVED']
+     : ['DEBRIEF','ARCHIVED'];
+    await target.sendCommand(type,payload,{beforeSend:p=>!completed.includes(p?.phase)});
+   }else await target.sendCommand(type,payload);
    note('Synchronisé');}catch(e){note(e.message);throw e;}finally{pending=false;changed();}},flush,
  destroy(){disposed=true;connectionEpoch++;sensor.destroy();stopPolling();transport?.disconnect();api.disconnect();}
  };

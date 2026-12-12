@@ -106,7 +106,7 @@ export function createOperationalMissionStore({
 } = {}) {
   const records = new Map();
   const persistenceKey=ownerId?'piste-v2-ops-gps:'+ownerId:null;
-  let localBlocked=false,lastSaved=null,persistenceError='',cloudBlocked=false;
+  let retryNeeded=false,localBlocked=false,lastSaved=null,persistenceError='',cloudBlocked=false;
   const cloudKey=ownerId?'piste-v2-ops-cloud:'+ownerId:null;
   function readCloudCopies(){
     if(!storage)throw Error('Stockage local indisponible.');
@@ -149,6 +149,7 @@ export function createOperationalMissionStore({
   function requireLocalStorageIntegrity(){if(localBlocked)throw Error(persistenceError);}
   function persist(){
     if(!persistenceKey||localBlocked)return;
+    retryNeeded=false;
     const missions=[...records.values()].filter(m=>!m.cloudReadOnly&&m.ownerUserId===ownerId);
 
     try{
@@ -161,12 +162,13 @@ export function createOperationalMissionStore({
           return;
         }
         storage.setItem(persistenceKey,json);
+        if(storage.getItem(persistenceKey)!==json)throw Error('Écriture GPS non confirmée.');
         lastSaved=json;
         personalChanged(ownerId);
       }
       persistenceError='';
     }
-    catch{persistenceError='Sauvegarde locale indisponible · gardez cette page ouverte.';}
+    catch{retryNeeded=true;persistenceError='Sauvegarde locale indisponible · gardez cette page ouverte.';}
   }
 
   const isoNow = () => new Date(clock()).toISOString();
@@ -551,6 +553,7 @@ export function createOperationalMissionStore({
       const event={id:mission.id+'-event-'+sequence,sequence,type,note:optionalText(note),point:fix?{...fix,space:'wgs84',provenance:'phone_gps'}:null,elapsedMs:trackingElapsedMs(mission),timeLabel:new Date(at).toISOString(),occurredAt:at,trackAge:reference?{...calculateTrackAge(reference.at,at,reference.source),provenance:'calculated'}:null};
       mission.events.push(event);appendJournal(mission,'terrain_event',{eventId:event.id});return snapshot(mission);
     },
+    retryLocalSave(){if(retryNeeded)persist();},
     persistenceWarning(){return persistenceError;},
 
     start: startTracking,
