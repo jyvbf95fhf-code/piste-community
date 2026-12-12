@@ -17,6 +17,11 @@ export function createCoachingRemoteTransport({client,queue=null,sessionId=null,
       value.acknowledgedVersion<1||value.acknowledgedVersion>p.version))
     throw Error('Enregistrement GPS non confirmé. Points conservés sur cet appareil.');
   }
+  if(body.type==='send-message'&&(
+    value?.projection?.id!==sessionId||!Number.isSafeInteger(value.projection.version)||
+    !Number.isSafeInteger(value.acknowledgedVersion)||value.acknowledgedVersion<1||
+    value.acknowledgedVersion>value.projection.version))
+   throw Error('Envoi non confirmé. Réessayez le même message.');
   if(value.projection)accept(value.projection);return value;}
  // Share overlapping reads, but a broadcast received mid-read needs one fresh
  // trailing snapshot: a final-phase session no longer has a polling fallback.
@@ -85,7 +90,25 @@ export function createCoachingRemoteTransport({client,queue=null,sessionId=null,
   if(reading)await reading;
   return read();
  }
- return {call,getProjection:read,checkAfterReturn,async sendCommand(type,payload={},{beforeSend}={}){await flush();const commandId=crypto.randomUUID();for(let attempt=0;;attempt++){await read();if(beforeSend?.(snapshot)===false)return {projection:structuredClone(snapshot)};try{return await call({operation:'command',sessionId,commandId,expectedVersion:snapshot.version,type,payload});}catch(error){if(error.status!==409||attempt>=1)throw error;}}},async enqueueGps(batch){if(!queue)throw Error('File GPS absente.');await queue.enqueue(batch);},flush,
+ // The server identifies commands by session, author and UUID. Retain the
+ // same ID for a manual retry only while that draft is unconfirmed.
+ let draft=null;
+ function sendCommand(type,payload={},options={}){
+  if(type!=='send-message')return perform(type,payload,options,crypto.randomUUID());
+  if(draft?.pending){
+   if(draft.text===payload.text)return draft.pending;
+   return Promise.reject(Error('Un message est déjà en cours d’envoi.'));
+  }
+  if(!draft||draft.text!==payload.text)draft={text:payload.text,id:crypto.randomUUID()};
+  const entry=draft;
+  entry.pending=perform(type,payload,options,entry.id).then(result=>{
+   if(draft===entry)draft=null;
+   return result;
+  }).finally(()=>{entry.pending=null;});
+  return entry.pending;
+ }
+ async function perform(type,payload,{beforeSend},commandId){await flush();for(let attempt=0;;attempt++){await read();if(beforeSend?.(snapshot)===false)return {projection:structuredClone(snapshot)};try{return await call({operation:'command',sessionId,commandId,expectedVersion:snapshot.version,type,payload});}catch(error){if(error.status!==409||attempt>=1)throw error;}}}
+ return {call,getProjection:read,checkAfterReturn,sendCommand,async enqueueGps(batch){if(!queue)throw Error('File GPS absente.');await queue.enqueue(batch);},flush,
  async subscribe(){const user=await client.auth.getUser();if(closed)throw Error('Connexion partagée fermée.');if(user.error||!user.data?.user?.id||queue?.ownerId&&user.data.user.id!==queue.ownerId){
    readAgain=false;snapshot=null;onProjection(null);throw accountChanged();
   }
@@ -96,5 +119,5 @@ export function createCoachingRemoteTransport({client,queue=null,sessionId=null,
    if(echoTimer===null)echoTimer=setTimeout(()=>{echoTimer=null;refreshSignal();},250);
    return;
   }
-  clearEcho();refreshSignal();});channel.subscribe(status=>{if(['CHANNEL_ERROR','TIMED_OUT','CLOSED'].includes(status))onStatus('Suivi direct interrompu · reconnexion nécessaire.');if(status==='SUBSCRIBED')void read().catch(e=>onStatus(e.message));});return ()=>{if(channel)void client.removeChannel(channel);channel=null;};},disconnect(){clearEcho();closed=true;readAgain=false;if(channel)void client.removeChannel(channel);channel=null;snapshot=null;onProjection(null);}};
+  clearEcho();refreshSignal();});channel.subscribe(status=>{if(['CHANNEL_ERROR','TIMED_OUT','CLOSED'].includes(status))onStatus('Suivi direct interrompu · reconnexion nécessaire.');if(status==='SUBSCRIBED')void read().catch(e=>onStatus(e.message));});return ()=>{if(channel)void client.removeChannel(channel);channel=null;};},disconnect(){draft=null;clearEcho();closed=true;readAgain=false;if(channel)void client.removeChannel(channel);channel=null;snapshot=null;onProjection(null);}};
 }

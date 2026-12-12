@@ -105,14 +105,23 @@ async function request(state,action,kind=state.kind){
   body:JSON.stringify({sessionId:state.sessionId,kind,sessionType:state.sessionType,surface,action,connected:!!state.room&&kind==='camera'}),signal:AbortSignal.timeout(18000)});
 }
 
+function detachVideo(state){
+ const track=state.videoTrack,media=state.media;
+ state.videoTrack=null;state.media=null;
+ if(media){
+  try{track?.detach?.(media);}catch{}
+  media.remove();
+ }
+}
+
 async function close(state,message=''){
  state.attempt++;
  clearInterval(state.timer);
  state.timer=null;
  const room=state.room;
  state.room=null;
- state.media?.remove();
- state.media=null;
+ detachVideo(state);
+ state.reconnecting=false;
  state.cameraTrack=null;
  state.expanded=false;
  state.busy=false;
@@ -123,8 +132,10 @@ async function close(state,message=''){
 
 function showTrack(state,track){
  if(current!==state||!state.room||track.kind!=='video')return;
- state.media?.remove();
+ if(state.videoTrack===track)return;
+ detachVideo(state);
  const video=track.attach();
+ state.videoTrack=track;
  video.muted=true;
  video.playsInline=true;
  video.autoplay=true;
@@ -150,17 +161,42 @@ async function join(state){
   }
   if(!response.ok)throw Error('Accès vidéo indisponible.');
   const {url,token}=await response.json();
-  const {Room,RoomEvent}=await import(sdkUrl);
+  const {Room,RoomEvent}=await state.loadSdk();
   if(!active())return;
   const room=new Room({adaptiveStream:true,stopLocalTrackOnUnpublish:true});
   state.room=room;
-  room.on(RoomEvent.TrackSubscribed,track=>showTrack(state,track));
+  const connected=()=>active()&&state.room===room;
+  let checking=false,checkAgain=false;
+  async function verify(){
+   if(!connected())return;
+   if(checking){checkAgain=true;return;}
+   checking=true;
+   try{
+    const response=await request(state,'check');
+    if(!connected())return;
+    if(!response.ok){await close(state,'Accès à la vidéo interrompu.');return;}
+    if(state.reconnecting&&!checkAgain){
+     state.reconnecting=false;
+     state.message=state.media?(state.kind==='camera'?'Caméra active · vidéo diffusée, micro coupé':'Vidéo en direct'):'En attente d’une caméra en direct.';
+     paint(state);
+    }
+   }catch{if(connected())await close(state,'Connexion vidéo interrompue.');}
+   finally{checking=false;if(checkAgain&&connected()){checkAgain=false;void verify();}}
+  }
+  const recovering=()=>{
+   if(!connected()||state.reconnecting)return;
+   state.reconnecting=true;state.message='Reconnexion vidéo en cours…';paint(state);
+  };
+  room.on(RoomEvent.Reconnecting,recovering);
+  if(RoomEvent.SignalReconnecting)room.on(RoomEvent.SignalReconnecting,recovering);
+  room.on(RoomEvent.Reconnected,()=>{if(connected())void verify();});
+  room.on(RoomEvent.TrackSubscribed,track=>{if(connected())showTrack(state,track);});
   room.on(RoomEvent.TrackUnsubscribed,track=>{
-   if(state.room!==room||track.kind!=='video')return;
-   state.media?.remove();state.media=null;state.expanded=false;state.broadcasting=false;state.message='En attente d’une caméra en direct.';paint(state);
+   if(!connected()||state.videoTrack!==track)return;
+   detachVideo(state);state.expanded=false;state.broadcasting=false;state.message='En attente d’une caméra en direct.';paint(state);
   });
   room.on(RoomEvent.Disconnected,reason=>{
-   if(state.room===room&&!state.busy)void close(state,'Vidéo interrompue'+(Number.isInteger(reason)?' · code LiveKit '+reason:'')+'.');
+   if(connected())void close(state,'Vidéo interrompue'+(Number.isInteger(reason)?' · code LiveKit '+reason:'')+'.');
   });
   await room.connect(url,token);
   if(!active()){await room.disconnect();return;}
@@ -181,12 +217,7 @@ async function join(state){
    }
   }else if(!state.media)state.message='En attente d’une caméra en direct.';
   state.busy=false;paint(state);
-  state.timer=setInterval(async()=>{
-   try{
-    const response=await request(state,'check');
-    if(active()&&!response.ok)await close(state,'Accès à la vidéo interrompu.');
-   }catch{if(active())await close(state,'Connexion vidéo interrompue.');}
-  },20000);
+  if(connected())state.timer=setInterval(verify,20000);
  }catch(error){
   if(!active())return;
   const detail=String(error?.message||'');
@@ -204,7 +235,7 @@ export function matchesLiveViewer(slot,nextSlot,ownerId){
  return current?.kind==='viewer'&&!!current.media&&current.slot===slot&&videoSlotKey(nextSlot,ownerId)===current.key;
 }
 
-export function syncCoachingVideo(document,{ownerId,getAccessToken,requestVideo}={}){
+export function syncCoachingVideo(document,{ownerId,getAccessToken,requestVideo,loadSdk=()=>import(sdkUrl)}={}){
  const slot=ownerId&&document.querySelector('[data-coaching-video]');
  const key=videoSlotKey(slot,ownerId);
  if(current?.key===key&&key){
@@ -213,7 +244,7 @@ export function syncCoachingVideo(document,{ownerId,getAccessToken,requestVideo}
  }
  if(current){const previous=current;current=null;clearInterval(previous.statusTimer);void close(previous);}
  if(!slot)return;
- const state={key,slot,getAccessToken,requestVideo,kind:slot.dataset.coachingVideo,sessionId:slot.dataset.videoSession,sessionType:slot.dataset.videoType,surface:slot.dataset.videoSurface,attempt:0,allowed:false};
+ const state={key,slot,getAccessToken,requestVideo,loadSdk,kind:slot.dataset.coachingVideo,sessionId:slot.dataset.videoSession,sessionType:slot.dataset.videoType,surface:slot.dataset.videoSurface,attempt:0,allowed:false};
  current=state;
  if(['session','coach'].includes(state.surface))state.statusTimer=setInterval(()=>{
   if(!state.room&&!state.busy&&globalThis.document?.visibilityState!=='hidden')void checkAccess(state);
@@ -231,7 +262,7 @@ async function checkAccess(state){
   const response=await request(state,'check',coach?'viewer':state.kind);
   const result=response.ok&&!team?null:await response.json().catch(()=>null);
   const error=response.ok?null:result;
-  if(current!==state||coach&&(state.room||state.busy))return;
+  if(current!==state||state.room||state.busy)return;
   const broadcasting=response.ok&&result?.broadcasting===true;
   const kind=coach?(response.ok&&result?.canPublish===true&&!broadcasting?'camera':'viewer'):state.kind;
   if(team&&state.allowed===response.ok&&state.broadcasting===broadcasting&&state.kind===kind)return;

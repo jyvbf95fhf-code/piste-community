@@ -84,10 +84,12 @@ export function mountOpsTeamChat({id,call,autoOpen=false,document=globalThis.doc
   if(!thread){recheckAt=0;void request('list');}
  }
  function request(action,data={}){
-  if(disposed||work||Date.now()<recheckAt)return work;
+  if(disposed||work||Date.now()<recheckAt)return work||Promise.resolve(false);
   work=(async()=>{
    try{
-    thread={...await call({operation:'team-chat',id,action,...data}),kind:'ops'};
+    const result=await call({operation:'team-chat',id,action,...data});
+    if(!Array.isArray(result?.messages))throw Error('Réponse de la messagerie incomplète. Réessayez.');
+    thread={...result,kind:'ops'};
     if(disposed)return false;
     if(action==='send'||action==='list')notice='';
     if(autoOpen){autoOpen=false;open();}
@@ -104,15 +106,17 @@ export function mountOpsTeamChat({id,call,autoOpen=false,document=globalThis.doc
   })();
   return work;
  }
- function refresh(){if(document.visibilityState!=='hidden')void request('list');}
+ function refresh(){
+  if(document.visibilityState!=='hidden'&&window.navigator?.onLine!==false)void request('list');
+ }
  function onClick(event){if(event.target.closest('[data-ops-chat-slot="'+id+'"] [data-ops-chat]'))open();}
  function onSubmit(event){
   const form=event.target;
   if(!form.matches('[data-remote-form=message]'))return;
   event.preventDefault();
   const field=form.elements.text,text=field.value.trim();
-  if(!text||pending||!thread?.canSend)return;
-  if(work){void work.then(()=>{if(dialog.open&&field.value.trim()===text)onSubmit(event);});return;}
+  if(disposed||!text||pending||!thread?.canSend)return;
+  if(work){void work.then(()=>{if(!disposed&&dialog.open&&field.isConnected&&field.value.trim()===text)onSubmit(event);});return;}
   if(retry?.text!==text)retry={text,messageId:crypto.randomUUID()};
   pending=true;draw();
   void request('send',retry).then(ok=>{
@@ -125,6 +129,7 @@ export function mountOpsTeamChat({id,call,autoOpen=false,document=globalThis.doc
  dialog.addEventListener('submit',onSubmit);
  document.addEventListener('click',onClick);
  document.addEventListener('visibilitychange',refresh);
+ window.addEventListener?.('online',refresh);
  window.visualViewport?.addEventListener('resize',updateViewport);
  window.visualViewport?.addEventListener('scroll',updateViewport);
  const timer=window.setInterval(refresh,5000);
@@ -133,6 +138,7 @@ export function mountOpsTeamChat({id,call,autoOpen=false,document=globalThis.doc
   disposed=true;observer?.disconnect();window.clearInterval(timer);
   document.removeEventListener('click',onClick);
   document.removeEventListener('visibilitychange',refresh);
+  window.removeEventListener?.('online',refresh);
   window.visualViewport?.removeEventListener('resize',updateViewport);
   window.visualViewport?.removeEventListener('scroll',updateViewport);
   dialog.remove();
