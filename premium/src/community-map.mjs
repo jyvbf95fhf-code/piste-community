@@ -24,7 +24,7 @@ function paint(element,L,geometry,{fullscreen=false}={}){
   if(!Array.isArray(polygon)||polygon.length<3)continue;
   const coords=polygon.filter(p=>Number.isFinite(p?.x)&&Number.isFinite(p?.y)&&Math.abs(p.x)<=180&&Math.abs(p.y)<=90).map(p=>[p.y,p.x]);
   if(coords.length<3)continue;
-  L.polygon(coords,{color:'#bca7ef',weight:1,opacity:.45,fillColor:'#bca7ef',fillOpacity:.13,interactive:false}).addTo(map);
+  L.polygon(coords,{color:'#bca7ef',weight:1,opacity:.45,fillColor:'#bca7ef',fillRule:'nonzero',fillOpacity:.13,interactive:false}).addTo(map);
  }
  // A single start/end marker for the entire shared trace, not one per segment.
  if(bounds.length){

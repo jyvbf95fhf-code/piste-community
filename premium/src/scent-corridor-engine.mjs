@@ -3,7 +3,7 @@
  * It is an explanatory geometry heuristic, never a measured position of scent.
  */
 
-export const SCENT_CORRIDOR_VERSION = '1.0';
+export const SCENT_CORRIDOR_VERSION = '1.1';
 export const SCENT_CORRIDOR_DEFAULT_ON = true;
 const EARTH_RADIUS_M = 6371008.8;
 const MAX_WIDTH_M = 500;
@@ -104,6 +104,50 @@ function bearingBetween(a, b) {
   return (Math.atan2(Math.sin(delta) * Math.cos(lat2), Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(delta)) * 180 / Math.PI + 360) % 360;
 }
 
+// Wind shifts the centre. The local track direction defines each cross-section.
+// Keep equal-length sides for the shared map's per-side sampling.
+function corridorBoundary(centerline, widths) {
+  const vertices = [];
+  centerline.forEach((point, i) => {
+    const last = vertices.at(-1);
+    if (last && last.point.lat === point.lat && last.point.lon === point.lon) {
+      if (vertices.length > 1) last.width = widths[i];
+    } else vertices.push({ point, width: widths[i] });
+  });
+  if (vertices.length === 1) {
+    const { point, width } = vertices[0];
+    return Array.from({ length: 16 }, (_, i) => destination(point, i * 22.5, width));
+  }
+  const left = [], right = [];
+  for (let i = 0; i < vertices.length; i++) {
+    const { point, width } = vertices[i];
+    const prev = vertices[i - 1]?.point, next = vertices[i + 1]?.point;
+    const incoming = prev ? bearingBetween(point, prev) + 180 : bearingBetween(point, next);
+    const outgoing = next ? bearingBetween(point, next) : incoming;
+    const turn = ((outgoing - incoming + 900) % 360) - 180;
+    if (Math.abs(turn) <= 90) {
+      // Intersect the adjacent offsets. Limit the miter to sqrt(2) widths.
+      const distance = width / Math.cos(turn * Math.PI / 360);
+      const heading = incoming + turn / 2;
+      left.push(destination(point, heading - 90, distance));
+      right.push(destination(point, heading + 90, distance));
+    } else {
+      // Round the outside of tight bends, including exact reversals.
+      const [outside, inside] = turn > 0 ? [left, right] : [right, left];
+      const start = incoming - Math.sign(turn) * 90;
+      const steps = Math.ceil(Math.abs(turn) / 30);
+      for (let j = 0; j <= steps; j++) {
+        outside.push(destination(point, start + turn * j / steps, width));
+        if (j === 0 || j === steps) {
+          const heading = j === 0 ? incoming : outgoing;
+          inside.push(destination(point, heading + Math.sign(turn) * 90, width));
+        } else inside.push(point);
+      }
+    }
+  }
+  return left.concat(right.reverse());
+}
+
 function weatherValue(weather, key) { return weather[key]?.value ?? null; }
 
 function warning(code, message, details = {}) { return { code, message, ...details }; }
@@ -164,11 +208,8 @@ export function computeScentCorridor(input = {}) {
   const centerline = track.points.map(point => destination(point, downwind, drift));
   const outerWidthsM = track.points.map((_, index) => clamp((9 + speed * 1.35 + age * 3.2) * gustFactor * moistureFactor * rainFactor * temperatureFactor * (1 + index / Math.max(1, track.points.length - 1) * .12), 8, MAX_WIDTH_M));
   const innerWidthsM = outerWidthsM.map(width => clamp(width * .52, 5, MAX_WIDTH_M / 2));
-  const boundary = widths => {
-    const left = centerline.map((point, index) => destination(point, downwind - 90, widths[index]));
-    const right = centerline.map((point, index) => destination(point, downwind + 90, widths[index])).reverse();
-    return [...left, ...right];
-  };
+  const innerBoundary = corridorBoundary(centerline, innerWidthsM);
+  const outerBoundary = corridorBoundary(centerline, outerWidthsM);
   const confidence = getScentCorridorConfidence(input, { track, ageHours });
   const weatherProvenance = Object.fromEntries(Object.entries(weather).filter(([, value]) => value && typeof value === 'object' && 'provenance' in value).map(([key, value]) => [key, value.provenance]));
   const provenance = { gps: 'measured', timestamps: track.hasTimestamps ? 'measured' : 'unavailable', age: ageHours === null ? 'unavailable' : 'calculated', weather: weatherProvenance, geometry: 'estimated' };
@@ -178,10 +219,10 @@ export function computeScentCorridor(input = {}) {
   return {
     version: SCENT_CORRIDOR_VERSION,
     enabled: SCENT_CORRIDOR_DEFAULT_ON,
-    geometry: { type: 'estimated_corridor', centerline, innerBoundary: boundary(innerWidthsM), outerBoundary: boundary(outerWidthsM), downwindBearingDeg: downwind, driftM: Number(drift.toFixed(2)), environment },
+    geometry: { type: 'estimated_corridor', centerline, innerBoundary, outerBoundary, downwindBearingDeg: downwind, driftM: Number(drift.toFixed(2)), environment },
     centerline,
-    innerBoundary: boundary(innerWidthsM),
-    outerBoundary: boundary(outerWidthsM),
+    innerBoundary,
+    outerBoundary,
     innerWidthsM,
     outerWidthsM,
     ageHours: ageHours === null ? null : Number(ageHours.toFixed(3)),

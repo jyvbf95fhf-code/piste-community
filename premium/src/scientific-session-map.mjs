@@ -54,7 +54,7 @@ export function mountScientificMap(document,{ownerId,L=globalThis.L}={}){
  for(const [key,,color] of [...scientificMapLayers].reverse()){
   const group=L.layerGroup().addTo(map);
   for(const coords of geometry[key]){
-   const shape=key==='corridor'?L.polygon(coords,{color,weight:1,fillOpacity:.18,interactive:false}):L.polyline(coords,{color,weight:4});
+   const shape=key==='corridor'?L.polygon(coords,{color,weight:1,fillRule:'nonzero',fillOpacity:.18,interactive:false}):L.polyline(coords,{color,weight:4});
    shape.addTo(group);
   }
   element.parentElement.querySelector(`[data-scientific-layer="${key}"]`)?.addEventListener('change',event=>{
