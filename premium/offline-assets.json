@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "revision": "fa385766795d0f8f",
+  "revision": "b1c870aec9ab394a",
   "files": [
     "/index.html",
     "/src/account-analysis-sources.mjs",
@@ -64,6 +64,7 @@
     "/src/coaching-driver-gps-screen.mjs",
     "/src/coaching-geographic-reference.mjs",
     "/src/coaching-gps-controller.mjs",
+    "/src/coaching-gps-delta.mjs",
     "/src/coaching-gps-model.mjs",
     "/src/coaching-gps-screen.mjs",
     "/src/coaching-gps-sensor.mjs",
@@ -151,6 +152,7 @@
     "/src/forest-scenes-trial.css",
     "/src/forest-scenes-trial.mjs",
     "/src/friend-live-client.mjs",
+    "/src/gps-continuity.mjs",
     "/src/home-forest-trial.css",
     "/src/home-harmony.css",
     "/src/home-logo-transparent.css",
@@ -329,6 +331,7 @@
     "/src/server/coaching-service.mjs",
     "/src/session-catalog.mjs",
     "/src/session-dossier.mjs",
+    "/src/session-owner.mjs",
     "/src/session-removal.mjs",
     "/src/session-replay-screen.mjs",
     "/src/session-views.mjs",
@@ -379,5 +382,5 @@
     "/src/vendor/supabase-client.mjs",
     "/src/web-push-client.mjs"
   ],
-  "bytes": 7125551
+  "bytes": 7154511
 }

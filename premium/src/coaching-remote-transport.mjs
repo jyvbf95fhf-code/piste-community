@@ -1,12 +1,36 @@
+import {gpsCursor,restoreGps} from './coaching-gps-delta.mjs';
 import {assertSessionOwner,accountChanged} from './session-owner.mjs';
 import {COACHING_REMOTE as config} from './coaching-remote-config.mjs';
 export function createCoachingRemoteTransport({client,queue=null,sessionId=null,request=fetch,online=()=>true,onProjection=()=>{},onStatus=()=>{}}={}){
  let snapshot=null,channel=null,flushing=null,reading=null,readAgain=false,closed=false;const accept=p=>{if(p&&(!snapshot||p.id!==snapshot.id||p.version>snapshot.version)){snapshot=p;onProjection(structuredClone(p));}return snapshot;};
- async function call(body){if(closed)throw Error('Connexion partagée fermée.');const {data,error}=await client.auth.getSession();if(closed)throw Error('Connexion partagée fermée.');const owner=data?.session?.user?.id;if(error||!owner||queue?.ownerId&&owner!==queue.ownerId){readAgain=false;snapshot=null;onProjection(null);throw Object.assign(Error('Connexion requise.'),{status:401});}let response;try{response=await request(config.endpoint,{method:'POST',headers:{apikey:config.publishableKey,Authorization:'Bearer '+data.session.access_token,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});}catch{onStatus('Hors connexion · points conservés sur ce téléphone.');throw Error('Serveur injoignable · réessayez.');}const value=await response.json();
+ async function call(body){return exchange(body,false);}
+ async function exchange(body,full){if(closed)throw Error('Connexion partagée fermée.');const {data,error}=await client.auth.getSession();if(closed)throw Error('Connexion partagée fermée.');const owner=data?.session?.user?.id;if(error||!owner||queue?.ownerId&&owner!==queue.ownerId){readAgain=false;snapshot=null;onProjection(null);throw Object.assign(Error('Connexion requise.'),{status:401});}
+  // Pin the exact base of this request even if a concurrent write finishes first.
+  const base=!full&&sessionId&&body.sessionId===sessionId&&snapshot?.id===sessionId&&
+   (body.operation==='read'||body.type==='gps-batch')?snapshot:null;
+  if(base){
+   const cursor=await gpsCursor(base);
+   if(closed)throw Error('Connexion partagée fermée.');
+   if(cursor)body={...body,gpsCursor:cursor};
+  }
+  let response;try{response=await request(config.endpoint,{method:'POST',headers:{apikey:config.publishableKey,Authorization:'Bearer '+data.session.access_token,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});}catch{onStatus('Hors connexion · points conservés sur ce téléphone.');throw Error('Serveur injoignable · réessayez.');}let value=await response.json();
+  let invalidDelta=false;
+  if(response.ok&&value?.gpsDelta!==undefined){
+   try{value=await restoreGps(value,base);}
+   catch{invalidDelta=true;}
+  }
   if(closed)throw Error('Connexion partagée fermée.');
   try{await assertSessionOwner(client,owner);}
   catch(e){if(!closed){readAgain=false;snapshot=null;onProjection(null);}throw e;}
   if(closed)throw Error('Connexion partagée fermée.');if(!response.ok){if([401,403].includes(response.status)){readAgain=false;snapshot=null;onProjection(null);}throw Object.assign(Error(value.error||'Synchronisation impossible.'),{status:response.status});}
+  if(invalidDelta){
+   // Retry once without compression. A GPS command keeps its idempotency key.
+   if(!full&&body.gpsCursor&&(body.operation==='read'||(body.type==='gps-batch'&&body.commandId))){
+    const {gpsCursor:ignored,...original}=body;
+    return exchange(original,true);
+   }
+   throw Error('Tracé non confirmé. Points conservés sur cet appareil.');
+  }
   if(queue&&body.sessionId===sessionId&&(body.operation==='read'||body.type==='gps-batch')){
    const p=value?.projection;
    if(p?.id!==sessionId||!Number.isSafeInteger(p.version)||p.version<0||typeof p.phase!=='string'||!p.phase)
