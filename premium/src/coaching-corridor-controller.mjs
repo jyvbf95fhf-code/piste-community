@@ -1,3 +1,4 @@
+import {windSamples} from './corridor-wind-history.mjs';
 import {selectCorridorWeather} from './session-weather-history.mjs';
 import {buildGpsCorridor,corridorPoseSegments,applyWeatherCorrection,cleanCorridorWeather,CORRIDOR_WEATHER_FIELDS} from './coaching-corridor-model.mjs';
 import {createCorridorWeatherService} from './coaching-corridor-weather.mjs';
@@ -7,6 +8,7 @@ function defaultWeather(){return sharedWeather??=createCorridorWeatherService({s
 const labels={hidden:'Couloir masqué dans ce mode aveugle.',off:'Couloir désactivé.', 'age-unavailable':'Heure de disparition ou de dernier contact inconnue · renseignez-la dans Options terrain.', 'pose-unavailable':'Pose GPS autorisée indisponible · au moins deux points horodatés sont nécessaires.', 'weather-unavailable':'Vent indisponible · récupération automatique ou correction manuelle nécessaire.'};
 export function createGpsCorridorController({root,map,L,getSource,weatherService=defaultWeather(),automaticAuthorized=false,clock=Date.now,storage=browserStorage(),schedule=setInterval,cancel=clearInterval}={}){
  const sessionId=root?.dataset?.gpsSessionId||getSource()?.sessionId,key='piste-v2-corridor:'+sessionId+(root.dataset.gpsCorridorReview==='true'?':archive':'');
+ let windHistory=[];
  let enabled=true,manual=null,automatic=null,disposed=false,busy=false,generation=0;
  try{const saved=JSON.parse(storage?.getItem(key)||'null');if(saved?.version===1){enabled=saved.enabled!==false;manual=saved.manual?.manual===true?cleanCorridorWeather(saved.manual):null;}}catch{}
  let pane;
@@ -24,7 +26,8 @@ export function createGpsCorridorController({root,map,L,getSource,weatherService
   try{history=JSON.parse(root.dataset.gpsCorridorHistory||'[]');snapshot=JSON.parse(root.dataset.gpsCorridorWeather||'null');}catch{}
   const archived=historicalReview()?selectCorridorWeather(history,reviewAt,snapshot):null;
   const recorded=ops||root.dataset.gpsCorridorGuestSource?selectCorridorWeather([],reviewAt,snapshot):null;
-  const result=historicalReview()?buildGpsCorridor({pose:source,weather:archived,allowed:allowed(),enabled,now:Number.isFinite(reviewAt)?reviewAt+1000:clock()}):ageMissing&&!recorded&&allowed()&&enabled?{state:'age-unavailable',features:[],weather:null,confidence:null}:buildGpsCorridor({pose:getSource(),weather:manual||recorded||automatic,allowed:allowed(),enabled,now:recorded&&!manual?reviewAt+1000:clock(),referenceAt:ops?referenceAt:null});layer.clearLayers();
+  const liveWeather=manual||recorded||(automatic&&{...automatic,windHistory});
+  const result=historicalReview()?buildGpsCorridor({pose:source,weather:archived,allowed:allowed(),enabled,now:Number.isFinite(reviewAt)?reviewAt+1000:clock()}):ageMissing&&!recorded&&allowed()&&enabled?{state:'age-unavailable',features:[],weather:null,confidence:null}:buildGpsCorridor({pose:getSource(),weather:liveWeather,allowed:allowed(),enabled,now:recorded&&!manual?reviewAt+1000:clock(),referenceAt:ops?referenceAt:null});layer.clearLayers();
   if(result.state==='available')for(const feature of result.features){
    for(const [boundary,opacity] of [['outerBoundary',.09],['innerBoundary',.18]])L.polygon(feature[boundary].map(p=>[p.lat,p.lon]),{...(pane?{pane}:{}),color:'#bca7ef',weight:1,opacity:.45,fillColor:'#bca7ef',fillRule:'nonzero',fillOpacity:opacity,interactive:false}).addTo(layer);
   }
@@ -33,9 +36,11 @@ export function createGpsCorridorController({root,map,L,getSource,weatherService
   const summary=root.querySelector?.('[data-corridor-summary]');if(summary){summary.setAttribute('aria-label',result.state==='available'?'Couloir olfactif estimé · actif':'Couloir olfactif estimé');summary.dataset.active=String(result.state==='available');}
   const current=historicalReview()?archived:manual||recorded||automatic;
   if(result.state==='available'){
+   const combined=result.features.filter(f=>f.windSummary).length;
+   const basis=combined===0?'Vent ponctuel':combined===result.features.length?'Vents pondérés dans le temps':'Vents pondérés selon la couverture';
    const confidence={high:'élevée',medium:'moyenne',low:'faible'}[result.confidence];
    const hour=Number.isFinite(current.observedAt)?new Date(current.observedAt).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}):'heure inconnue';
-   text(`Couloir ${historicalReview()?'historique estimé':'estimé'} · confiance ${confidence}. ${current.source==='Correction manuelle'?'Correction manuelle':'Météo modélisée · Open-Meteo'} · ${hour}${result.weather.stale?' · donnée ancienne':''}. Vent venant de ${current.wind_direction_deg}° · ${current.wind_speed_kmh} km/h.${ops?' Calcul autour du trajet GPS du binôme ; trajectoire de la personne recherchée inconnue.':''}`);
+   text(`Couloir ${historicalReview()?'historique estimé':'estimé'} · qualité des données ${confidence}. ${current.source==='Correction manuelle'?'Correction manuelle':'Météo modélisée · Open-Meteo'} · ${hour}${result.weather.stale?' · donnée ancienne':''}. ${basis} · relevé de ${current.wind_direction_deg}° · ${current.wind_speed_kmh} km/h.${ops?' Calcul autour du trajet GPS du binôme ; trajectoire de la personne recherchée inconnue.':''}`);
   }else if(historicalReview()){text(!allowed()?labels.hidden:!enabled?'Couloir historique masqué.':archived?'Couloir historique indisponible : le relevé archivé ne contient pas de vent exploitable pour cette pose.':'Couloir historique indisponible : aucun relevé de vent exploitable et daté de la séance n’est archivé. La pose GPS reste consultable.');}
   else text(result.state==='weather-unavailable'&&!automaticAuthorized?'Météo automatique inactive · renseignez les conditions manuellement.':labels[result.state]);
   const f=form();if(f){f.hidden=!allowed()||historicalReview();if(!f.contains?.(root.ownerDocument?.activeElement))for(const input of f.querySelectorAll?.('[data-corridor-field]')||[])input.value=current?.[input.name]??'';}
@@ -46,7 +51,9 @@ export function createGpsCorridorController({root,map,L,getSource,weatherService
   const displayed=paint();const source=getSource(),segments=allowed()?corridorPoseSegments(source,clock()):[];
   if(historicalReview()||!automaticAuthorized||!allowed()||!enabled||manual||!segments.length||busy||root.dataset.gpsCorridorGuestSource&&displayed?.state==='available'&&!automatic)return;
   busy=true;const ticket=++generation;if(!automatic)text('Récupération de la météo…');
-  try{const weather=await weatherService.get({latitude:segments[0][0].lat,longitude:segments[0][0].lon});if(alive()&&ticket===generation&&allowed()){automatic=weather;paint();}}
+  try{const weather=await weatherService.get({latitude:segments[0][0].lat,longitude:segments[0][0].lon});if(alive()&&ticket===generation&&allowed()){automatic=weather;
+   windHistory=windSamples([...windHistory,weather],clock());
+   paint();}}
   catch{if(alive()&&ticket===generation)paint();}finally{busy=false;}
  }
  function setEnabled(value){if(!allowed())return;enabled=!!value;save();paint();if(enabled)void update();}

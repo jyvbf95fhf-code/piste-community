@@ -1,3 +1,4 @@
+import {windSamples,windForPeriod} from './corridor-wind-history.mjs';
 import {computeScentCorridor} from './scent-corridor-engine.mjs';
 export const CORRIDOR_WEATHER_FIELDS=Object.freeze({wind_speed_kmh:[0,150],wind_direction_deg:[0,360],wind_gusts_kmh:[0,200],temperature_c:[-80,80],humidity_pct:[0,100],precipitation_mm:[0,1000]});
 const numeric=(v,min,max)=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max;
@@ -26,7 +27,15 @@ export function buildGpsCorridor({pose,weather,now=Date.now(),allowed=false,enab
  const clean=cleanCorridorWeather(weather);
  if(!clean||!numeric(clean.wind_speed_kmh,0,150)||!numeric(clean.wind_direction_deg,0,360))return unavailable('weather-unavailable');
  const stale=clean.stale||!Number.isFinite(clean.observedAt)||now-clean.observedAt>7200000||clean.observedAt>now+300000;
- const features=segments.map(track=>computeScentCorridor({track,weather:clean,currentTime:new Date(now).toISOString(),trackStartedAt:referenceAt||track[0].recorded_at})).filter(r=>r.geometry);
+ const until=Number.isFinite(weather.windHistoryUntil)?Math.min(now,weather.windHistoryUntil):now;
+ const samples=stale||clean.manual||clean.source==='Correction manuelle'?[]:windSamples(weather.windHistory,until);
+ const features=segments.map(track=>{
+  const trackStartedAt=referenceAt||track[0].recorded_at;
+  const start=typeof trackStartedAt==='number'?trackStartedAt:Date.parse(trackStartedAt);
+  const windSummary=windForPeriod(samples,start,until);
+  const result=computeScentCorridor({track,weather:clean,currentTime:new Date(now).toISOString(),trackStartedAt,windSummary});
+  return {...result,windSummary};
+ }).filter(r=>r.geometry);
  const levels={low:0,medium:1,high:2};const confidence=stale?'low':features.reduce((level,r)=>levels[r.confidence.level]<levels[level]?r.confidence.level:level,'high');
  return {state:features.length?'available':'pose-unavailable',features,weather:{...clean,stale},confidence};
 }

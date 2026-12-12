@@ -3,7 +3,7 @@
  * It is an explanatory geometry heuristic, never a measured position of scent.
  */
 
-export const SCENT_CORRIDOR_VERSION = '1.1';
+export const SCENT_CORRIDOR_VERSION = '1.2';
 export const SCENT_CORRIDOR_DEFAULT_ON = true;
 const EARTH_RADIUS_M = 6371008.8;
 const MAX_WIDTH_M = 500;
@@ -184,7 +184,9 @@ export function computeScentCorridor(input = {}) {
   const nowMs = parseTimestamp(input.currentTime) ?? Date.now();
   const ageHours = referenceMs === null ? null : clamp(Math.max(0, nowMs - referenceMs) / 3600000, 0, 24 * 30);
   if (ageHours === null) warnings.push(warning('track_age_unknown', 'Âge de piste inconnu : dispersion limitée à une estimation prudente.'));
-  const speed = weatherValue(weather, 'wind_speed_kmh') ?? 0;
+  // Opposing winds cancel translation, not exposure to moving air.
+  const speed = input.windSummary?.meanSpeedKmh ?? weatherValue(weather, 'wind_speed_kmh') ?? 0;
+  const driftSpeed = input.windSummary?.netSpeedKmh ?? speed;
   const gust = weatherValue(weather, 'wind_gusts_kmh');
   const direction = weatherValue(weather, 'wind_direction_deg');
   const temperature = weatherValue(weather, 'temperature_c');
@@ -195,7 +197,7 @@ export function computeScentCorridor(input = {}) {
   if (temperature === null) warnings.push(warning('temperature_unavailable', 'Température indisponible.'));
   if (humidity === null) warnings.push(warning('humidity_unavailable', 'Humidité indisponible.'));
   if (rain === null) warnings.push(warning('rain_unavailable', 'Pluie indisponible.'));
-  const effectiveDirection = direction ?? 0;
+  const effectiveDirection = input.windSummary?.directionDeg ?? direction ?? 0;
   const downwind = (effectiveDirection + 180) % 360;
   const age = ageHours ?? 0;
   const environment = input.environment || input.terrainContext?.environment || 'unknown';
@@ -204,7 +206,7 @@ export function computeScentCorridor(input = {}) {
   const moistureFactor = humidity === null ? 1 : 1 + clamp((humidity - 50) / 200, -.2, .25);
   const rainFactor = rain === null ? 1 : 1 + clamp(rain / 80, 0, .25);
   const temperatureFactor = temperature === null ? 1 : 1 + clamp((20 - temperature) / 200, -.15, .15);
-  const drift = clamp(speed * (12 + 7 * Math.sqrt(Math.max(age, .05))) * gustFactor * terrainFactor, 0, MAX_DRIFT_M);
+  const drift = clamp(driftSpeed * (12 + 7 * Math.sqrt(Math.max(age, .05))) * gustFactor * terrainFactor, 0, MAX_DRIFT_M);
   const centerline = track.points.map(point => destination(point, downwind, drift));
   const outerWidthsM = track.points.map((_, index) => clamp((9 + speed * 1.35 + age * 3.2) * gustFactor * moistureFactor * rainFactor * temperatureFactor * (1 + index / Math.max(1, track.points.length - 1) * .12), 8, MAX_WIDTH_M));
   const innerWidthsM = outerWidthsM.map(width => clamp(width * .52, 5, MAX_WIDTH_M / 2));

@@ -1,3 +1,4 @@
+import {windSamples} from './corridor-wind-history.mjs';
 import {cleanCorridorWeather} from './coaching-corridor-model.mjs';
 // API estimates captured during a session are historical snapshots, never observations at the collar.
 export function historicalWeather(input,{now=Date.now()}={}){
@@ -20,8 +21,11 @@ export function selectHistoricalWeather(history,at){
 export function selectCorridorWeather(history,at,snapshot){
  if(!Number.isFinite(at))return null;
  const useful=weather=>Number.isFinite(weather?.wind_speed_kmh)&&Number.isFinite(weather?.wind_direction_deg);
- const archived=selectHistoricalWeather((Array.isArray(history)?history:[]).filter(row=>useful(row?.weather)),at);
- if(archived)return archived;
+ const archived=selectHistoricalWeather((Array.isArray(history)?history:[]).filter(row=>useful(row?.weather)&&row.weather.observedAt<=at),at);
+ if(archived){
+  const windHistory=windSamples(history.map(row=>row?.weather).filter(w=>Number.isFinite(w?.capturedAt)&&w.capturedAt<=at),at);
+  return windHistory.length>1?{...archived,windHistory,windHistoryUntil:at}:archived;
+ }
  const weather=snapshot?.weather??snapshot;
  if(!useful(weather)||!Number.isFinite(weather.observedAt)||weather.observedAt<at-7200000||weather.observedAt>at+300000)return null;
  return weather;
