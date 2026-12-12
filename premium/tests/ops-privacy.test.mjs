@@ -96,3 +96,16 @@ test('auto publication cannot cross accounts when a queued call is retried',asyn
  const a=createCommunityAutoPublication({ownerId:actor,getOwnerId:()=>null,storage:memory(),call:async()=>{calls++}});
  await a.sync({sessions:[coaching]});await a.retry();a.dispose();assert.equal(calls,0);
 });
+import {createCommunityController} from '../src/community-controller.mjs';
+test('OPS summary only uses selected statistics, defaults private and requires confirmation',async()=>{
+ const sourceOptions=accountCommunitySourceOptions({operational:[ops]});
+ const [source]=sourceOptions,sent=[];
+ const c=createCommunityController({sourceOptions,store:{getFeedStatus:()=>({}),createPost:p=>{sent.push(p);return {id:'p'}}}});
+ const input={sourceType:'session',sourceId:source.id,fields:[]};
+ assert.throws(()=>c.submit('post-create',input));
+ c.submit('post-create',{...input,fields:['distance'],text:'private',dogId:'test'});
+ assert.equal(sent.length,0);await c.dispatch('confirm-post');
+ assert.equal(sent[0].visibility,'private');assert.equal(sent[0].text,'');assert.equal(sent[0].dogId,null);
+ const markup=CommunityScreen({route:{type:'new'},store:{getProfile:()=>({}),getFeedStatus:()=>({})},source,sourceOptions});
+ assert.doesNotMatch(markup,/name="dogId"|name="text"|name="photo"/);
+});

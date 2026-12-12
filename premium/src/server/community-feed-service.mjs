@@ -12,7 +12,7 @@ export function createCommunityFeedService(admin){return {
    if(a?.sourceId.trim().toLowerCase().startsWith('ops:')&&b.post.visibility!=='private'){
     const safe=Object.entries(a.fields).every(([key,v])=>
      key==='title'&&v==='Piste opérationnelle'||key==='distance'&&typeof v==='string'&&/^[0-9]{1,9} m$/.test(v));
-    if(a.type!=='session'||body.opsSummaryConfirmed!==true||b.post.visibility!=='contacts'||!safe)
+    if(b.post.text||a.type!=='session'||body.opsSummaryConfirmed!==true||b.post.visibility!=='contacts'||!safe)
      fail('Confirmez un résumé OPS sans carte ni identité.',403);
    }
   }
