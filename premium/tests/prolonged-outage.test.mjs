@@ -22,13 +22,13 @@ function memory(){
   update(k,f){const result=f(structuredClone(disk.get(k)));disk.set(k,structuredClone(result));return result;}};
 }
 
-for(const kind of ['pose','search'])test('2h Coaching '+kind+' • restart, lost reply, replay and exact GPS segments',async()=>{
+for(const delay of [2,48])for(const kind of ['pose','search'])test('2h Coaching '+kind+' synced after '+delay+'h'+' • restart, lost reply, replay and exact GPS segments',async()=>{
  const id=crypto.randomUUID(),owner={id:ownerId,name:'Test'},search=kind==='search';
  let state=createRemoteSession({id,owner,role:search?'driver':'traceur',scenario:search?'external_traceur':'connected_traceur',mode:'normal',dogName:'Test',now:start});
  const apply=(type,payload,now=start)=>{state=reduceRemoteSession(state,{userId:ownerId,type,payload,now});};
  if(search)apply('external-ready',{});
  apply(search?'start-search':'start-pose',{fix:fix(0),segmentId:'first'});
- const disk=memory(),batches=new Map(),now=start+7200000;
+ const disk=memory(),batches=new Map(),now=start+delay*3600000;
  const queue=()=>createCoachingRemoteQueue({userId:ownerId,sessionId:id,storage:{update:(k,f)=>disk.update(k,v=>f(v??[]))}});
  const client={auth:{getSession:async()=>({data:{session:{user:owner}}})}};
  let lost=false,replays=0;
@@ -90,22 +90,25 @@ test('OPS 2h • response lost after commit, new points, restart and restore on 
  assert.equal(restored.gpsNeedsResume,true);
 });
 
-test('Coaching • a point older than 24h blocks its entire batch but stays queued',async()=>{
+for(const invalid of [false,true])test('Coaching • mixed 24h batch '+(invalid?'stays queued on invalid GPS':'is confirmed in full'),async()=>{
  const id=crypto.randomUUID(),owner={id:ownerId,name:'Test'},now=start+86400000+6000;
  const initial=createRemoteSession({id,owner,role:'traceur',mode:'normal',dogName:'Test',now:start});
- const state=reduceRemoteSession(initial,{userId:ownerId,type:'start-pose',payload:{fix:fix(0),segmentId:'first'},now:start});
+ let state=reduceRemoteSession(initial,{userId:ownerId,type:'start-pose',payload:{fix:fix(0),segmentId:'first'},now:start});
  const disk=memory(),q=()=>createCoachingRemoteQueue({userId:ownerId,sessionId:id,storage:{update:(k,f)=>disk.update(k,v=>f(v??[]))}});
  const queue=q(),batch={kind:'pose',sealed:true,batchId:crypto.randomUUID(),points:[fix(1),fix(2)]};
+ if(invalid)batch.points[1].coords.accuracy=100;
  await queue.enqueue(batch);
  const transport=createCoachingRemoteTransport({queue,sessionId:id,client:{auth:{getSession:async()=>({data:{session:{user:owner}}})}},
   request:async(_,init)=>{
    const b=JSON.parse(init.body);
    if(b.type)try{
-    reduceRemoteSession(state,{userId:ownerId,type:b.type,payload:b.payload,now});
+    state=reduceRemoteSession(state,{userId:ownerId,type:b.type,payload:b.payload,now});
    }catch(e){return Response.json({error:e.message},{status:e.status});}
-   return Response.json({projection:projectRemoteSession(state,ownerId,now)});
+   return Response.json({projection:projectRemoteSession(state,ownerId,now),acknowledgedVersion:b.type?state.version:undefined});
   }});
- await assert.rejects(transport.flush(),/Point GPS inexploitable/);
- transport.disconnect();assert.deepEqual(await q().listPending(),[batch]);
- assert.equal(state.recorders.tracer.sequence,0);
+ if(invalid)await assert.rejects(transport.flush(),/Point GPS inexploitable/);
+ else await transport.flush();
+ transport.disconnect();assert.deepEqual(await q().listPending(),invalid?[batch]:[]);
+ assert.equal(state.recorders.tracer.sequence,invalid?0:2);
+ assert.deepEqual(state.tracer.gpsPose.segments[0].map(p=>p.timestamp),invalid?[start]:[start,start+5000,start+10000]);
 });

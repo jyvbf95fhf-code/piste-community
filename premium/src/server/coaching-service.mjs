@@ -22,9 +22,24 @@ export function joinRemoteSession(s,person,role){person=identity(person);if(s.pe
 const departed=(s,id)=>s.session.control?.departures?.some(d=>d.participantId===id);
 const snapshot=(s,p)=>({session:s.session,preparationState:p,tracerState:s.tracer,searchState:s.search});
 function actor(s,id){const a=s.members.find(m=>m.id===id);if(!a)throw Object.assign(Error('Session inaccessible.'),{status:403});return a;}
-function pointAt(position,now){const capturedAt=position.capturedAt??now;if(!Number.isFinite(capturedAt)||capturedAt>now+5000||capturedAt<now-86400000||!normalizeGpsFix(position,capturedAt))fail('Point GPS inexploitable.');return capturedAt;}
+const dayMs=24*60*60*1000;
+function pointAt(position,now,session,kind,userId){
+ const capturedAt=position?.capturedAt??now;
+ if(!Number.isFinite(capturedAt)||capturedAt>now+5000||!normalizeGpsFix(position,capturedAt))
+  fail('Point GPS inexploitable.');
+ if(capturedAt<now-dayMs){
+  // Only an authorized batch may extend an already active recording. A
+  // delayed upload never changes device timestamps or starts a new track.
+  const gps=kind==='pose'?session?.tracer.gpsPose:session?.search.gpsSearch;
+  const last=gps?.segments?.at(-1)?.at(-1);
+  if(!gps||gps.phase!=='active'||gps.sessionId!==session.session.id||gps.actorId!==userId||
+     !Number.isFinite(gps.startedAt)||position.timestamp<gps.startedAt||
+     (last&&position.timestamp<=last.timestamp))fail('Point GPS inexploitable.');
+ }
+ return capturedAt;
+}
 function startSegment(payload){if(payload.segmentId===undefined)return 'start';if(typeof payload.segmentId!=='string'||!payload.segmentId||payload.segmentId.length>100)fail('Segment GPS invalide.');return payload.segmentId;}
-function append(s,kind,position,now){const at=pointAt(position,now),key=kind==='pose'?'tracer':'driver',r=s.recorders[key];if(!Number.isSafeInteger(position.sequence)||position.sequence<=r.sequence||typeof position.segmentId!=='string'||!position.segmentId||position.segmentId.length>100)fail('Séquence GPS invalide.');if(position.segmentId!==r.segmentId){if(kind==='pose')s.tracer.gpsPose=gapGpsPose(s.tracer.gpsPose);else s.search.gpsSearch=gapGpsPose(s.search.gpsSearch);}if(kind==='pose')s.tracer.gpsPose=appendGpsFix(s.tracer.gpsPose,position,at);else {s.search=appendSearchGpsFix(s.search,position,at);const point=s.search.gpsSearch.segments.at(-1)?.at(-1),interval=s.search.searchPauseIntervals.findIndex(i=>at>=Date.parse(i.pausedAt)&&(i.resumedAt===null||at<Date.parse(i.resumedAt)));if(point?.timestamp===position.timestamp){point.trackingState=interval<0?'active':'paused';point.pauseIntervalIndex=interval<0?null:interval;}}r.sequence=position.sequence;r.segmentId=position.segmentId;}
+function append(s,kind,position,now,userId){const at=pointAt(position,now,s,kind,userId),key=kind==='pose'?'tracer':'driver',r=s.recorders[key];if(!Number.isSafeInteger(position.sequence)||position.sequence<=r.sequence||typeof position.segmentId!=='string'||!position.segmentId||position.segmentId.length>100)fail('Séquence GPS invalide.');if(position.segmentId!==r.segmentId){if(kind==='pose')s.tracer.gpsPose=gapGpsPose(s.tracer.gpsPose);else s.search.gpsSearch=gapGpsPose(s.search.gpsSearch);}if(kind==='pose')s.tracer.gpsPose=appendGpsFix(s.tracer.gpsPose,position,at);else {s.search=appendSearchGpsFix(s.search,position,at);const point=s.search.gpsSearch.segments.at(-1)?.at(-1),interval=s.search.searchPauseIntervals.findIndex(i=>at>=Date.parse(i.pausedAt)&&(i.resumedAt===null||at<Date.parse(i.resumedAt)));if(point?.timestamp===position.timestamp){point.trackingState=interval<0?'active':'paused';point.pauseIntervalIndex=interval<0?null:interval;}}r.sequence=position.sequence;r.segmentId=position.segmentId;}
 function reduceBoundRemoteSession(state,{userId,type,payload={},now}){const a=actor(state,userId),s=structuredClone(state);
  if(type==='start-live'){
   if(userId!==s.ownerId)throw Object.assign(Error('Commande non autorisée.'),{status:403});
@@ -77,7 +92,7 @@ function reduceBoundRemoteSession(state,{userId,type,payload={},now}){const a=ac
  else if(type==='return-start'){requireRole('driver');if(s.search.phase!=='LAYING_WAIT')fail('Retour au départ indisponible.');s.tracer=returnSelfTraceToStart(s.tracer,p);s.search=syncSession(s.search,p,s.tracer,{now:()=>now});}
  else if(type==='start-search'){requireRole('driver');if(s.search.phase!=='SEARCH_READY')fail('Recherche non prête.');pointAt(payload.fix,now);s.search.gpsSearch=createGpsPose(s.session.id,userId);s.search=advanceSessionSearch(s.search,p,'start',{now:()=>now});s.search.gpsSearch.startedAt=payload.fix.timestamp;s.recorders.driver={sequence:0,segmentId:startSegment(payload)};s.search=appendSearchGpsFix(s.search,payload.fix,now);}
  else if(['pause-search','resume-search','finish-search'].includes(type)){if(type==='finish-search'||a.role!=='coach')requireRole('driver');if(s.search.phase!=='SEARCH_RUNNING')fail('Recherche non active.');s.search=advanceSessionSearch(s.search,p,{'pause-search':'pause','resume-search':'resume','finish-search':'finish'}[type],{now:()=>now});if(type==='finish-search')s.searchCompletedAt=now;}
- else if(type==='gps-batch'){const kind=payload.kind;requireRole(kind==='pose'?poseRole(s):'driver');if(!['pose','search'].includes(kind)||payload.actorId!==undefined||!Array.isArray(payload.points)||!payload.points.length||payload.points.length>60||kind==='pose'&&s.search.phase!=='LAYING'||kind==='search'&&s.search.phase!=='SEARCH_RUNNING')fail('Lot GPS non autorisé.');for(const point of payload.points)append(s,kind,point,now);}
+ else if(type==='gps-batch'){const kind=payload.kind;requireRole(kind==='pose'?poseRole(s):'driver');if(!['pose','search'].includes(kind)||payload.actorId!==undefined||!Array.isArray(payload.points)||!payload.points.length||payload.points.length>60||kind==='pose'&&s.search.phase!=='LAYING'||kind==='search'&&s.search.phase!=='SEARCH_RUNNING')fail('Lot GPS non autorisé.');for(const point of payload.points)append(s,kind,point,now,userId);}
  else fail('Commande inconnue.');
  s.version++;return s;
 }
