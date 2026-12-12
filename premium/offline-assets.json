@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "revision": "3a5f9f8fd565affc",
+  "revision": "f89dc5bb7b0bfbca",
   "files": [
     "/index.html",
     "/src/account-analysis-sources.mjs",
@@ -141,6 +141,7 @@
     "/src/components.mjs",
     "/src/config.mjs",
     "/src/consolidated-session-index.mjs",
+    "/src/corridor-auto-terrain.mjs",
     "/src/corridor-terrain-panel.mjs",
     "/src/corridor-terrain.mjs",
     "/src/corridor-wind-history.mjs",
@@ -386,5 +387,5 @@
     "/src/vendor/supabase-client.mjs",
     "/src/web-push-client.mjs"
   ],
-  "bytes": 7177718
+  "bytes": 7186882
 }

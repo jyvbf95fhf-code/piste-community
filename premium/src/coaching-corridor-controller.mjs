@@ -21,7 +21,7 @@ export function createGpsCorridorController({root,map,L,getSource,weatherService
  const save=()=>{try{if(sessionId)storage?.setItem(key,JSON.stringify({version:1,enabled,manual}));}catch{}};
  const text=value=>{const target=root.querySelector?.('[data-corridor-status]');if(target)target.textContent=value;};
  const coaching=()=>allowed()&&!root.dataset.gpsCorridorGuestSource&&root.dataset.gpsCorridorBasis!=='ops-recorded-path'&&['pose','search'].includes(root.dataset.gpsKind);
- const panel=coaching()?terrainPanel(root,paint):null;
+ const panel=coaching()?terrainPanel(root,paint,()=>alive()&&coaching()&&enabled):null;
  function paint(){
   if(!alive())return;
   const referenceAt=root.dataset.gpsCorridorReferenceAt||null,ops=root.dataset.gpsCorridorBasis==='ops-recorded-path',ageMissing=ops&&(!referenceAt||!Number.isFinite(Date.parse(referenceAt))||Date.parse(referenceAt)>clock());
