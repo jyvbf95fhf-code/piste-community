@@ -106,23 +106,30 @@ export function createOperationalMissionStore({
 } = {}) {
   const records = new Map();
   const persistenceKey=ownerId?'piste-v2-ops-gps:'+ownerId:null;
-  let lastSaved='',persistenceError='',cloudBlocked=false;
+  let localBlocked=false,lastSaved='',persistenceError='',cloudBlocked=false;
   const cloudKey=ownerId?'piste-v2-ops-cloud:'+ownerId:null;
   if(cloudKey&&storage)try{const raw=storage.getItem(cloudKey);if(raw){const saved=JSON.parse(raw);if(saved.version!==1||saved.ownerId!==ownerId||!Array.isArray(saved.missions))throw Error();for(const row of saved.missions){if(row.cloudReadOnly!==true||row.ownerUserId!==ownerId||row.kind!=='operational')throw Error();records.set(row.id,normalizeOperationalMission(row));}}}catch{cloudBlocked=true;persistenceError='Sauvegardes OPS distantes illisibles : originaux conservés.';}
 
   if(persistenceKey&&storage)try{
-    const saved=JSON.parse(storage.getItem(persistenceKey)||'null');
+    const raw=storage.getItem(persistenceKey);
+    const saved=raw==null?null:JSON.parse(raw);
+    if(raw!=null&&(saved?.version!==1||saved.ownerId!==ownerId||!Array.isArray(saved.missions)))throw Error();
+    const seen=new Set();
     if(saved?.version===1&&saved.ownerId===ownerId&&Array.isArray(saved.missions))for(const row of saved.missions){
       if(!row||row.kind!=='operational'||row.ownerUserId!==ownerId||!OPERATIONAL_MISSION_STATUSES.includes(row.status)||!Number.isFinite(row.trackingPausedMs)||row.trackingPausedMs<0)continue;if(row.gpsTrack&&(row.gpsOwnerId!==ownerId||!validGpsPose(row.gpsTrack,'ops:'+(row.originalId||row.id),ownerId)))continue;
       const phases={ready:'before',active:'active',paused:'active',stopped:'finished'};
       if(row.gpsTrack&&phases[row.trackingState]!==row.gpsTrack.phase)continue;
+      if(typeof row.id!=='string'||!row.id||seen.has(row.id))continue;
+      seen.add(row.id);
       const restored=normalizeOperationalMission(row);
       if(['active','paused','ready'].includes(restored.trackingState)){if(restored.gpsTrack)restored.gpsTrack=gapGpsPose(restored.gpsTrack);restored.gpsNeedsResume=true;}
       records.set(restored.id,restored);
     }
-  }catch{persistenceError='La sauvegarde GPS locale n’a pas pu être restaurée.';}
+    if(saved&&seen.size!==saved.missions.length)throw Error();
+  }catch{localBlocked=true;persistenceError='Sauvegarde OPS locale illisible. Écriture suspendue pour préserver les données. Ne videz pas le stockage.';}
+  function requireLocalStorageIntegrity(){if(localBlocked)throw Error(persistenceError);}
   function persist(){
-    if(!persistenceKey)return;
+    if(!persistenceKey||localBlocked)return;
     const missions=[...records.values()].filter(m=>!m.cloudReadOnly&&m.ownerUserId===ownerId);
 
     try{if(!storage)throw Error('Stockage indisponible');const json=JSON.stringify({version:1,ownerId,missions});if(json!==lastSaved){storage.setItem(persistenceKey,json);lastSaved=json;personalChanged(ownerId);}persistenceError='';}
@@ -247,6 +254,7 @@ export function createOperationalMissionStore({
   }
 
   function getMutable(id) {
+    requireLocalStorageIntegrity();
     return requireMission(records, id);
   }
 
@@ -291,6 +299,7 @@ export function createOperationalMissionStore({
       if(!mission)return {ok:false,reason:'not-found'};
       const policy=sessionRemovalPolicy(mission,{ownerId:actorId,currentSessionId});
       if(actorId!==ownerId||!policy.canRemoveLocal)return {ok:false,reason:policy.localReason||'owner'};
+      if(mission.cloudReadOnly?cloudBlocked:localBlocked)return {ok:false,reason:'invalid'};
       const key=mission.cloudReadOnly?cloudKey:persistenceKey;
       if(key){
         try{
@@ -312,8 +321,9 @@ export function createOperationalMissionStore({
     },
 
     restoreCloud(record){
+      requireLocalStorageIntegrity();
       const r=validatePersistenceRecord(record);if(r.kind!=='ops'||r.deletedAt||!ownerId)throw Error('Dossier distant indisponible.');if(cloudBlocked)throw Error(persistenceError);
-      const mission=normalizeOperationalMission({...r.payload,originalId:r.payload.originalId||r.payload.id,id:'cloud-'+r.id,cloudReadOnly:true,cloudId:r.id,cloudRevision:r.revision,ownerUserId:ownerId,gpsNeedsResume:true});
+      const mission=normalizeOperationalMission({...r.payload,originalId:r.payload.originalId||r.payload.id,id:'cloud-'+r.id,cloudReadOnly:true,liveSharing:false,cloudId:r.id,cloudRevision:r.revision,ownerUserId:ownerId,gpsNeedsResume:true});
       if(!OPERATIONAL_MISSION_STATUSES.includes(mission.status))throw Error('Dossier OPS invalide.');const next=[...records.values()].filter(m=>m.cloudReadOnly&&m.id!==mission.id);next.push(mission);
       if(!storage)throw Error('Stockage local indisponible.');storage.setItem(cloudKey,JSON.stringify({version:1,ownerId,missions:next}));records.set(mission.id,mission);return snapshot(mission);
     },
@@ -329,6 +339,7 @@ export function createOperationalMissionStore({
     },
 
     reopenSavedMission(id, {keepCompletion = false} = {}) {
+      requireLocalStorageIntegrity();
       const previous = records.get(id);
       if (!ownerId || previous?.ownerUserId !== ownerId || previous.status === 'Archivée') {
         throw Error('Cette mission OPS ne peut pas être reprise.');
@@ -386,12 +397,13 @@ export function createOperationalMissionStore({
       const id = requireText(idFactory(), 'identifiant');
       if (records.has(id)) throw new Error('L’identifiant de mission existe déjà.');
       const createdAt = isoNow();
+      requireLocalStorageIntegrity();
       const mission = {
         id,
         kind: 'operational',
         ownerUserId: ownerId,
         retrospective:null,
-        liveSharing:true,
+        liveSharing:false,
         status: 'Brouillon',
         trackingState: 'ready',
         dogId: String(dog.id),

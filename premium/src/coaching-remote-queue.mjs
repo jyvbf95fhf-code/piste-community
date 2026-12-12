@@ -1,5 +1,10 @@
 function indexedStorage(indexedDB=globalThis.indexedDB){let db;
- const open=()=>db||=new Promise((resolve,reject)=>{if(!indexedDB){reject(Error('Stockage local indisponible.'));return;}const r=indexedDB.open('piste-coaching-remote-v1',1);r.onupgradeneeded=()=>r.result.createObjectStore('queues');r.onerror=()=>reject(r.error);r.onsuccess=()=>resolve(r.result);});
+ const open=()=>db||=new Promise((resolve,reject)=>{if(!indexedDB){reject(Error('Stockage local indisponible.'));return;}const r=indexedDB.open('piste-coaching-remote-v1',1);r.onupgradeneeded=()=>r.result.createObjectStore('queues');r.onerror=()=>reject(r.error);r.onsuccess=()=>{
+  const connection=r.result;
+  connection.onversionchange=()=>{db=null;connection.close();};
+  connection.onclose=()=>{db=null;};
+  resolve(connection);
+ };}).catch(error=>{db=null;throw error;});
  return {async update(key,mutate){const database=await open();return new Promise((resolve,reject)=>{const tx=database.transaction('queues','readwrite'),store=tx.objectStore('queues'),r=store.get(key);let value;r.onsuccess=()=>{try{value=mutate(r.result||[]);store.put(value,key);}catch(e){reject(e);tx.abort();}};tx.oncomplete=()=>resolve(value);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||Error('Sauvegarde locale interrompue.'));});}};
 }
 export function createCoachingRemoteQueue({storage=indexedStorage(),userId,sessionId}={}){if(!userId||!sessionId)throw Error('Identité et session requises pour la file.');const key=JSON.stringify([userId,sessionId]);let serial=Promise.resolve();
