@@ -16,6 +16,9 @@ for(let i=30;i<=7200;i+=30){
  await journal.stageChanged(ops(i));
  if([1800,3600,7200].includes(i)) console.log({seconds:i,commands:data.commands.length,queueBytes:Buffer.byteLength(JSON.stringify(data.commands)),latestBytes:Buffer.byteLength(JSON.stringify(data.commands.at(-1)))});
 }
+// The first checkpoint stays replayable and the latest one contains all fixes.
+assert.equal(data.commands.length,2);
+assert.ok(Buffer.byteLength(JSON.stringify(data.commands))<1000000);
 const expected=ops(7200).payload,acks=new Map(),midpoint=Math.ceil(data.commands.length/2);
 let latest,replayed=0,interrupted=false;
 const repository={async put(command){

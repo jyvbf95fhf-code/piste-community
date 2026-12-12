@@ -18,6 +18,47 @@ export async function profileIdentity(ownerId){
  const namespace=Uint8Array.from([0x6b,0xa7,0xb8,0x10,0x9d,0xad,0x11,0xd1,0x80,0xb4,0x00,0xc0,0x4f,0xd4,0x30,0xc8]),name=new TextEncoder().encode('piste-v2-private-profile:'+ownerId),input=new Uint8Array(namespace.length+name.length);input.set(namespace);input.set(name,namespace.length);
  const bytes=new Uint8Array(await crypto.subtle.digest('SHA-1',input)).slice(0,16);bytes[6]=(bytes[6]&15)|80;bytes[8]=(bytes[8]&63)|128;const hex=[...bytes].map(v=>v.toString(16).padStart(2,'0')).join('');return `${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;
 }
+// A GPS continuation may only extend the final segment or append new ones.
+// Keep separate checkpoints for any field edit, pause, clock reset or correction.
+function continuesOpsTrack(previous,next){
+ const {gpsTrack:a,trackingElapsedMs:t,...before}=previous;
+ const {gpsTrack:b,trackingElapsedMs:u,...after}=next;
+ if(!a||!b||!Array.isArray(a.segments)||!Array.isArray(b.segments)||
+    !a.segments.length||b.segments.length<a.segments.length)return false;
+ if(t!==u&&!(Number.isFinite(t)&&Number.isFinite(u)&&u>=t))return false;
+ const {segments:old,elapsedMs:ms,distanceM:meters,...from}=a;
+ const {segments:now,elapsedMs:elapsed,distanceM:distance,...to}=b;
+ if(!(elapsed>=ms&&distance>=meters)||JSON.stringify(from)!==JSON.stringify(to)||
+    JSON.stringify(before)!==JSON.stringify(after))return false;
+ for(let i=0;i<old.length;i++){
+  const segment=old[i],current=now[i];
+  if(!Array.isArray(segment)||!Array.isArray(current)||current.length<segment.length||
+     (i<old.length-1&&current.length!==segment.length))return false;
+  for(let j=0;j<segment.length;j++){
+   if(JSON.stringify(segment[j])!==JSON.stringify(current[j]))return false;
+  }
+ }
+ return true;
+}
+function stageOpsCheckpoint(commands,row,command,automatic,ownerId){
+ // Local marker only: legacy, manual and conflict-resolution commands are immutable.
+ const prior=row.gpsDraftId;
+ delete row.gpsDraftId;
+ const p=command.payload;
+ if(!automatic||command.operation!=='put'||p.kind!=='operational'||p.status!=='En cours'||
+    p.trackingState!=='active'||p.gpsOwnerId!==ownerId||p.gpsTrack?.actorId!==ownerId||
+    p.gpsTrack.phase!=='active'||p.gpsTrack.sessionId!=='ops:'+p.id)return;
+ const queue=commands.filter(c=>c.kind==='ops'&&c.id===row.id);
+ if(!queue.length)return;
+ const tail=queue.at(-1);
+ // Sync always sends the first pending command per mission. Once a draft
+ // reaches the front, even a lost reply must replay the original UUID/body.
+ if(queue.length>1&&prior&&prior===tail.commandId&&tail.operation==='put'&&
+    tail.expectedRevision===row.revision&&continuesOpsTrack(tail.payload,p)){
+  commands.splice(commands.indexOf(tail),1);
+ }
+ row.gpsDraftId=command.commandId;
+}
 export function createPersistenceJournal({ownerId,indexedDB=globalThis.indexedDB,storage=indexedPersistenceStorage(indexedDB),locks=globalThis.navigator?.locks}={}){
  if(typeof ownerId!=='string'||!ownerId)throw Error('Compte requis.');const key=JSON.stringify(['owner',ownerId]);let disposed=false;const lockName='piste-v2-personal:'+ownerId;
  const locked=work=>locks?.request?locks.request(lockName,{mode:'exclusive'},work):work();
@@ -26,7 +67,10 @@ export function createPersistenceJournal({ownerId,indexedDB=globalThis.indexedDB
  async function stage({kind,localId,payload,operation='put'},changedOnly=false){return locked(async()=>{if(!PERSISTENCE_KINDS.includes(kind)||typeof localId!=='string'||!localId||!['put','remove'].includes(operation)||!payload||typeof payload!=='object'||Array.isArray(payload))throw Error('Commande de sauvegarde invalide.');
    const canonicalId=kind==='profile'?await profileIdentity(ownerId):null;let command=null;await change(s=>{payload=structuredClone(payload);
     payload=mappedPersistencePayload(kind,payload,s.records,ownerId);
-    const key=JSON.stringify([kind,localId]),old=s.records[key];if(changedOnly&&(old?.deletedAt||s.commands.some(c=>c.kind===kind&&c.id===old?.id&&c.conflict)||old&&!old.deletedAt&&persistenceFingerprint(old.payload)===persistenceFingerprint(payload)))return;const row={...old,kind,id:old?.id||canonicalId||crypto.randomUUID(),revision:old?.revision||0,payload:structuredClone(payload)};s.records[key]=row;command={kind,id:row.id,expectedRevision:row.revision,commandId:crypto.randomUUID(),payload:row.payload,operation};s.commands.push(command);});return structuredClone(command);
+    const key=JSON.stringify([kind,localId]),old=s.records[key];if(changedOnly&&(old?.deletedAt||s.commands.some(c=>c.kind===kind&&c.id===old?.id&&c.conflict)||old&&!old.deletedAt&&persistenceFingerprint(old.payload)===persistenceFingerprint(payload)))return;const row={...old,kind,id:old?.id||canonicalId||crypto.randomUUID(),revision:old?.revision||0,payload:structuredClone(payload)};s.records[key]=row;command={kind,id:row.id,expectedRevision:row.revision,commandId:crypto.randomUUID(),payload:row.payload,operation};
+    if(kind==='ops')stageOpsCheckpoint(s.commands,row,command,changedOnly,ownerId);
+    s.commands.push(command);
+   });return structuredClone(command);
   });}
  return {
   stage:input=>stage(input),stageChanged:input=>stage(input,true),
@@ -46,7 +90,7 @@ export function createPersistenceJournal({ownerId,indexedDB=globalThis.indexedDB
   async pending(){const s=await change(()=>{}),blocked=new Set(s.commands.filter(c=>c.conflict).map(c=>c.kind+':'+c.id));return s.commands.filter(c=>!blocked.has(c.kind+':'+c.id));},
   async conflicts(){return (await change(()=>{})).commands.filter(c=>c.conflict);},
   async markConflict(command){await change(s=>{const found=s.commands.find(c=>c.commandId===command.commandId);if(found)found.conflict=true;});},
-  async acknowledge({commandId,record}){const checked=validatePersistenceRecord(record);await change(s=>{const command=s.commands.find(c=>c.commandId===commandId);if(!command)return;if(checked.id!==command.id||checked.kind!==command.kind||checked.revision<=command.expectedRevision)throw Error('Accusé incompatible.');s.commands=s.commands.filter(c=>c.commandId!==commandId);for(const c of s.commands)if(c.kind===checked.kind&&c.id===checked.id)c.expectedRevision=checked.revision;for(const row of Object.values(s.records))if(row.id===checked.id&&row.kind===checked.kind){row.revision=checked.revision;row.deletedAt=checked.deletedAt;}});},
+  async acknowledge({commandId,record}){const checked=validatePersistenceRecord(record);await change(s=>{const command=s.commands.find(c=>c.commandId===commandId);if(!command)return;if(checked.id!==command.id||checked.kind!==command.kind||checked.revision<=command.expectedRevision)throw Error('Accusé incompatible.');s.commands=s.commands.filter(c=>c.commandId!==commandId);for(const c of s.commands)if(c.kind===checked.kind&&c.id===checked.id)c.expectedRevision=checked.revision;for(const row of Object.values(s.records))if(row.id===checked.id&&row.kind===checked.kind){if(row.gpsDraftId===commandId)delete row.gpsDraftId;row.revision=checked.revision;row.deletedAt=checked.deletedAt;}});},
   dispose(){disposed=true;storage.close?.();}
  };
 }
