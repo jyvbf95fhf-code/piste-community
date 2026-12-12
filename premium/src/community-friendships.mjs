@@ -1,6 +1,9 @@
 import {createCommunityStore} from './community-store.mjs';
 import {planLocalFriendshipRecovery} from './community-friendship-recovery.mjs';
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v);
+// Only passive navigation can reuse the last validated projection. New routes
+// default to a fresh read, as do notifications, manual actions and Live.
+const passiveRoutes=new Set(['/','/statistics','/dogs','/tracks','/jumolf','/scientific']);
 // Account-bound projection, not a second friendship database. Other Community state stays intact.
 export function createCommunityFriendships({baseStore,ownerId,ownerName='Moi',getOwnerId=()=>ownerId,call,onChange=()=>{},afterRemove=()=>{},getLivePermission=id=>baseStore.getContactPermissions(id)?.live_access_authorized===true,setLivePermission=(id,value)=>baseStore.setContactPermission(id,'live_access_authorized',value)}={}){
  if(!uuid(ownerId))throw Error('Compte réel requis.');
@@ -24,10 +27,13 @@ export function createCommunityFriendships({baseStore,ownerId,ownerName='Moi',ge
   projection=structuredClone(value);
   view.replaceContactProjection({viewerId:ownerId,profiles:[...profiles.values()],contacts:value.contacts.map(c=>({userIds:[ownerId,c.id],quick_coaching_invite_authorized:c.quick_coaching_invite_authorized})),contactRequests:[...value.received,...value.sent]});ready=true;
  }
- async function refresh(){
+ let lastSnapshot=-Infinity;
+ async function refresh({navigation}={}){
   if(!active()){dropAccount();return;}if(inFlight)return inFlight;
+  const started=Date.now(),age=started-lastSnapshot;
+  if(ready&&passiveRoutes.has(navigation)&&age>=0&&age<15000)return;
   const ticket=++epoch;loading=true;const previous=JSON.stringify(projection);message='Chargement des amitiés…';
-  inFlight=(async()=>{try{const value=await call({operation:'community-friendship-snapshot'});if(active()&&ticket===epoch){accept(value);message='';}else dropAccount();}
+  inFlight=(async()=>{try{const value=await call({operation:'community-friendship-snapshot'});if(active()&&ticket===epoch){accept(value);lastSnapshot=started;message='';}else dropAccount();}
    catch(error){if(active()&&ticket===epoch){clear();message=error.message||'Amis indisponibles.';}throw error;}
    finally{if(ticket===epoch){loading=false;inFlight=null;if(active()&&previous!==JSON.stringify(projection))onChange();}}
   })();return inFlight;

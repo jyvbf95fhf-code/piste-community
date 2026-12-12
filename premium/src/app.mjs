@@ -302,7 +302,7 @@ function reconcileCommunityFriendships(route){
  }
  const feedKey=route.startsWith('/community')?route+location.search:'';if(persistentFeed&&feedKey&&feedKey!==communityFeedEntry){const target=resolveCommunityRoute(route);communityFeedEntry=feedKey;void persistentFeed.refresh(target?.type==='post'?{postId:target.id}:{}).catch(()=>{});}else communityFeedEntry=feedKey;
  const key=route+location.search;
- if(persistentCommunity&&key&&key!==communityEntryKey){communityEntryKey=key;const target=resolveCommunityRoute(route),instance=persistentCommunity;void instance.refresh().then(()=>{if(instance===persistentCommunity&&target?.type==='profile'&&target.id!=='self'&&target.id!==owner)return instance.store.resolveProfile(target.id);}).catch(()=>{});}
+ if(persistentCommunity&&key&&key!==communityEntryKey){communityEntryKey=key;const target=resolveCommunityRoute(route),instance=persistentCommunity;void instance.refresh({navigation:route}).then(()=>{if(instance===persistentCommunity&&target?.type==='profile'&&target.id!=='self'&&target.id!==owner)return instance.store.resolveProfile(target.id);}).catch(()=>{});}
  else communityEntryKey=key;
 }
 const friendshipForeground=createForegroundRefresh({interval:15000});
