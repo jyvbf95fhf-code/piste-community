@@ -21,6 +21,26 @@ export function createCoachingRemoteTransport({client,queue=null,sessionId=null,
  // Share overlapping reads, but a broadcast received mid-read needs one fresh
  // trailing snapshot: a final-phase session no longer has a polling fallback.
  const read=()=>{if(reading)return reading;reading=call({operation:'read',sessionId}).finally(()=>{reading=null;if(readAgain&&!closed){readAgain=false;void read().catch(e=>onStatus(e.message));}});return reading;};
+ // A private version notification often beats the HTTP response that
+ // contains the same projection. Keep a short fallback for lost responses.
+ let uploadingVersion=null,echoTimer=null;
+ function clearEcho(){
+  if(echoTimer!==null)clearTimeout(echoTimer);
+  echoTimer=null;
+ }
+ function refreshSignal(){
+  if(closed)return;
+  if(reading)readAgain=true;
+  void read().catch(e=>onStatus(e.message));
+ }
+ async function sendGps(command){
+  uploadingVersion=command.expectedVersion+1;
+  try{return await call(command);}
+  finally{
+   if(!snapshot||snapshot.version>=uploadingVersion||closed)clearEcho();
+   uploadingVersion=null;
+  }
+ }
  // A closing command must wait for every batch, including points appended while
  // an earlier upload was in flight. Closed-phase leftovers from older clients
  // remain durable locally; never delete or append them to a frozen server track.
@@ -50,7 +70,7 @@ export function createCoachingRemoteTransport({client,queue=null,sessionId=null,
       }
       if(closedFor(batch)){retained.add(batch.batchId);break;}
       try{
-       await call({operation:'command',sessionId,commandId:batch.batchId,expectedVersion:snapshot.version,type:'gps-batch',payload:{kind:batch.kind,points:batch.points}});
+       await sendGps({operation:'command',sessionId,commandId:batch.batchId,expectedVersion:snapshot.version,type:'gps-batch',payload:{kind:batch.kind,points:batch.points}});
        refreshed=true;await queue.acknowledge(batch.batchId);break;
       }catch(e){if(e.status===409&&!retried){retried=true;continue;}throw e;}
      }
@@ -72,5 +92,9 @@ export function createCoachingRemoteTransport({client,queue=null,sessionId=null,
   channel=client.channel(`coaching:${sessionId}:${user.data.user.id}`,{config:{private:true}}).on('broadcast',{event:'version'},event=>{
   const signal=event?.payload;
   if(signal?.sessionId===sessionId&&snapshot?.id===sessionId&&Number.isSafeInteger(signal.version)&&signal.version<=snapshot.version)return;
-  if(reading)readAgain=true;void read().catch(e=>onStatus(e.message));});channel.subscribe(status=>{if(['CHANNEL_ERROR','TIMED_OUT','CLOSED'].includes(status))onStatus('Suivi direct interrompu · reconnexion nécessaire.');if(status==='SUBSCRIBED')void read().catch(e=>onStatus(e.message));});return ()=>{if(channel)void client.removeChannel(channel);channel=null;};},disconnect(){closed=true;readAgain=false;if(channel)void client.removeChannel(channel);channel=null;snapshot=null;onProjection(null);}};
+  if(uploadingVersion!==null&&signal?.sessionId===sessionId&&signal.version===uploadingVersion){
+   if(echoTimer===null)echoTimer=setTimeout(()=>{echoTimer=null;refreshSignal();},250);
+   return;
+  }
+  clearEcho();refreshSignal();});channel.subscribe(status=>{if(['CHANNEL_ERROR','TIMED_OUT','CLOSED'].includes(status))onStatus('Suivi direct interrompu · reconnexion nécessaire.');if(status==='SUBSCRIBED')void read().catch(e=>onStatus(e.message));});return ()=>{if(channel)void client.removeChannel(channel);channel=null;};},disconnect(){clearEcho();closed=true;readAgain=false;if(channel)void client.removeChannel(channel);channel=null;snapshot=null;onProjection(null);}};
 }

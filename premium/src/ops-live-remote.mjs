@@ -48,9 +48,18 @@ export function createOpsLiveRemote({ownerId,storage,call,locks=globalThis.navig
    }if(!disposed&&ticket===epoch){sessions=list.filter(x=>next.has(x.id));projections=next;rawRows=nextRaw;notices=notifications;invitations=pending;if(auxiliaryDue)lastAuxiliary=clock();connection='connected';onChange();}
   }catch(e){if(!disposed&&ticket===epoch){connection=retryPaused?'paused':[401,403].includes(e.status)?'forbidden':'offline';if(connection==='forbidden'){projections.clear();rawRows.clear();sessions=[];notices=[];invitations=[];}else for(const [id,p] of projections)if(!p.ended)projections.set(id,{...p,activity:{state:'disconnected',label:'Déconnecté · dernière réception conservée'}});onChange();}}finally{refreshing=null;}})();return refreshing;
  }
- async function command(state,type,payload,expected=state.version){
+ async function command(state,type,payload,expected=state.version,recheckCursor=false){
   if(!state.pending){state.pending={operation:'command',id:state.id,commandId:crypto.randomUUID(),expectedVersion:expected,type,payload};save();}
-  for(let attempt=0;;attempt++)try{const result=await send(state.pending);state.version=result.version;state.generation=result.generation;state.pending=null;save();return result;}catch(error){if(error.status!==409||attempt>=2)throw error;const latest=await read(state.id);state.version=latest.version;state.pending.expectedVersion=latest.version;save();}
+  for(let attempt=0;;attempt++)try{const result=await send(state.pending);state.version=result.version;state.generation=result.generation;state.pending=null;save();return result;}catch(error){if(error.status!==409||attempt>=2)throw error;const latest=await read(state.id);
+   if(recheckCursor){
+    // The optimistic write was rejected. Keep the durable frame queued and
+    // rebuild the batch from the authoritative sequence, never a stale offset.
+    rawRows.delete(state.id);
+    state.pending=null;
+    if(latest.generation!==state.generation){save();throw error;}
+    state.version=latest.version;save();return {retryFrom:latest};
+   }
+   state.version=latest.version;state.pending.expectedVersion=latest.version;save();}
  }
  async function flushObserverFinish(state){
   if(!state.observerFinishPending||!state.closed||state.stopped)return;
@@ -102,10 +111,27 @@ export function createOpsLiveRemote({ownerId,storage,call,locks=globalThis.navig
   if(state.latest!==encoded){queue.append({generation:state.generation,sequence:(state.localSequence||0)+1,frame:{...frame,sessionId:state.wireMissionId||mission.id}});state.localSequence=(state.localSequence||0)+1;state.latest=encoded;save();}
   for(const item of queue.list()){
    if(item.generation!==state.generation)continue;
-   const current=await read(state.id);if(current.closed){state.closed=true;save();return;}state.version=current.version;
-   const points=[];let sequence=0;
-   for(const [i,segment] of (item.frame.gpsTrack?.segments||[]).entries())for(const point of segment){sequence++;if(sequence>current.lastSequence)points.push({sequence,segmentId:String(i),latitude:point.latitude,longitude:point.longitude,accuracy:point.accuracy,capturedAt:new Date(point.timestamp).toISOString()});}
-   for(let i=0;i<points.length;i+=60)await command(state,'gps-batch',{generation:state.generation,points:points.slice(i,i+60)});
+   const segments=item.frame.gpsTrack?.segments||[];
+   const total=segments.reduce((n,segment)=>n+segment.length,0);
+   const cached=rawRows.get(state.id);
+   let optimistic=connection==='connected'&&cached?.id===state.id&&cached.closed===false&&
+    cached.generation===state.generation&&cached.version===state.version&&projections.get(state.id)?.isOwner===true&&
+    Number.isSafeInteger(cached.lastSequence)&&cached.lastSequence>=0&&cached.lastSequence<total;
+   let current=optimistic?cached:await read(state.id);
+   for(;;){
+    if(current.closed){state.closed=true;save();return;}
+    if(current.generation!=null&&current.generation!==state.generation)throw Error('Diffusion OPS remplacée.');
+    state.version=current.version;
+    const points=[];let sequence=0;
+    for(const [i,segment] of segments.entries())for(const point of segment){sequence++;if(sequence>current.lastSequence)points.push({sequence,segmentId:String(i),latitude:point.latitude,longitude:point.longitude,accuracy:point.accuracy,capturedAt:new Date(point.timestamp).toISOString()});}
+    let retry=null;
+    for(let i=0;i<points.length;i+=60){
+     const result=await command(state,'gps-batch',{generation:state.generation,points:points.slice(i,i+60)},state.version,optimistic);
+     if(optimistic&&result.retryFrom){retry=result.retryFrom;break;}
+    }
+    if(!retry)break;
+    optimistic=false;current=retry;
+   }
    const f=item.frame,metadata={state:f.state,trackingSeconds:f.trackingSeconds,...(f.dogName?{dogName:f.dogName}:{}),...(f.handlerName?{handlerName:f.handlerName}:{}),...(f.trackAge?{trackAge:f.trackAge}:{}),events:f.events};
    await command(state,'update',{metadata,options:policy.projectionOptions,notifyObservers:policy.notify_observers});queue.acknowledge(item.id);
    if(f.state==='Fin de piste'){state.closed=true;state.observerFinishPending={seconds:f.trackingSeconds};save();await flushObserverFinish(state);break;}

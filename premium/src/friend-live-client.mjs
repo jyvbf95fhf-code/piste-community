@@ -39,8 +39,18 @@ export function createFriendLiveClient({ownerId,call,storage,onChange=()=>{},clo
   });
   if(changedHidden)persistHidden();
  }
+ function unchangedWaitingSession(rows){
+  const row=rows.find(s=>s.id===selected);
+  if(!row||!projection||projection.id!==selected||projection.ended||!projection.map||
+     row.mode!=='normal'||projection.mode!==row.mode||!row.ownerId||row.ownerId!==projection.ownerId||
+     !Number.isSafeInteger(row.version)||row.version!==projection.version||row.phase!==projection.phase||
+     !['TRACK_FINISHED','LAYING_WAIT','SEARCH_READY'].includes(row.phase))return false;
+  // The list was freshly authorized. Only reuse static geometry while waiting.
+  projection={...projection,activity:row.activity};
+  return true;
+ }
  async function refresh(force=false){if(disposed)return;if(inflight)return inflight;if(!force&&clock()-last<15000)return;last=clock();loading=true;
-  const ticket=revision;inflight=(async()=>{try{const result=await call({operation:'community-live-list'});if(disposed||ticket!==revision)return;if(result.version!==1||!Array.isArray(result.sessions))throw Error('Liste Live indisponible.');sessions=result.sessions;error='';await checkInactiveTraces(result.sessions,ticket);if(selected&&ticket===revision)await loadProjection(selected,ticket);}catch(e){if(!disposed&&ticket===revision){failed(e);}}finally{inflight=null;loading=false;changed();}})();changed();return inflight;
+  const ticket=revision;inflight=(async()=>{try{const result=await call({operation:'community-live-list'});if(disposed||ticket!==revision)return;if(result.version!==1||!Array.isArray(result.sessions))throw Error('Liste Live indisponible.');sessions=result.sessions;error='';await checkInactiveTraces(result.sessions,ticket);if(selected&&ticket===revision&&(force||!unchangedWaitingSession(result.sessions)))await loadProjection(selected,ticket);}catch(e){if(!disposed&&ticket===revision){failed(e);}}finally{inflight=null;loading=false;changed();}})();changed();return inflight;
  }
  return {view,refresh,hide(id){
   if(disposed||!sessions.some(s=>s.id===id&&s.activity?.state==='disconnected'&&s.canHide))return false;

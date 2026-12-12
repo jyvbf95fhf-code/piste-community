@@ -1,3 +1,4 @@
+import {encodeGuestFrame} from '../src/guest-gps-wire.mjs';
 import {randomUUID} from 'node:crypto';
 import {videoPilotConfig,videoPilotToken} from '../src/server/coaching-video-pilot.mjs';
 import {COACHING_REMOTE} from '../src/coaching-remote-config.mjs';
@@ -76,7 +77,7 @@ export default async function handler(req,res){
     kind:'viewer',sessionType,generation,now,expiresAt:Date.parse(row.expires_at)})};
   }});
   const result=await handle(req.body,req.headers.authorization);
-  return res.status(result.status).json(result.body);
+  return res.status(result.status).json(encodeGuestFrame(req.body,result.body));
  }catch{
   return res.status(503).json({error:'Connexion à la démo momentanément indisponible.'});
  }

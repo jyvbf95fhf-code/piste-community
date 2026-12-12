@@ -1,3 +1,4 @@
+import {guestFormat,decodeGuestFrame} from './guest-gps-wire.mjs';
 import {coachingVideoSlot,syncCoachingVideo} from './coaching-video-pilot.mjs';
 import {formatLiveTrackAge} from './coaching-time.mjs';
 const root=document.querySelector('#guest-coaching');
@@ -98,7 +99,7 @@ function paintMetrics(){
  if(!screen||!frame||frame.status!=='live')return;
  const pose=frame.phase==='LAYING'&&kind==='coaching'&&!frame.blind;
  const track=pose?frame.poseGps:frame.searchGps;
- const stamp=trackPoints(track).at(-1)?.timestamp;
+ const stamp=track?.segments?.at(-1)?.at(-1)?.timestamp;
  const ago=Number.isFinite(stamp)?Math.max(0,Math.floor((Date.now()-stamp)/1000)):null;
  const age=Math.min(15000,Math.max(0,Date.now()-frameAt));
  const paused=frame.trackingState==='paused';
@@ -207,9 +208,9 @@ async function refresh(){
  inflight=true;
  try{
   const response=await fetch('/api/coaching-guest-demo',{method:'POST',headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({action:'watch',token,...(kind==='ops'?{kind}:{})}),cache:'no-store',signal:AbortSignal.timeout(7000)});
+   body:JSON.stringify({action:'watch',format:guestFormat,token,...(kind==='ops'?{kind}:{})}),cache:'no-store',signal:AbortSignal.timeout(7000)});
   if(!response.ok)throw Error('Live indisponible');
-  const data=await response.json();
+  const data=decodeGuestFrame(await response.json());
   if(data.status==='finished'){showRecap(data);return;}
   if(data.status==='closed'){finished=true;showWaiting('Ce lien invité est fermé.');return;}
   const idle=data.status==='waiting'||['PREPARATION','TRACK_FINISHED','LAYING_WAIT','SEARCH_READY'].includes(data.phase);
