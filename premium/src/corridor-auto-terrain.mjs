@@ -22,8 +22,16 @@ function snapshot(pose){
  }
  if(!(length>=1))throw Error('Tracé trop court.');
  const box=[Math.floor(west*100-.1),Math.floor(south*100-.1),Math.ceil(east*100+.1),Math.ceil(north*100+.1)];
- if(box[2]-box[0]>6||box[3]-box[1]>6||length>20000)throw Error('Zone trop étendue pour une détection locale. Utilise la saisie manuelle.');
- return {runs,length,bbox:box.map(v=>(v/100).toFixed(2)).join(',')+','+crs};
+ const width=box[2]-box[0],height=box[3]-box[1];
+ // At most two coarse tiles. Never issue one request per point.
+ if(Math.max(width,height)>12||Math.min(width,height)>6||length>20000)throw Error('Zone trop étendue pour une détection locale. Utilise la saisie manuelle.');
+ const boxes=[box];
+ if(Math.max(width,height)>6){
+  const axis=width>height?0:1,second=box.slice();
+  second[axis]=box[axis+2]=Math.floor((box[axis]+box[axis+2])/2);
+  boxes.push(second);
+ }
+ return {runs,length,boxes:boxes.map(b=>b.map(v=>(v/100).toFixed(2)).join(',')+','+crs)};
 }
 async function request(layer,bbox,fetcher,signal){
  const params=new URLSearchParams({SERVICE:'WFS',VERSION:'2.0.0',REQUEST:'GetFeature',
@@ -123,7 +131,7 @@ async function profile({runs,length},polygons,signal){
    if(end<=(rows.at(-1)?.end??0))continue;
    if(rows.at(-1)?.cover===cover)rows.at(-1).end=end;
    else rows.push({end,cover});
-   if(rows.length>64)throw Error('Terrain trop fragmenté. Utilise la saisie manuelle.');
+   if(rows.length>256)throw Error('Terrain trop fragmenté. Utilise la saisie manuelle.');
   }
  }
  return rows.some(r=>r.cover!=='unknown')?terrainProfile(rows,length):[];
@@ -131,8 +139,26 @@ async function profile({runs,length},polygons,signal){
 export async function detectTerrain(pose,{fetcher=globalThis.fetch,signal}={}){
  signal?.throwIfAborted();
  const track=snapshot(pose);
- const results=await Promise.allSettled(layers.map(async(layer,i)=>
-  prepare(await request(layer,track.bbox,fetcher,signal),i)));
+ // Layer deadlines are independent of cancellation by the user. A slow
+ // service must not discard the other layers that have already arrived.
+ const results=await Promise.allSettled(layers.map(async(layer,i)=>{
+  const controller=new AbortController();
+  const abort=()=>controller.abort();
+  const timer=setTimeout(abort,8500);
+  signal?.addEventListener('abort',abort,{once:true});
+  try{
+   const features=new Map();
+   for(const box of track.boxes){
+    controller.signal.throwIfAborted();
+    const batch=await request(layer,box,fetcher,controller.signal);
+    for(const f of batch)features.set(f.id??f,f);
+   }
+   return prepare([...features.values()],i);
+  }finally{
+   clearTimeout(timer);
+   signal?.removeEventListener('abort',abort);
+  }
+ }));
  signal?.throwIfAborted();
  const valid=results.filter(r=>r.status==='fulfilled');
  if(!valid.length)throw Error('Cartographie IGN indisponible. Le calcul initial reste accessible.');

@@ -7,7 +7,7 @@ export const surfaces=new Map([['unknown','Non renseigné'],['grass','Herbe'],['
 export const factors=Object.freeze({open:1,mixed:.9,forest:.7,urban:.8,unknown:1});
 
 export function terrainProfile(rows,length){
- if(!Number.isFinite(length)||length<0||!Array.isArray(rows)||rows.length>64)throw Error('Profil trop long ou invalide.');
+ if(!Number.isFinite(length)||length<0||!Array.isArray(rows)||rows.length>256)throw Error('Profil trop long ou invalide.');
  let start=0;
  return rows.map(({end,cover,surface='unknown',rise=null})=>{
   if(!covers.has(cover)||!surfaces.has(surface))throw Error('Milieu ou sol inconnu.');

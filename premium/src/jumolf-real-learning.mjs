@@ -1,3 +1,4 @@
+import {pairedTraining} from './jumolf-paired-training.mjs';
 import {readSearchOutcome} from './search-outcome.mjs';
 import {isLoboDemoSource} from './lobo-demo-data.mjs';
 // Lot B consumes only current authorized projections. No journal/cloud writes.
@@ -49,5 +50,10 @@ function buildDocumentedLearning(dogId,sources=[],{consents={},links=[],handlerI
   progress={...summarizeAccountJumolfProgress(trends),incomparable:profile.trends.filter(t=>t.comparison.status!=='comparable')};
  }else progress=buildAccountJumolfProgress({dogId,rows:rows.map(r=>r.source),profile,consents});
  if(demo)for(const rec of recommendations){rec.id='demo:'+rec.id;rec.dataOrigin='demo';rec.synthetic=true;}
- return {dogId,handlerId,history,recommendations:adaptAccountJumolfRecommendations(recommendations,{level,skill,declarations,handlerId}),progress,profile,longitudinal:buildAccountLongitudinalProgress({dogId,handlerId,rows,memories,progress,consents,declarations}),...(demo?{dataOrigin:'demo',synthetic:true}:{}),reason:rows.length?'Observations des séances terminées autorisées ; exercices suggérés, sans réalisation implicite.':'Données insuffisantes : aucune séance réelle terminée exploitable pour ce chien.'};
+ const adapted=adaptAccountJumolfRecommendations(recommendations,{level,skill,declarations,handlerId});
+ const paired=!demo&&pairedTraining(rows,{dogId,consents,level,skill,handlerId,evidence,declarations});
+ if(paired){
+  paired.linkedSessions=history.filter(s=>links.some(l=>l.dogId===dogId&&l.recommendationId===paired.id&&l.sessionId===s.id)).map(s=>({id:s.id,title:s.title,date:s.date,status:'Séance liée, réalisation non vérifiée'}));
+ }
+ return {dogId,handlerId,history,recommendations:paired?[paired,...adapted.filter(r=>r.key!==paired.key&&r.key!=='general')]:adapted,progress,profile,longitudinal:buildAccountLongitudinalProgress({dogId,handlerId,rows,memories,progress,consents,declarations}),...(demo?{dataOrigin:'demo',synthetic:true}:{}),reason:rows.length?'Observations des séances terminées autorisées ; exercices suggérés, sans réalisation implicite.':'Données insuffisantes : aucune séance réelle terminée exploitable pour ce chien.'};
 }

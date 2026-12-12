@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "revision": "f89dc5bb7b0bfbca",
+  "revision": "7b97356f80326137",
   "files": [
     "/index.html",
     "/src/account-analysis-sources.mjs",
@@ -197,6 +197,7 @@
     "/src/jumolf-map.mjs",
     "/src/jumolf-model.mjs",
     "/src/jumolf-onboarding.mjs",
+    "/src/jumolf-paired-training.mjs",
     "/src/jumolf-pattern-detector.mjs",
     "/src/jumolf-premium-screen.mjs",
     "/src/jumolf-progress-overview.mjs",
@@ -387,5 +388,5 @@
     "/src/vendor/supabase-client.mjs",
     "/src/web-push-client.mjs"
   ],
-  "bytes": 7186882
+  "bytes": 7194192
 }

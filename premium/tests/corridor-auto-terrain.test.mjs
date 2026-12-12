@@ -108,3 +108,32 @@ test('Une réponse tardive ne traverse pas une fermeture ou une perte de droits'
  assert.equal(a.panel.profile(),null);
  assert.equal(b.panel.profile(),null);
 });
+test('10 km rectilignes : deux zones maximum, bâtiments dédupliqués',async()=>{
+ const long={segments:[Array.from({length:5001},(_,i)=>pt(i*2))]};
+ const seen=[];
+ const r=await detectTerrain(long,{fetcher:async url=>{
+  seen.push(new URL(url).searchParams.get('BBOX'));
+  return reply(url.includes('batiment')?buildings.slice(0,2).map((b,i)=>({...b,id:'b'+i})):[]);
+ }});
+ assert.equal(seen.length,6);
+ assert.equal(new Set(seen).size,2);
+ assert.deepEqual(r.rows,[]);
+});
+test('Boucle fragmentée : plus de 64 portions, longueurs conservées',async()=>{
+ const path={segments:[Array.from({length:1001},(_,i)=>pt(i))]};
+ const veg=Array.from({length:40},(_,i)=>poly([ring(i*20,i*20+10)],{nature:'Bois'}));
+ const r=await detectTerrain(path,{fetcher:load(veg,[],[])});
+ assert.equal(r.rows.length,80);
+ assert.equal(r.rows.at(-1).end,1000);
+});
+test('Une couche bloquée ne fait pas perdre les deux autres',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ const result=detectTerrain(pose,{fetcher:async (url,{signal})=>{
+  if(url.includes('batiment'))return new Promise((ok,fail)=>signal.addEventListener('abort',()=>fail(Error('timeout'))));
+  return load()(url);
+ }});
+ t.mock.timers.tick(8501);
+ const r=await result;
+ assert.equal(r.partial,true);
+ assert.ok(r.rows.some(row=>row.cover==='forest'));
+});

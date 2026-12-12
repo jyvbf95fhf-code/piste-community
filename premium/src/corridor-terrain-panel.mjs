@@ -17,7 +17,7 @@ export function terrainPanel(root,repaint,canDetect){
  <small>Sources IGN · BD TOPO® et Registre parcellaire graphique. Estimation à vérifier.</small>
  </div>
  <p data-result></p><button type="button" data-clear>Effacer la détection</button>
- <ol></ol><p data-range></p>
+ <ol></ol><button type="button" data-more hidden>Afficher la suite</button><p data-range></p>
  <div data-entry>
  <label>Fin de portion depuis le départ (m)<input name="terrainEnd" min="1" type="number" step="1" inputmode="numeric"></label>
  <label>Milieu<select name="terrainCover">${choices(covers)}</select></label>
@@ -46,19 +46,30 @@ export function terrainPanel(root,repaint,canDetect){
   end.min=start+1;
   end.max=total;
   end.placeholder=String(total);
-  get('[data-entry]').hidden=start>=total||rows.length>=64;
+  get('[data-entry]').hidden=start>=total||rows.length>=256;
   get('[data-range]').textContent=start>total?'Simulation suspendue pendant la relecture.':
    start===total?'Piste entièrement décrite.':`Prochaine portion à partir de ${start} m sur ${total} m. Laisse la fin vide pour aller au bout.`;
   compare.hidden=undo.hidden=!rows.length;
   compare.textContent=active?'Voir le calcul initial':'Voir la simulation';
   compare.disabled=start>total;
  }
+ let shown=12;
+ const more=get('[data-more]');
  function changed(next){
   rows=next;
   if(!rows.length){automatic=false;result.textContent='';}
   active=rows.length>0;
   message.textContent='';
-  list.replaceChildren(...rows.map((row,index)=>{
+  shown=12;
+  drawRows();
+  end.value=rise.value='';
+  refresh();
+  repaint();
+ }
+ function drawRows(){
+  more.hidden=rows.length<=shown;
+  more.textContent='Afficher la suite ('+Math.max(0,rows.length-shown)+' restantes)';
+  list.replaceChildren(...rows.slice(0,shown).map((row,index)=>{
    const li=host.ownerDocument.createElement('li');
    li.textContent=`${row.start}–${row.end} m · ${covers.get(row.cover)}`+
     (row.surface==='unknown'?'':' · '+surfaces.get(row.surface))+
@@ -80,10 +91,8 @@ export function terrainPanel(root,repaint,canDetect){
    }
    return li;
   }));
-  end.value=rise.value='';
-  refresh();
-  repaint();
  }
+ more.onclick=()=>{shown+=12;drawRows();};
  clear.onclick=()=>changed([]);
  detect.onclick=async()=>{
   if(request||rows.length||!pose||panel.hidden||!canDetect())return;
