@@ -1,7 +1,12 @@
+import {assertSessionOwner,accountChanged} from './session-owner.mjs';
 import {COACHING_REMOTE as config} from './coaching-remote-config.mjs';
 export function createCoachingRemoteTransport({client,queue=null,sessionId=null,request=fetch,online=()=>true,onProjection=()=>{},onStatus=()=>{}}={}){
  let snapshot=null,channel=null,flushing=null,reading=null,readAgain=false,closed=false;const accept=p=>{if(p&&(!snapshot||p.id!==snapshot.id||p.version>snapshot.version)){snapshot=p;onProjection(structuredClone(p));}return snapshot;};
- async function call(body){if(closed)throw Error('Connexion partagée fermée.');const {data,error}=await client.auth.getSession();if(closed)throw Error('Connexion partagée fermée.');if(error||!data.session||queue?.ownerId&&data.session.user?.id!==queue.ownerId){readAgain=false;snapshot=null;onProjection(null);throw Object.assign(Error('Connexion requise.'),{status:401});}let response;try{response=await request(config.endpoint,{method:'POST',headers:{apikey:config.publishableKey,Authorization:'Bearer '+data.session.access_token,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});}catch{onStatus('Hors connexion · points conservés sur ce téléphone.');throw Error('Serveur injoignable · réessayez.');}const value=await response.json();if(closed)throw Error('Connexion partagée fermée.');if(!response.ok){if([401,403].includes(response.status)){readAgain=false;snapshot=null;onProjection(null);}throw Object.assign(Error(value.error||'Synchronisation impossible.'),{status:response.status});}
+ async function call(body){if(closed)throw Error('Connexion partagée fermée.');const {data,error}=await client.auth.getSession();if(closed)throw Error('Connexion partagée fermée.');const owner=data?.session?.user?.id;if(error||!owner||queue?.ownerId&&owner!==queue.ownerId){readAgain=false;snapshot=null;onProjection(null);throw Object.assign(Error('Connexion requise.'),{status:401});}let response;try{response=await request(config.endpoint,{method:'POST',headers:{apikey:config.publishableKey,Authorization:'Bearer '+data.session.access_token,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});}catch{onStatus('Hors connexion · points conservés sur ce téléphone.');throw Error('Serveur injoignable · réessayez.');}const value=await response.json();
+  if(closed)throw Error('Connexion partagée fermée.');
+  try{await assertSessionOwner(client,owner);}
+  catch(e){if(!closed){readAgain=false;snapshot=null;onProjection(null);}throw e;}
+  if(closed)throw Error('Connexion partagée fermée.');if(!response.ok){if([401,403].includes(response.status)){readAgain=false;snapshot=null;onProjection(null);}throw Object.assign(Error(value.error||'Synchronisation impossible.'),{status:response.status});}
   if(queue&&body.sessionId===sessionId&&(body.operation==='read'||body.type==='gps-batch')){
    const p=value?.projection;
    if(p?.id!==sessionId||!Number.isSafeInteger(p.version)||p.version<0||typeof p.phase!=='string'||!p.phase)
@@ -61,7 +66,10 @@ export function createCoachingRemoteTransport({client,queue=null,sessionId=null,
   return read();
  }
  return {call,getProjection:read,checkAfterReturn,async sendCommand(type,payload={},{beforeSend}={}){await flush();const commandId=crypto.randomUUID();for(let attempt=0;;attempt++){await read();if(beforeSend?.(snapshot)===false)return {projection:structuredClone(snapshot)};try{return await call({operation:'command',sessionId,commandId,expectedVersion:snapshot.version,type,payload});}catch(error){if(error.status!==409||attempt>=1)throw error;}}},async enqueueGps(batch){if(!queue)throw Error('File GPS absente.');await queue.enqueue(batch);},flush,
- async subscribe(){const user=await client.auth.getUser();if(closed)throw Error('Connexion partagée fermée.');if(user.error||!user.data.user)throw Error('Connexion requise.');channel=client.channel(`coaching:${sessionId}:${user.data.user.id}`,{config:{private:true}}).on('broadcast',{event:'version'},event=>{
+ async subscribe(){const user=await client.auth.getUser();if(closed)throw Error('Connexion partagée fermée.');if(user.error||!user.data?.user?.id||queue?.ownerId&&user.data.user.id!==queue.ownerId){
+   readAgain=false;snapshot=null;onProjection(null);throw accountChanged();
+  }
+  channel=client.channel(`coaching:${sessionId}:${user.data.user.id}`,{config:{private:true}}).on('broadcast',{event:'version'},event=>{
   const signal=event?.payload;
   if(signal?.sessionId===sessionId&&snapshot?.id===sessionId&&Number.isSafeInteger(signal.version)&&signal.version<=snapshot.version)return;
   if(reading)readAgain=true;void read().catch(e=>onStatus(e.message));});channel.subscribe(status=>{if(['CHANNEL_ERROR','TIMED_OUT','CLOSED'].includes(status))onStatus('Suivi direct interrompu · reconnexion nécessaire.');if(status==='SUBSCRIBED')void read().catch(e=>onStatus(e.message));});return ()=>{if(channel)void client.removeChannel(channel);channel=null;};},disconnect(){closed=true;readAgain=false;if(channel)void client.removeChannel(channel);channel=null;snapshot=null;onProjection(null);}};
