@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "revision": "6f69f9ca2a0f6886",
+  "revision": "7d62b99c30b815cf",
   "files": [
     "/index.html",
     "/src/account-analysis-sources.mjs",
@@ -205,6 +205,7 @@
     "/src/jumolf-real-science-screen.mjs",
     "/src/jumolf-real-science.mjs",
     "/src/jumolf-recommendations.mjs",
+    "/src/jumolf-reference-distance.mjs",
     "/src/jumolf-rex-data.mjs",
     "/src/jumolf-rex-map.mjs",
     "/src/jumolf-rex-screen.mjs",
@@ -382,5 +383,5 @@
     "/src/vendor/supabase-client.mjs",
     "/src/web-push-client.mjs"
   ],
-  "bytes": 7163338
+  "bytes": 7166417
 }

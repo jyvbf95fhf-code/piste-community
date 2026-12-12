@@ -11,7 +11,24 @@ import {assessInputQuality} from './jumolf-quality.mjs';
 import {buildGpsCorridor} from './coaching-corridor-model.mjs';
 const clone=value=>structuredClone(value),number=value=>Number.isFinite(value)?value:null;
 const iso=value=>Number.isFinite(value)?new Date(value).toISOString():typeof value==='string'&&Number.isFinite(Date.parse(value))?new Date(value).toISOString():null;
-const points=gps=>gps?.provenance==='device-geolocation'?(gps.segments||[]).flatMap((segment,i)=>segment.filter(p=>Number.isFinite(p.latitude)&&Math.abs(p.latitude)<=90&&Number.isFinite(p.longitude)&&Math.abs(p.longitude)<=180).map((p,j)=>({space:'wgs84',x:p.longitude,y:p.latitude,timestamp:iso(p.timestamp),...(i>0&&j===0?{breakBefore:true}:{}),...(Number.isFinite(p.accuracy)?{accuracy:p.accuracy}:{})}))):[];
+// Keep gaps when filtering invalid fixes. Never join separate GPS runs.
+function analysisPoints(segments,recorded){
+ const out=[];
+ for(const segment of segments){
+  let gap=true;
+  for(const p of segment){
+   if(!Number.isFinite(p?.latitude)||Math.abs(p.latitude)>90||!Number.isFinite(p.longitude)||Math.abs(p.longitude)>180){
+    gap=true;
+    continue;
+   }
+   out.push({space:'wgs84',x:p.longitude,y:p.latitude,...(gap&&out.length?{breakBefore:true}:{}),
+    ...(recorded?{timestamp:iso(p.timestamp),...(Number.isFinite(p.accuracy)?{accuracy:p.accuracy}:{})}:{})});
+   gap=false;
+  }
+ }
+ return out;
+}
+const points=gps=>gps?.provenance==='device-geolocation'?analysisPoints(gps.segments||[],true):[];
 function weatherProjection(snapshot){
  const w=snapshot?.weather||snapshot;if(!w||typeof w!=='object'||w.demo||w.synthetic)return null;
  const temperature=number(w.temperature_c??w.temperature),humidity=number(w.humidity_pct??w.humidity),speed=number(w.wind_speed_kmh),direction=number(w.wind_direction_deg);
@@ -19,7 +36,7 @@ function weatherProjection(snapshot){
  return {temperature,humidity,label:w.label||[temperature===null?null:temperature+' °C',humidity===null?null:humidity+' %'].filter(Boolean).join(' · '),provenance:w.manual?'manual':w.provenance==='measured'?'measured':'estimated',observedAt:iso(w.observedAt),source:w.source||null,stale:w.stale===true,wind:speed===null&&direction===null?null:{speed,direction,provenance:w.manual?'manual':'estimated'}};
 }
 const events=items=>(items||[]).map(item=>({type:String(item.type||item.label||'Événement'),...(item.id?{id:String(item.id)}:{}),timestamp:iso(item.timestamp??item.at??item.occurredAt??item.timeLabel),...(item.point?.space==='wgs84'?{point:{space:'wgs84',x:item.point.x,y:item.point.y}}:{})}));
-const plannedPoints=g=>g?.provenance==='prepared-geographic'&&Array.isArray(g.segments)?g.segments.flatMap((segment,i)=>segment.flatMap((p,j)=>Number.isFinite(p.latitude)&&Math.abs(p.latitude)<=90&&Number.isFinite(p.longitude)&&Math.abs(p.longitude)<=180?[{space:'wgs84',x:p.longitude,y:p.latitude,...(i>0&&j===0?{breakBefore:true}:{})}]:[])):null;
+const plannedPoints=g=>g?.provenance==='prepared-geographic'&&Array.isArray(g.segments)?analysisPoints(g.segments,false):null;
 const empty=()=>({dogs:[],sessions:[],tracks:[],operational:[]});
 export function buildAccountAnalysisSources({ownerId,localOwnerId,sharedOwnerId,tracksOwnerId,dogs=[],coachingRecords=[],sharedSessions=[],dogIds={},operationalMissions=[],tracks=[],weatherForMission=null}={}){
  if(!ownerId)return empty();

@@ -3,7 +3,7 @@ import {isLoboDemoSource} from './lobo-demo-data.mjs';
 import {analyzeJumolfSnapshot} from './jumolf-analysis-engine.mjs';
 import {compareJumolfSessions} from './jumolf-comparison.mjs';
 import {applyJumolfSourceConsents} from './jumolf-consent.mjs';
-import {gpsDistance} from './coaching-gps-model.mjs';
+import {offsets} from './jumolf-reference-distance.mjs';
 const real=s=>s?.dataOrigin==='account'&&!s.synthetic&&!s.demo&&['coaching','operational'].includes(s.kind)&&['DEBRIEF','ARCHIVED','Terminée','Archivée'].includes(s.status);
 const finite=n=>Number.isFinite(n)&&n>=0;
 const measure=(value,extra={})=>({value:finite(value)?value:null,status:finite(value)?'calculé':'indisponible',provenance:finite(value)?'calculated':null,...extra});
@@ -12,14 +12,6 @@ const eventKind=e=>String(e.type||'').trim().toLocaleLowerCase('fr');
 const rupture=e=>['rupture','perte de piste'].includes(eventKind(e));
 const resumption=e=>['reprise','reprise de piste'].includes(eventKind(e));
 const eventEvidence=(e,s)=>({id:e.id||null,sessionId:s.id,type:e.type,timestamp:e.timestamp||null,provenance:'recorded-event'});
-const geographic=p=>p?.space==='wgs84'&&Number.isFinite(p.x)&&Math.abs(p.x)<=180&&Number.isFinite(p.y)&&Math.abs(p.y)<=90?{latitude:p.y,longitude:p.x}:null;
-function offsets(source){
- const trace=(source.trace||[]).map(geographic),reference=(source.referenceTrace||[]).map(geographic);
- if(!trace.length||!reference.length||trace.some(p=>!p)||reference.some(p=>!p))return {status:'Coordonnées géographiques réelles insuffisantes.',values:null};
- if(trace.length*reference.length>250000)return {status:'Calcul des écarts indisponible : volume supérieur à 250 000 couples de points sur cet appareil.',values:null};
- const values=trace.map(p=>reference.reduce((n,r)=>Math.min(n,gpsDistance(p,r)),Infinity));
- return {values,status:'Écart aux points de référence enregistrés, sans interpolation.',searchPoints:trace.length,referencePoints:reference.length};
-}
 export function analyzeRealJumolfSnapshot(input,options={}){
  if(!real(input))return null;
  return analyzeDocumentedSnapshot(input,options);
@@ -34,7 +26,7 @@ function analyzeDocumentedSnapshot(input,{consents={},...options}={}){
  run.metrics.duration_seconds=measure(s.metrics?.durationSeconds,{method:'recorded-active-duration'});
  for(const value of Object.values(run.metrics))if(typeof value.value==='number'&&!finite(value.value)){value.value=null;value.status='indisponible';value.provenance=null;}
  const spatial=consents.gps?offsets(s):{values:null,status:'Calcul des écarts désactivé par le consentement GPS.'};
- const method={method:'nearest-recorded-points',searchPoints:spatial.searchPoints??null,referencePoints:spatial.referencePoints??null};
+ const method={method:'nearest-segment-v1',referenceSegments:spatial.segments??null,searchPoints:spatial.searchPoints??null,referencePoints:spatial.referencePoints??null};
  run.metrics.reference_point_mean_m=measure(spatial.values?.length?spatial.values.reduce((a,b)=>a+b,0)/spatial.values.length:null,method);
  run.metrics.reference_point_max_m=measure(spatial.values?.length?spatial.values.reduce((n,v)=>Math.max(n,v),0):null,method);
  // No mock signals, confidence weights or odor-plume diagnosis enter this path.
@@ -46,7 +38,7 @@ function analyzeDocumentedSnapshot(input,{consents={},...options}={}){
  }
  const observations=[...(breaks.length?[{label:`${breaks.length} rupture(s) explicitement enregistrée(s)`,evidence:breaks.map(e=>eventEvidence(e,s))}]:[]),...(returns.length?[{label:`${returns.length} reprise(s) explicitement enregistrée(s)`,evidence:returns.map(e=>eventEvidence(e,s))}]:[])];
  run.real_science={sourceId:s.id,dataOrigin:'account',observations,interpretationStatus:run.hypotheses.length?'exploratory':'insufficient',interpretationReason:!consents.ai_analysis?'Interprétations désactivées par le consentement.':'Une séquence horodatée de rupture puis reprise est nécessaire ; aucune cause olfactive ne peut être établie avec les seules données actuelles.',geometryStatus:spatial.status};
- run.limitations=['Analyse descriptive de données réelles autorisées.','Les événements décrivent des signalements ; leur absence ne vaut pas zéro ni absence de difficulté.','Le GPS suit le téléphone du conducteur, pas les mouvements précis du chien.','Les écarts comparent des points enregistrés ; ils ne mesurent pas un écart latéral continu à une piste vraie.','La précision GPS et la densité d’échantillonnage peuvent expliquer des écarts.',spatial.status,'Aucune causalité olfactive, probabilité ou progression du chien n’est établie.'];
+ run.limitations=['Analyse descriptive de données réelles autorisées.','Les événements décrivent des signalements ; leur absence ne vaut pas zéro ni absence de difficulté.','Le GPS suit le téléphone du conducteur, pas les mouvements précis du chien.','Des segments droits relient les relevés de référence et peuvent couper un virage.','La précision GPS et la densité d’échantillonnage peuvent expliquer des écarts.',spatial.status,'Aucune causalité olfactive, probabilité ou progression du chien n’est établie.'];
  if(!consents.gps)for(const key of ['duration_seconds','traveled_distance_m','speed_m_s','reference_point_mean_m','reference_point_max_m','average_lateral_offset_m','max_lateral_offset_m'])run.metrics[key]={...run.metrics[key],value:null,status:'indisponible · consentement GPS désactivé',provenance:null};
  run.missing_inputs=[...new Set([...run.missing_inputs,...Object.entries(run.metrics).filter(([,m])=>m.value===null).map(([k])=>k)])];
  return run;
@@ -77,7 +69,7 @@ function buildDocumentedProfile(dogId,sources=[],{consents={}}={},eligibleSource
   const status=ties?'insufficient':evidence.length<3?'two_observations':'descriptive';
   const direction=ties?'Ordre chronologique insuffisant':diff.every(v=>v===0)?'Valeurs identiques':diff.every(v=>v>=0)?'Hausse descriptive':diff.every(v=>v<=0)?'Baisse descriptive':'Variations dans les deux sens';
   const modes=new Set(eligible.map(r=>r.source.mode).filter(Boolean));
-  trends.push({metric:key,kind,status,direction,delta:ties?null:values.at(-1)-values[0],evidence,comparison:{status:modes.size>1?'partially_comparable':comparison.status,label:modes.size>1?'Partiellement comparable':comparison.status_label,reasons:[...comparison.reasons,...(modes.size>1?['Modes de visibilité différents entre les séances.']:[])]},excludedCount:rows.filter(r=>r.source.kind===kind).length-eligible.length,limits:[...baseLimits,...comparison.limitations,...(status!=='descriptive'?['Moins de trois observations chronologiques distinctes : tendance non établie.']:[]),...(comparison.status!=='comparable'?['Contexte partiellement renseigné ou différent : la variation est descriptive et ne compare pas des conditions contrôlées.']:[]),...(key.includes('reference_point')?['Écarts aux points de référence, sensibles à la précision GPS et à l’échantillonnage.']:[])]});
+  trends.push({metric:key,kind,status,direction,delta:ties?null:values.at(-1)-values[0],evidence,comparison:{status:modes.size>1?'partially_comparable':comparison.status,label:modes.size>1?'Partiellement comparable':comparison.status_label,reasons:[...comparison.reasons,...(modes.size>1?['Modes de visibilité différents entre les séances.']:[])]},excludedCount:rows.filter(r=>r.source.kind===kind).length-eligible.length,limits:[...baseLimits,...comparison.limitations,...(status!=='descriptive'?['Moins de trois observations chronologiques distinctes : tendance non établie.']:[]),...(comparison.status!=='comparable'?['Contexte partiellement renseigné ou différent : la variation est descriptive et ne compare pas des conditions contrôlées.']:[]),...(key.includes('reference_point')?['Écarts au tracé de référence, sensibles à la précision GPS et à l’échantillonnage.']:[])]});
  }
  return {dogId,status:trends.some(t=>t.status==='descriptive')?'descriptive':'insufficient',trends,sessionCount:unique.length,reason:trends.length?'Les variations ci-dessous décrivent uniquement les observations disponibles.':'Données insuffisantes : au moins deux séances distinctes, datées et documentées par métrique sont nécessaires.',limits:baseLimits};
 }
