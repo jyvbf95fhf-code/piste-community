@@ -15,11 +15,10 @@ export function createCommunityController({store,sourceOptions=[],origin='',navi
   const dialog=document.querySelector('[data-community-confirm-dialog]');if(!dialog)return;
   const text=String(pendingPost?.text||'').trim();
   const visibility=pendingPost?.visibility||'contacts';
-  const source=pendingPost?.source;
-  const summary=source?.id?.startsWith('ops:')?source.fields.map(key=>source.data[key]).join(' · '):'';
+  const fields=Object.keys(pendingPost?.source?.data||{});
   const labels={private:'Privé',contacts:'Contacts acceptés',community:'Communauté'};
   const description=dialog.querySelector('[data-community-confirm-description]');
-  if(description)description.textContent=`${summary||text||'Contenu visuel ou piste sélectionnée'} · Visibilité : ${labels[visibility]||labels.private}. Vérifiez l’aperçu avant publication.`;
+  if(description)description.textContent=`${text||'Contenu visuel ou piste sélectionnée'} · Visibilité : ${labels[visibility]||labels.private}. Vérifiez l’aperçu avant publication.`;
   if(!dialog.open)dialog.showModal();
  };
  const finish=(result,{refresh=true}={})=>{if(result?.then)return result.then(value=>{if(refresh)render();return value;});if(refresh)render();return result;};
@@ -78,11 +77,7 @@ export function createCommunityController({store,sourceOptions=[],origin='',navi
   if(kind==='post-create'){
    let source=null;
    if(payload.sourceType||payload.sourceId){const selected=getSource(payload.sourceType,payload.sourceId);source={type:selected.type,id:selected.id,data:selected.data,fields:[...(payload.fields||[])]};}
-   if(source?.id?.startsWith('ops:')){
-    pendingPost=null;
-    if(!source.fields.length||!source.fields.every(k=>['title','distance'].includes(k)&&Object.hasOwn(source.data,k)))throw Error('Choisissez au moins une information à partager.');
-    pendingPost={text:'',visibility:payload.visibility==='contacts'?'contacts':'private',dogId:null,photo:null,source};
-   }else pendingPost={text:payload.text||'',visibility:payload.visibility||(store.getFeedStatus?'contacts':'private'),dogId:payload.dogId||null,photo:payload.photo||null,source};
+   pendingPost={text:payload.text||'',visibility:payload.visibility||(store.getFeedStatus?'contacts':'private'),dogId:payload.dogId||null,photo:payload.photo||null,source};
    presentConfirmation();return {pending:true,visibility:pendingPost.visibility,sourceType:source?.type||null};
   }
   throw new Error('Formulaire Communauté indisponible.');
@@ -166,7 +161,7 @@ export function createCommunityController({store,sourceOptions=[],origin='',navi
  }
  function updatePreview(form){
   if(!form)return;
-  const text=form.dataset?.sourceId?.startsWith('ops:')?'Seuls les champs cochés seront publiés.':form.elements.text?.value?.trim()||'Seuls le texte, le chien, la photo et les champs cochés ci-dessus seront publiés.';
+  const text=form.elements.text?.value?.trim()||'Seuls le texte, le chien, la photo et les champs cochés ci-dessus seront publiés.';
  if(typeof document==='undefined')return;
  const target=document.querySelector('[data-community-preview-text]');if(target)target.textContent=text;
   const output=document.querySelector('[data-community-preview-fields]');if(!output)return;

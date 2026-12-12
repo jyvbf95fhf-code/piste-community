@@ -5,24 +5,16 @@ export const AUTO_PUBLICATION_START='2026-11-04T17:04:18Z';
 export function createCommunityAutoPublication({ownerId,getOwnerId=()=>ownerId,storage,call,onPublished=()=>{},onError=()=>{}}={}){
  const key='piste.community.auto.v1:'+ownerId;let disposed=false,flight=null,timer=null,retryAt=0,state={ownerId,done:[],pending:[],updatedMaps:[]},unavailable=false;
  try{const raw=storage?.getItem(key);if(raw){const value=JSON.parse(raw);if(value.ownerId!==ownerId||!Array.isArray(value.done)||!Array.isArray(value.pending))throw Error();state={...value,updatedMaps:Array.isArray(value.updatedMaps)?value.updatedMaps:[]};}if(!storage)throw Error();}catch{unavailable=true;}
- // Never replay legacy OPS commands. Keep the local missions and prior post IDs intact.
- const eligibleCommand=item=>{
-  const body=item?.body,attachment=body?.post?.attachment;
-  return typeof item?.sourceId==='string'&&item.sourceId.startsWith('coaching:')&&
-   body?.operation==='community-feed-command'&&['create-post','refresh-session-map'].includes(body.action)&&
-   attachment?.type==='session'&&attachment.sourceId===item.sourceId;
- };
- state.pending=state.pending.filter(eligibleCommand);
  const active=()=>!disposed&&getOwnerId()===ownerId;
  const persist=()=>{storage.setItem(key,JSON.stringify(state));};
  async function sync(raw={}){
   if(!active()||unavailable)return;
   try{
-   const eligible=(raw.sessions||[]).filter(s=>s.kind==='coaching').map(s=>({...s,id:s.communityId||s.id,plannedReferenceTrace:null,finishedAt:s.communityCompletedAt||s.finishedAt})).filter(s=>typeof s.id==='string'&&s.id.startsWith('coaching:')&&!s.demo&&!s.synthetic&&Date.parse(s.finishedAt)>Date.parse(AUTO_PUBLICATION_START)&&Date.parse(s.finishedAt)<=Date.now()+60000);
-   const sources=accountCommunitySourceOptions({sessions:eligible});
+   const eligible=[...(raw.sessions||[]),...(raw.operational||[])].map(s=>({...s,id:s.communityId||s.id,plannedReferenceTrace:null,finishedAt:s.communityCompletedAt||s.finishedAt})).filter(s=>!s.demo&&!s.synthetic&&Date.parse(s.finishedAt)>Date.parse(AUTO_PUBLICATION_START)&&Date.parse(s.finishedAt)<=Date.now()+60000);
+   const sources=accountCommunitySourceOptions({sessions:eligible.filter(s=>s.kind==='coaching'),operational:eligible.filter(s=>s.kind==='operational')});
    for(const source of sources){const refreshMap=state.done.includes(source.id);
     if(state.pending.some(p=>p.sourceId===source.id))continue;
-    if(refreshMap&&!source.data.map?.poseSegments?.length)continue;
+    if(refreshMap&&!(source.data.map?.poseSegments?.length||source.id.startsWith('ops:')&&source.data.map?.corridor?.polygons?.length))continue;
     const fields=structuredClone(source.data);
     // Bound transfer size using actual recorded coordinates; keep segment endpoints.
     if(fields.map){const groups=[fields.map.segments,fields.map.poseSegments||[]];

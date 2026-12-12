@@ -5,21 +5,10 @@ async function rpc(admin,name,args){const {data,error}=await admin.rpc(name,args
 export function createCommunityFeedService(admin){return {
  snapshot(actorId,{postId}={}){if(!uuid(actorId))fail('Connexion requise.',401);if(postId!==undefined&&!uuid(postId))fail('Publication invalide.');return rpc(admin,'community_feed_snapshot',{p_actor:actorId,p_post_id:postId??null});},
  command(actorId,body){if(!uuid(actorId))fail('Connexion requise.',401);if(!body||!uuid(body.commandId)||new TextEncoder().encode(JSON.stringify(body)).length>262144)fail('Demande invalide.');const b={action:body.action,commandId:body.commandId};
-  if(body.action==='create-post'){
-   b.post=normalizeCommunityPublication(body.post);
-   const a=b.post.attachment;
-   // Existing posts may still be made private. Old clients cannot silently publish OPS to contacts.
-   if(a?.sourceId.trim().toLowerCase().startsWith('ops:')&&b.post.visibility!=='private'){
-    const safe=Object.entries(a.fields).every(([key,v])=>
-     key==='title'&&v==='Piste opérationnelle'||key==='distance'&&typeof v==='string'&&/^[0-9]{1,9} m$/.test(v));
-    if(b.post.text||a.type!=='session'||body.opsSummaryConfirmed!==true||b.post.visibility!=='contacts'||!safe)
-     fail('Confirmez un résumé OPS sans carte ni identité.',403);
-   }
-  }
+  if(body.action==='create-post')b.post=normalizeCommunityPublication(body.post);
   else if(body.action==='refresh-session-map'){
    const attachment=normalizeCommunityPublication(body.post).attachment;
-   if(attachment?.sourceId.trim().toLowerCase().startsWith('ops:'))fail('Actualisation de carte OPS désactivée.',403);
-   if(attachment?.type!=='session'||!attachment.sourceId.startsWith('coaching:')||!attachment.fields.map?.poseSegments?.length)fail('Demande invalide.');
+   if(attachment?.type!=='session'||!(attachment.sourceId.startsWith('coaching:')&&attachment.fields.map?.poseSegments?.length||attachment.sourceId.startsWith('ops:')&&attachment.fields.map?.corridor?.polygons?.length))fail('Demande invalide.');
    return rpc(admin,'community_feed_refresh_session_map',{p_actor:actorId,p_attachment:attachment});
   }
   else if(body.action==='update-profile'){if(typeof body.displayName!=='string'||!body.displayName.trim()||body.displayName.length>80)fail('Nom invalide.');b.displayName=body.displayName.trim();}

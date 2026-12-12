@@ -4,7 +4,6 @@ import {createOperationalMissionStore} from '../src/operational-missions.mjs';
 import {createCommunityAutoPublication} from '../src/community-auto-publication.mjs';
 import {accountCommunitySourceOptions} from '../src/community-sources.mjs';
 import {createCommunityFeedService} from '../src/server/community-feed-service.mjs';
-import {createCommunityFeed} from '../src/community-feed.mjs';
 import {createCoachingRemoteQueue} from '../src/coaching-remote-queue.mjs';
 const actor='10000000-0000-4000-8000-000000000001';
 const memory=()=>{const m=new Map();return {getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v)}};
@@ -20,39 +19,6 @@ test('Live OPS on at creation, explicit choice retained on local reload',()=>{
  assert.equal(m.liveSharing,true);
  s.setLiveSharing(m.id,true);assert.equal(mission(storage).get(m.id).liveSharing,true);
  s.setLiveSharing(m.id,false);assert.equal(mission(storage).get(m.id).liveSharing,false);
-});
-test('no automatic OPS on closure or restoration, Coaching continues',async()=>{
- const calls=[],a=createCommunityAutoPublication({ownerId:actor,storage:memory(),call:async b=>{calls.push(b);return {createdPostId:'test'}}});
- await a.sync({operational:[ops,{...ops,id:'ops:restored',status:'Archivée'}],sessions:[coaching]});
- assert.deepEqual(calls.map(b=>b.post.attachment.sourceId),[coaching.id]);a.dispose();
-});
-test('legacy OPS create and map retries never leave the device or block Coaching',async()=>{
- const storage=memory(),calls=[],key='piste.community.auto.v1:'+actor;
- const pending=['create-post','refresh-session-map'].map(action=>({sourceId:ops.id,body:cmd(post({map}),action)}));
- pending.push({sourceId:coaching.id,body:cmd(post({map}))});
- storage.setItem(key,JSON.stringify({ownerId:actor,done:[],pending}));
- const a=createCommunityAutoPublication({ownerId:actor,storage,call:async b=>{calls.push(b);return {createdPostId:'test'}}});
- await a.retry();await a.sync({sessions:[coaching]});a.dispose();
- assert.deepEqual(calls.map(b=>b.post.attachment.sourceId),[coaching.id]);
-});
-test('manual OPS source excludes names, coordinates and custom mission title',()=>{
- const [v]=accountCommunitySourceOptions({operational:[ops]});
- assert.deepEqual(v.data,{title:'Piste opérationnelle',distance:'215 m'});
-});
-test('server denies legacy sends, map refresh, names, arbitrary stats and broad audience before RPC',async()=>{
- let calls=0;const api=createCommunityFeedService({rpc:async()=>{calls++;return {data:{}}}});
- const confirmed=p=>({...cmd(p),opsSummaryConfirmed:true});
- for(const b of [cmd(post()),cmd(post({map}),'refresh-session-map'),confirmed(post({map})),confirmed(post({title:'Private'})),confirmed(post({dog:{name:'Test'}})),confirmed(post({distance:'Private'})),confirmed(post({distance:'215 m'},'community'))]){
-  await assert.rejects(async()=>api.command(actor,b),e=>e.status===403);
- }
- assert.equal(calls,0);
-});
-test('confirmed OPS summary passes from client to server, private downgrade remains possible',async()=>{
- const sent=[],api=createCommunityFeedService({rpc:async(_,args)=>{sent.push(args.p_body);return {data:{ownerId:actor,version:1,createdPostId:'p',profiles:[],posts:[{id:'p'}]}}}});
- const {store}=createCommunityFeed({ownerId:actor,baseStore:{},call:b=>api.command(actor,b)});
- await store.createPost({visibility:'contacts',source:{type:'session',id:ops.id,data:{distance:'215 m'},fields:['distance']}});
- assert.equal(sent[0].post.visibility,'contacts');assert.deepEqual(sent[0].post.attachment.fields,{distance:'215 m'});
- await api.command(actor,cmd(post({map},'private')));assert.equal(sent[1].post.visibility,'private');
 });
 test('unreadable local backup cannot be overwritten by a new draft',()=>{
  for(const bad of ['{','null',JSON.stringify({ownerId:actor,version:1,missions:[{}]})]){
@@ -79,13 +45,6 @@ test('Coaching retries IndexedDB open after a transient error',async t=>{
  await assert.rejects(queue.listPending(),/open 2/);
 });
 import {CommunityScreen} from '../src/community-screen.mjs';
-test('OPS composer starts private and never offers map, dog or community audience',()=>{
- const sourceOptions=accountCommunitySourceOptions({operational:[ops]});
- const markup=CommunityScreen({route:{type:'new'},store:{getProfile:()=>({}),getFeedStatus:()=>({})},source:sourceOptions[0],sourceOptions});
- assert.match(markup,/name="visibility" value="private" checked/);
- assert.doesNotMatch(markup,/name="visibility" value="community"|name="shareFields" value="(dog|map)"/);
- assert.match(markup,/name="shareFields" value="distance"/);
-});
 test('OPS restoration preserves the original read-only copy and Live flag',()=>{
  const s=mission(memory()),m=s.createDraft(draft);
  const v=s.restoreCloud({schemaVersion:1,id:crypto.randomUUID(),kind:'ops',revision:1,updatedAt:new Date().toISOString(),deletedAt:null,payload:{...m,liveSharing:true}});
@@ -96,16 +55,40 @@ test('auto publication cannot cross accounts when a queued call is retried',asyn
  const a=createCommunityAutoPublication({ownerId:actor,getOwnerId:()=>null,storage:memory(),call:async()=>{calls++}});
  await a.sync({sessions:[coaching]});await a.retry();a.dispose();assert.equal(calls,0);
 });
-import {createCommunityController} from '../src/community-controller.mjs';
-test('OPS summary only uses selected statistics, defaults private and requires confirmation',async()=>{
+for(const [status,count] of [['En cours',0],['Terminée',1],['Archivée',1]]){
+ test('OPS feed publication for '+status,async()=>{
+  const calls=[],a=createCommunityAutoPublication({ownerId:actor,storage:memory(),call:async b=>{calls.push(b);return {createdPostId:'test'}}});
+  try{
+   const data={operational:[{...ops,status}]};
+   await a.sync(data);await a.sync(data);
+   assert.equal(calls.length,count);
+   if(count){
+    assert.equal(calls[0].post.visibility,'contacts');
+    assert.equal(calls[0].post.attachment.sourceId,ops.id);
+    assert.deepEqual(calls[0].post.attachment.fields.map.segments,map.segments);
+   }
+  }finally{a.dispose();}
+ });
+}
+test('OPS composer offers the original map and dog fields',()=>{
  const sourceOptions=accountCommunitySourceOptions({operational:[ops]});
- const [source]=sourceOptions,sent=[];
- const c=createCommunityController({sourceOptions,store:{getFeedStatus:()=>({}),createPost:p=>{sent.push(p);return {id:'p'}}}});
- const input={sourceType:'session',sourceId:source.id,fields:[]};
- assert.throws(()=>c.submit('post-create',input));
- c.submit('post-create',{...input,fields:['distance'],text:'private',dogId:'test'});
- assert.equal(sent.length,0);await c.dispatch('confirm-post');
- assert.equal(sent[0].visibility,'private');assert.equal(sent[0].text,'');assert.equal(sent[0].dogId,null);
- const markup=CommunityScreen({route:{type:'new'},store:{getProfile:()=>({}),getFeedStatus:()=>({})},source,sourceOptions});
- assert.doesNotMatch(markup,/name="dogId"|name="text"|name="photo"/);
+ const markup=CommunityScreen({route:{type:'new'},store:{getProfile:()=>({}),getFeedStatus:()=>({})},source:sourceOptions[0],sourceOptions});
+ for(const field of ['map','dog','distance','title'])assert.ok(markup.includes('name="shareFields" value="'+field+'"'));
+});
+test('OPS feed service forwards map on creation to simulated storage',async()=>{
+ const api=createCommunityFeedService({rpc:async(_,args)=>({data:args.p_body.post})});
+ const result=await api.command(actor,cmd(post({map})));
+ assert.deepEqual(result.attachment.fields.map,map);
+});
+test('OPS feed service preserves corridor updates',async()=>{
+ const api=createCommunityFeedService({rpc:async(_,args)=>({data:args.p_attachment})});
+ const corridor={provenance:'estimated',polygons:[[{x:7,y:48},{x:7,y:48.001},{x:7.001,y:48}]]};
+ const result=await api.command(actor,cmd(post({map:{...map,corridor}}),'refresh-session-map'));
+ assert.deepEqual(result.fields.map.corridor,corridor);
+});
+test('Coaching still posts to contacts',async()=>{
+ const calls=[],a=createCommunityAutoPublication({ownerId:actor,storage:memory(),call:async b=>{calls.push(b);return {createdPostId:'test'}}});
+ await a.sync({sessions:[coaching]});a.dispose();
+ assert.deepEqual(calls.map(b=>b.post.attachment.sourceId),[coaching.id]);
+ assert.equal(calls[0].post.visibility,'contacts');
 });
