@@ -77,7 +77,7 @@ import {formatOperationalGpsClock,operationalGpsStatusText} from './operational-
 import {createDriverGpsController,canUseDriverGps,ownsDriverGps} from './coaching-driver-gps-controller.mjs';
 import {visibleGpsPoseForDriver,searchGpsActiveMs} from './coaching-driver-gps-model.mjs';
 import {createTracerGpsController,canUseTracerGps,ownsTracerGps} from './coaching-gps-controller.mjs';
-import {mountGpsMaps,refreshGpsScreen,centerGpsMap,GpsPoseReport} from './coaching-gps-screen.mjs';
+import {mountGpsMaps,refreshGpsScreen,refreshLocalGpsBanner,centerGpsMap,GpsPoseReport} from './coaching-gps-screen.mjs';
 import {openCoachingHelp} from './coaching-help.mjs';
 import {sessionControlView,applySessionControl,isExitClosure,isCollectivelyClosed,canParticipate} from './coaching-session-control.mjs';
 import {persistSessionExit,resolveSessionExitActor,createExitConfirmation,confirmExitCommand} from './coaching-session-exit-controller.mjs';
@@ -1182,7 +1182,10 @@ function render(focus=false) {
  if(gpsChronoInterval)clearInterval(gpsChronoInterval);
  gpsChronoInterval=null;
  const gpsClock=document.querySelector('[data-gps-clock]');
- if(gpsClock&&!gpsClock.closest('[data-gps-kind="ops"]')&&(tracerState.gpsPose?.phase==='active'||searchState.gpsSearch?.phase==='active')){const update=()=>{const n=Math.floor((searchState.gpsSearch?.phase==='active'?searchGpsActiveMs(searchState):Math.max(0,Date.now()-tracerState.gpsPose.startedAt))/1000);gpsClock.textContent=`${String(Math.floor(n/60)).padStart(2,'0')}:${String(n%60).padStart(2,'0')}`;};update();gpsChronoInterval=setInterval(update,1000);}
+ if(gpsClock&&!gpsClock.closest('[data-gps-kind="ops"]')&&(tracerState.gpsPose?.phase==='active'||searchState.gpsSearch?.phase==='active')){const update=()=>{
+   const screen=gpsClock.closest('[data-gps-live]');
+   if(screen&&!screen.closest('.shared-terrain'))refreshLocalGpsBanner(screen,screen.dataset.gpsKind==='search'?searchState.gpsSearch:tracerState.gpsPose);
+   const n=Math.floor((searchState.gpsSearch?.phase==='active'?searchGpsActiveMs(searchState):Math.max(0,Date.now()-tracerState.gpsPose.startedAt))/1000);gpsClock.textContent=`${String(Math.floor(n/60)).padStart(2,'0')}:${String(n%60).padStart(2,'0')}`;};update();gpsChronoInterval=setInterval(update,1000);}
  if(coachingAgeInterval)clearInterval(coachingAgeInterval);
  coachingAgeInterval=null;
  if(operationalRoute?.type==='mission'&&operationalMission?.trackingState==='active'){

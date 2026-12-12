@@ -86,8 +86,10 @@ test('Observer warning uses only the visible active track and clears on a fresh 
  const track={segments:[[fix(1000).coords]].map(s=>s.map(p=>({...p,timestamp:1000})))};
  const p={id:'s',role:'observer',phase:'SEARCH_RUNNING',search:track,map:{gpsSearch:track},activity:{state:'live',label:'En direct'}};
  assert.equal(gpsAgeMessage(1000,15999),'');
- assert.match(coachingGpsAlert(p,{},16000),/15 s/);
- assert.match(LiveDetailScreen(p,{now:16000}),/Position GPS non actualisée/);
+ assert.equal(coachingGpsAlert(p,{},900999),'');
+ assert.match(coachingGpsAlert(p,{},901000),/15 min/);
+ assert.doesNotMatch(LiveDetailScreen(p,{now:900999}),/Position GPS non actualisée/);
+ assert.match(LiveDetailScreen(p,{now:901000}),/Position GPS non actualisée/);
  assert.match(LiveDetailScreen({...p,sessionType:'ops',sessionId:'s',state:'En cours',gpsTrack:track,lastPositionAt:1000},{now:16000}),/15 s/);
  assert.equal(coachingGpsAlert({...p,search:null,pose:track},{},16000),'');
  assert.equal(coachingGpsAlert({...p,trackingState:'paused'},{},16000),'');
@@ -102,11 +104,21 @@ test('Field screens place warnings outside the collapsed GPS details',()=>{
  const track={sessionId:'s',phase:'active',segments:[[{timestamp:1000,latitude:48,longitude:7}]],distanceM:10,elapsedMs:1200};
  const state={gpsAlert:'GPS repris · application masquée 10 min 12 s',gpsRunning:true,running:true};
  const p={id:'s',role:'observer',mode:'normal',phase:'SEARCH_RUNNING',search:track,dog:'Test'};
- const observer=SharedCoachingCockpit(p,state,{now:40000});
- assert.match(observer,/<p data-gps-continuity role="status" >Position GPS non actualisée · dernier point il y a 39 s/);
- assert.doesNotMatch(observer,/application masquée/);
- assert.match(SharedCoachingCockpit({...p,role:'driver'},state),/<p data-gps-continuity role="status" >GPS repris/);
- assert.match(SharedCoachingCockpit({...p,search:null},state),/data-gps-continuity role="status" hidden/);
+ const hidden=/data-gps-continuity role="status" hidden/;
+ for(const role of ['observer','driver','coach','traceur']){
+  const who={...p,role};
+  assert.match(SharedCoachingCockpit(who,state,{now:900999}),hidden);
+  assert.match(SharedCoachingCockpit(who,state,{now:901000}),/data-gps-continuity role="status" >Position GPS non actualisée · dernier point il y a 15 min/);
+  assert.match(SharedCoachingCockpit({...who,trackingState:'paused'},state,{now:999999}),hidden);
+ }
+ assert.match(SharedCoachingCockpit({...p,role:'driver'},{...state,lastGpsAt:900500},{now:901000}),hidden);
+ assert.match(SharedCoachingCockpit({...p,search:null},state,{now:901000}),hidden);
+ const laying={...p,phase:'LAYING',role:'traceur',poseRecorder:'traceur',pose:track};
+ assert.match(SharedCoachingCockpit(laying,state,{now:900999}),hidden);
+ assert.match(SharedCoachingCockpit(laying,state,{now:901000}),/dernier point il y a 15 min/);
+ assert.equal(coachingGpsAlert({...p,phase:'DEBRIEF'},state,901000),'');
+ assert.equal(coachingGpsAlert({...p,trackingState:'paused'},state,901000),'');
+ assert.equal(coachingGpsAlert({...p,search:{segments:[[{timestamp:901000}]]}},state,901100),'');
  const opsScreen=OperationalGpsScreen({gpsTrack:track,id:'s',events:[],dogName:'Test',trackingState:'active',status:'En cours',trackingElapsedMs:5000},state);
  assert.match(opsScreen,/data-ops-gps-status>GPS repris/);
 });
@@ -131,4 +143,18 @@ test('A denied watch does not restart when switching apps again',async()=>{
  await d.hide();await d.back();
  assert.equal(statuses.at(-1),'denied');
  assert.equal(sensor.running(),false);assert.equal(d.watches.length,2);
+});
+
+for(const phase of ['LAYING','SEARCH_RUNNING'])test(phase+' offline fixes refresh only the recorder’s 15 minute banner',async t=>{
+ const x=await coaching(t,phase),at=Date.now();
+ x.navigator.onLine=false;
+ const track={segments:[[{timestamp:at-1000000}]]};
+ const p={...x.c.view().projection,pose:track,search:track};
+ assert.match(coachingGpsAlert(p,x.c.view(),at),/Position GPS/);
+ x.watches[0](fix(at));await x.c.flush();
+ assert.equal(x.c.lastGpsAt(),at);
+ assert.equal(coachingGpsAlert(p,x.c.view(),at+899999),'');
+ assert.match(coachingGpsAlert(p,x.c.view(),at+900000),/15 min/);
+ assert.match(coachingGpsAlert({...p,role:'observer'},x.c.view(),at),/Position GPS/);
+ assert.equal(x.batches.length,0);
 });

@@ -21,12 +21,18 @@ export function gpsJournal(track,kind=''){
  const label=kind==='pose'?' · pose':kind==='search'?' · recherche':'';
  return `<section data-gps-journal><h3>Journal GPS${label}</h3><p>Intervalles entre segments, pauses comprises. Aucun trajet interpolé.</p><ol>${entries.join('')}</ol></section>`;
 }
-export function gpsAgeMessage(last,now=Date.now()){
- return Number.isFinite(last)&&now-last>=15000?'Position GPS non actualisée · dernier point il y a '+gpsDelay(now-last):'';
+const coachingDelay=15*60*1000;
+export function gpsAgeMessage(last,now=Date.now(),threshold=coachingDelay){
+ return Number.isFinite(last)&&now-last>=threshold?'Position GPS non actualisée · dernier point il y a '+gpsDelay(now-last):'';
 }
-export function coachingGpsAlert(p,state,now=Date.now()){
+export function trackGpsAlert(track,now=Date.now()){
+ return gpsAgeMessage(track?.segments?.at(-1)?.at(-1)?.timestamp,now);
+}
+export function coachingGpsAlert(p,state={},now=Date.now()){
  if(!p||!['LAYING','SEARCH_RUNNING'].includes(p.phase)||p.trackingState==='paused')return '';
- const pose=p.phase==='LAYING';
- if(p.role===(pose?(p.poseRecorder??'traceur'):'driver'))return state.gpsAlert||'';
- return gpsAgeMessage((pose?p.pose:p.search)?.segments?.at(-1)?.at(-1)?.timestamp,now);
+ const pose=p.phase==='LAYING',track=pose?p.pose:p.search;
+ const last=track?.segments?.at(-1)?.at(-1)?.timestamp;
+ const recorder=p.role===(pose?(p.poseRecorder??'traceur'):'driver');
+ // Local fixes can be newer than the server's view during an outage.
+ return gpsAgeMessage(recorder&&Number.isFinite(state.lastGpsAt)&&state.lastGpsAt>last?state.lastGpsAt:last,now);
 }

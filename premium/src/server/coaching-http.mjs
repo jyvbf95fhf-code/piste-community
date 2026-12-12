@@ -19,7 +19,7 @@ import {loadPremiumCodeEntitlement,loadPremiumCodeCatalogue,redeemPremiumCode,ma
 import {exportAccountData} from './data-exports-service.mjs';
 import {projectAdminSnapshot} from './admin-service.mjs';
 import {projectVerifiedCapabilities} from './account-capabilities.mjs';
-import {createRemoteSession,joinRemoteSession,reduceRemoteSession,projectRemoteSession} from './coaching-service.mjs';
+import {createRemoteSession,joinRemoteSession,reduceRemoteCommand,projectRemoteSession} from './coaching-service.mjs';
 const hash=async text=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text)))].map(n=>n.toString(16).padStart(2,'0')).join('');
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(x);
 function error(message,status=400){throw Object.assign(Error(message),{status});}
@@ -217,13 +217,13 @@ export function createCoachingHandler({admin,authClient,clock=Date.now,giftCodes
  };
  if(row){const previous=assertResult(await admin.from('coaching_remote_commands').select('actor_id,fingerprint,accepted_version').eq('session_id',id).eq('command_id',body.commandId).maybeSingle());if(previous){if(previous.actor_id!==uid||previous.fingerprint!==fingerprint)error('Identifiant de commande réutilisé.',409);notifyStage();notifyMessage();notifyFriendLive(row.state);return await respondProjection({acknowledgedVersion:previous.accepted_version,projection:projectRemoteSession(row.state,uid,clock())});}}
  if(row&&body.operation==='command'&&(!Number.isSafeInteger(body.expectedVersion)||body.expectedVersion!==row.version))error('Session mise à jour ailleurs : actualisez puis réessayez.',409);
- let state,inviteHash=null;
+ let state,batch=null,inviteHash=null;
  if(body.operation==='create'){if(row)error('Session déjà créée.',409);state=createRemoteSession({id,owner:{id:uid,name:profile.display_name},role:payload.role,mode:payload.mode,dogName:payload.dogName,scenario:payload.scenario,traceType:payload.traceType,reference:payload.reference,now:clock(),...(payload.teamAssignments!==undefined?{teamAssignments:payload.teamAssignments,teamContacts:await teamContacts(uid)}:{})});state.qa=profile.qa;}
  else if(body.operation==='join'){if(!row||typeof body.token!=='string'||body.token.length>100)error('Invitation invalide.',403);inviteHash=await hash(body.token);const invite=assertResult(await admin.from('coaching_remote_invites').select('*').eq('session_id',id).eq('token_hash',inviteHash).maybeSingle());if(!invite||invite.consumed_by||Date.parse(invite.expires_at)<=clock())error('Invitation expirée ou déjà utilisée.',403);if(invite.recipient_id&&(invite.recipient_id!==uid||!(await teamContacts(row.owner_id)).some(c=>c.id===uid)))error('Invitation destinée à un autre compte ou autorisation retirée.',403);if(coachingInboxEnabled&&invite.recipient_id)await inbox.find({...row,id},uid,invite.role);state=structuredClone(row.state);joinRemoteSession(state,{id:uid,name:profile.display_name},invite.role);state.qa=state.qa||profile.qa;state.version++;}
- else if(body.operation==='command'){if(!row)error('Session inaccessible.',403);state=reduceRemoteSession(row.state,{userId:uid,type:body.type,payload,now:clock()});}
+ else if(body.operation==='command'){if(!row)error('Session inaccessible.',403);({state,batch}=reduceRemoteCommand(row.state,{userId:uid,type:body.type,payload,now:clock()}));}
  else error('Opération inconnue.');
  if(body.operation==='command'&&(!Number.isSafeInteger(body.expectedVersion)||body.expectedVersion!==row.version))error('Session mise à jour ailleurs : actualisez puis réessayez.',409);
- const accepted=assertResult(await admin.rpc('coaching_commit',{p_session_id:id,p_actor_id:uid,p_command_id:body.commandId,p_fingerprint:fingerprint,p_expected:body.operation==='create'?-1:body.operation==='join'?row.version:body.expectedVersion,p_state:state,p_invite:inviteHash,p_batch:body.type==='gps-batch'?payload:null}));
+ const accepted=assertResult(await admin.rpc('coaching_commit',{p_session_id:id,p_actor_id:uid,p_command_id:body.commandId,p_fingerprint:fingerprint,p_expected:body.operation==='create'?-1:body.operation==='join'?row.version:body.expectedVersion,p_state:state,p_invite:inviteHash,p_batch:batch}));
  notifyStage();
  notifyMessage();
  notifyFriendLive(state);

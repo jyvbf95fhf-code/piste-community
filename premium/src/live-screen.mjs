@@ -57,7 +57,7 @@ export function LiveDetailScreen(projection,{wide=false,now=Date.now(),refreshin
  const expanded=wide;
  const recording=projection.phase==='LAYING'?map.gpsPose:projection.phase==='SEARCH_RUNNING'?map.gpsSearch:null;
  const last=ops?projection.lastPositionAt:recording?.segments?.at(-1)?.at(-1)?.timestamp;
- const delayed=!resultScreen&&phase!=='En pause'?gpsAgeMessage(last,now):'';
+ const delayed=!resultScreen&&phase!=='En pause'?gpsAgeMessage(last,now,ops?15000:undefined):'';
  const gps=delayed||projection.activity?.label;
  const type=ops?'OPS':'Coaching';
  const sessionId=ops?projection.sessionId:projection.id;

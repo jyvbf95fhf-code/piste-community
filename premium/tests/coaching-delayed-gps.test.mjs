@@ -81,15 +81,40 @@ test('HTTP + local PostgreSQL: mixed 24h batch and lost response replay commit e
    [p.p_session_id,p.p_actor_id,p.p_command_id,p.p_fingerprint,p.p_expected,p.p_state,p.p_invite,p.p_batch]);
   return {data:Number(r.rows[0].v)};
  }};
- const handler=createCoachingHandler({admin,authClient:{auth:{getUser:async()=>({data:{user:owner}})}},clock:()=>start+24*hour+1500});
+ const handler=createCoachingHandler({admin,authClient:{auth:{getUser:async()=>({data:{user:owner}})}},clock:()=>start+24*hour+2500});
  const body={operation:'command',sessionId:id,type:'gps-batch',expectedVersion:state.version,
-  commandId:crypto.randomUUID(),payload:{kind:'pose',points:[fix(1),fix(2)]}};
+  commandId:crypto.randomUUID(),payload:{kind:'pose',points:[{...fix(0),sequence:1},fix(2),fix(3)]}};
  const request=()=>handler(new Request('https://localhost/coaching',{method:'POST',headers:{authorization:'Bearer test'},body:JSON.stringify(body)}));
  for(let i=0;i<2;i++){
   const response=await request(),value=await response.json();
   assert.equal(response.status,200,value.error);assert.equal(value.acknowledgedVersion,state.version+1);
   assert.equal(value.projection.pose.segments[0].length,3);
  }
- assert.deepEqual((await db.query('select point from coaching_remote_points order by sequence')).rows.map(r=>r.point),body.payload.points);
+ assert.deepEqual((await db.query('select point from coaching_remote_points order by sequence')).rows.map(r=>r.point),body.payload.points.slice(1));
  assert.equal((await db.query('select * from coaching_remote_batches')).rows.length,1);
+ // A batch containing just the repeated fix still needs a durable acknowledgement.
+ body.expectedVersion=state.version+1;body.commandId=crypto.randomUUID();
+ body.payload.points=[{...fix(3),sequence:4,segmentId:'next'}];
+ const duplicate=await request(),ack=await duplicate.json();
+ assert.equal(duplicate.status,200,ack.error);
+ assert.equal(ack.projection.recorderSequence,4);
+ assert.equal(ack.projection.pose.segments[0].length,3);
+ assert.equal((await db.query('select * from coaching_remote_points')).rows.length,2);
+ assert.equal((await db.query('select * from coaching_remote_batches')).rows.length,2);
+});
+
+for(const kind of ['pose','search'])test(kind+' • 25h restart duplicate unblocks 61 new points across two batches',()=>{
+ const t=start+25*hour,initial=active(kind);
+ const repeated={...fix(0),capturedAt:start+1200,sequence:1,segmentId:'restart'};
+ const points=Array.from({length:61},(_,i)=>({...fix(i+2),segmentId:'restart'}));
+ const first=send(initial,kind,[repeated,...points.slice(0,59)],t);
+ const final=send(first,kind,points.slice(59),t);
+ const gps=kind==='pose'?final.tracer.gpsPose:final.search.gpsSearch;
+ assert.deepEqual(gps.segments.map(x=>x.length),[1,61]);
+ assert.deepEqual(gps.segments.flat().map(p=>p.timestamp),[start,...points.map(p=>p.timestamp)]);
+ assert.equal(final.recorders[kind==='pose'?'tracer':'driver'].sequence,62);
+ for(const coords of [{latitude:49},{longitude:8},{accuracy:8}]){
+  assert.throws(()=>send(initial,kind,[{...repeated,coords:{...repeated.coords,...coords}}],t),/GPS/);
+ }
+ assert.throws(()=>send(initial,kind,[{...repeated,sequence:0}],t),/GPS/);
 });

@@ -239,7 +239,7 @@ listen(root,'gps-touch-unlocked',()=>{if(deferredRender)queueMicrotask(()=>rende
 const hudTimer=embedded?setInterval(()=>{
  const warning=root.querySelector('[data-gps-continuity]');
  if(warning&&state.projection){
-  const text=coachingGpsAlert(state.projection,{gpsAlert:controller.gpsAlert()});
+  const text=coachingGpsAlert(state.projection,{lastGpsAt:controller.lastGpsAt()});
   if(warning.textContent!==text)warning.textContent=text;
   warning.hidden=!text;
  }

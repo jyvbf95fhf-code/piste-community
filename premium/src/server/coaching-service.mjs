@@ -31,16 +31,33 @@ function pointAt(position,now,session,kind,userId){
   // Only an authorized batch may extend an already active recording. A
   // delayed upload never changes device timestamps or starts a new track.
   const gps=kind==='pose'?session?.tracer.gpsPose:session?.search.gpsSearch;
-  const last=gps?.segments?.at(-1)?.at(-1);
   if(!gps||gps.phase!=='active'||gps.sessionId!==session.session.id||gps.actorId!==userId||
-     !Number.isFinite(gps.startedAt)||position.timestamp<gps.startedAt||
-     (last&&position.timestamp<=last.timestamp))fail('Point GPS inexploitable.');
+     !Number.isFinite(gps.startedAt)||position.timestamp<gps.startedAt)fail('Point GPS inexploitable.');
  }
  return capturedAt;
 }
 function startSegment(payload){if(payload.segmentId===undefined)return 'start';if(typeof payload.segmentId!=='string'||!payload.segmentId||payload.segmentId.length>100)fail('Segment GPS invalide.');return payload.segmentId;}
-function append(s,kind,position,now,userId){const at=pointAt(position,now,s,kind,userId),key=kind==='pose'?'tracer':'driver',r=s.recorders[key];if(!Number.isSafeInteger(position.sequence)||position.sequence<=r.sequence||typeof position.segmentId!=='string'||!position.segmentId||position.segmentId.length>100)fail('Séquence GPS invalide.');if(position.segmentId!==r.segmentId){if(kind==='pose')s.tracer.gpsPose=gapGpsPose(s.tracer.gpsPose);else s.search.gpsSearch=gapGpsPose(s.search.gpsSearch);}if(kind==='pose')s.tracer.gpsPose=appendGpsFix(s.tracer.gpsPose,position,at);else {s.search=appendSearchGpsFix(s.search,position,at);const point=s.search.gpsSearch.segments.at(-1)?.at(-1),interval=s.search.searchPauseIntervals.findIndex(i=>at>=Date.parse(i.pausedAt)&&(i.resumedAt===null||at<Date.parse(i.resumedAt)));if(point?.timestamp===position.timestamp){point.trackingState=interval<0?'active':'paused';point.pauseIntervalIndex=interval<0?null:interval;}}r.sequence=position.sequence;r.segmentId=position.segmentId;}
-function reduceBoundRemoteSession(state,{userId,type,payload={},now}){const a=actor(state,userId),s=structuredClone(state);
+function append(s,kind,position,now,userId){
+ const at=pointAt(position,now,s,kind,userId),key=kind==='pose'?'tracer':'driver',r=s.recorders[key];
+ if(!Number.isSafeInteger(position.sequence)||position.sequence<=r.sequence||
+    typeof position.segmentId!=='string'||!position.segmentId||position.segmentId.length>100)
+  fail('Séquence GPS invalide.');
+ const gps=kind==='pose'?s.tracer.gpsPose:s.search.gpsSearch;
+ const last=gps?.segments?.at(-1)?.at(-1);
+ if(last&&position.timestamp===last.timestamp){
+  // A fresh watch may repeat the last fix with a new capture time and sequence.
+  // Leave the previous segment in place so the next fix starts the resumed one.
+  if(gps.phase!=='active'||gps.actorId!==userId||gps.sessionId!==s.session.id||
+     !['latitude','longitude','accuracy'].every(k=>last[k]===position.coords[k]))
+   fail('Point GPS incohérent au même horodatage.');
+  r.sequence=position.sequence;
+  return false;
+ }
+ if(at<now-dayMs&&last&&position.timestamp<last.timestamp)fail('Point GPS inexploitable.');
+ if(position.segmentId!==r.segmentId){if(kind==='pose')s.tracer.gpsPose=gapGpsPose(s.tracer.gpsPose);else s.search.gpsSearch=gapGpsPose(s.search.gpsSearch);}if(kind==='pose')s.tracer.gpsPose=appendGpsFix(s.tracer.gpsPose,position,at);else {s.search=appendSearchGpsFix(s.search,position,at);const point=s.search.gpsSearch.segments.at(-1)?.at(-1),interval=s.search.searchPauseIntervals.findIndex(i=>at>=Date.parse(i.pausedAt)&&(i.resumedAt===null||at<Date.parse(i.resumedAt)));if(point?.timestamp===position.timestamp){point.trackingState=interval<0?'active':'paused';point.pauseIntervalIndex=interval<0?null:interval;}}r.sequence=position.sequence;r.segmentId=position.segmentId;
+ return true;
+}
+function reduceBoundRemoteSession(state,{userId,type,payload={},now},acceptedPoints){const a=actor(state,userId),s=structuredClone(state);
  if(type==='start-live'){
   if(userId!==s.ownerId)throw Object.assign(Error('Commande non autorisée.'),{status:403});
   if(!Number.isFinite(now)||departed(s,userId)||!['LAYING','TRACK_FINISHED','LAYING_WAIT','SEARCH_READY','SEARCH_RUNNING'].includes(s.search.phase))fail('Diffusion non disponible.');
@@ -92,7 +109,7 @@ function reduceBoundRemoteSession(state,{userId,type,payload={},now}){const a=ac
  else if(type==='return-start'){requireRole('driver');if(s.search.phase!=='LAYING_WAIT')fail('Retour au départ indisponible.');s.tracer=returnSelfTraceToStart(s.tracer,p);s.search=syncSession(s.search,p,s.tracer,{now:()=>now});}
  else if(type==='start-search'){requireRole('driver');if(s.search.phase!=='SEARCH_READY')fail('Recherche non prête.');pointAt(payload.fix,now);s.search.gpsSearch=createGpsPose(s.session.id,userId);s.search=advanceSessionSearch(s.search,p,'start',{now:()=>now});s.search.gpsSearch.startedAt=payload.fix.timestamp;s.recorders.driver={sequence:0,segmentId:startSegment(payload)};s.search=appendSearchGpsFix(s.search,payload.fix,now);}
  else if(['pause-search','resume-search','finish-search'].includes(type)){if(type==='finish-search'||a.role!=='coach')requireRole('driver');if(s.search.phase!=='SEARCH_RUNNING')fail('Recherche non active.');s.search=advanceSessionSearch(s.search,p,{'pause-search':'pause','resume-search':'resume','finish-search':'finish'}[type],{now:()=>now});if(type==='finish-search')s.searchCompletedAt=now;}
- else if(type==='gps-batch'){const kind=payload.kind;requireRole(kind==='pose'?poseRole(s):'driver');if(!['pose','search'].includes(kind)||payload.actorId!==undefined||!Array.isArray(payload.points)||!payload.points.length||payload.points.length>60||kind==='pose'&&s.search.phase!=='LAYING'||kind==='search'&&s.search.phase!=='SEARCH_RUNNING')fail('Lot GPS non autorisé.');for(const point of payload.points)append(s,kind,point,now,userId);}
+ else if(type==='gps-batch'){const kind=payload.kind;requireRole(kind==='pose'?poseRole(s):'driver');if(!['pose','search'].includes(kind)||payload.actorId!==undefined||!Array.isArray(payload.points)||!payload.points.length||payload.points.length>60||kind==='pose'&&s.search.phase!=='LAYING'||kind==='search'&&s.search.phase!=='SEARCH_RUNNING')fail('Lot GPS non autorisé.');for(const point of payload.points)if(append(s,kind,point,now,userId))acceptedPoints.push(point);}
  else fail('Commande inconnue.');
  s.version++;return s;
 }
@@ -118,4 +135,13 @@ function projectPreparationProposal(s,a,userId){
 
 export function projectRemoteSession(s,userId,now=Date.now()){const a=actor(s,userId),p=prep(s,userId);if(departed(s,userId))return {id:s.session.id,version:s.version,ownerId:s.ownerId,role:a.role,dog:s.session.dog.name,mode:s.session.mode,phase:'LEFT',team:[],pose:null,search:null,poseStatus:'unavailable',searchActiveMs:null,events:[],messages:[],unread:0,notes:[]};const closed=['DEBRIEF','ARCHIVED'].includes(s.search.phase),canSee=other=>closed||other===a.role||a.role==='traceur'||s.session.mode==='normal'||s.session.mode==='simple_blind'&&(a.role!=='driver'||other!=='traceur');const supervise=coachHasBlindTerrain(s,userId),pose=supervise||canSee('traceur')?structuredClone(s.tracer.gpsPose||null):null,search=supervise||canSee('driver')?structuredClone(s.search.gpsSearch||null):null;return {departure:projectDeparture(s),traceurPhotoMarkers:s.session.mode==='normal'&&a.role==='driver'?structuredClone(s.traceurPhotoMarkers||[]):[],searchCompletedAt:closed?s.searchCompletedAt??null:null,liveEnded:s.liveEndedAt!=null,briefing:s.briefing&&(canSee('traceur')||s.briefing.authorId===userId)?structuredClone(s.briefing):null,weatherHistory:(s.weatherHistory||[]).filter(row=>canSee(row.kind==='pose'?'traceur':'driver')).map(row=>structuredClone(row)),...(userId===s.ownerId&&s.pendingTeam?{pendingTeam:structuredClone(s.pendingTeam)}:{}),referenceCoachAuthorized:s.referenceCoachAuthorized===true,canProposeReference:s.session.scenario!=='external_traceur'&&s.search.phase==='PREPARATION'&&['gpx','prepared'].includes(s.session.traceType)&&(a.role===poseRole(s)||s.session.mode!=='full_blind'&&(userId===s.ownerId||a.role==='coach'&&s.referenceCoachAuthorized)&&!(s.session.mode==='simple_blind'&&a.role==='driver')),control:sessionControlView(snapshot(s,p),{participantId:userId}),archivePermission:archivePermissionView(s.search,p),notes:closed?[s.search.driverDebriefNote,s.search.coachDebriefNote].filter(Boolean).map(n=>structuredClone(n)):[],...sessionMessages(s.tracer,p),...remoteReferenceView(s.session,{canRead:supervise||canSee('traceur'),driver:a.role==='driver'}),...projectPreparationProposal(s,a,userId),approachPhase:a.role===poseRole(s)?s.approachPhase||null:null,id:s.session.id,version:s.version,ownerId:s.ownerId,role:a.role,scenario:s.session.scenario||'connected_traceur',poseRecorder:poseRole(s),poseStatus:!poseRole(s)?'unavailable':!supervise&&!canSee('traceur')?'hidden':pose?'available':'pending',mode:s.session.mode,dog:s.session.dog.name,phase:s.search.phase,tracerPhase:s.tracer.phase,trackingState:s.search.searchTrackingState,team:s.members.map(m=>({id:m.id,name:s.session.mode==='full_blind'&&a.role!=='traceur'&&m.role==='traceur'&&!closed&&!supervise?'Traceur — masqué':m.name,role:m.role,left:!!departed(s,m.id)})),pose,search,searchActiveMs:supervise||canSee('driver')?searchGpsActiveMs(s.search,now):null,trackFinishedAt:supervise||canSee('traceur')?s.search.track_finished_at||null:null,events:(s.search.events||[]).map(({id,type,phase,text})=>({id,type,phase,text})),recorderSequence:a.role===poseRole(s)&&['PREPARATION','LAYING','TRACK_FINISHED'].includes(s.search.phase)?s.recorders.tracer?.sequence??0:a.role==='driver'?s.recorders.driver?.sequence??0:0,qa:s.qa===true};}
 
-export function reduceRemoteSession(state,command){try{return reduceBoundRemoteSession(state,command);}catch(error){if(!error.status)error.status=400;throw error;}}
+// Keep the input immutable: retries are identified by the original command fingerprint.
+export function reduceRemoteCommand(state,command){
+ try{
+  const points=[];
+  const next=reduceBoundRemoteSession(state,command,points);
+  const batch=command.type==='gps-batch'?{...command.payload,points}:null;
+  return {state:next,batch};
+ }catch(error){if(!error.status)error.status=400;throw error;}
+}
+export function reduceRemoteSession(state,command){return reduceRemoteCommand(state,command).state;}
