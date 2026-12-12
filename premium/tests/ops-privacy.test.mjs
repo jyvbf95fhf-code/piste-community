@@ -15,9 +15,9 @@ const coaching={...ops,id:'coaching:training',kind:'coaching',status:'DEBRIEF'};
 const map={coordinateSpace:'wgs84',segments:[[{x:7,y:48},{x:7,y:48.001}]]};
 const post=(fields={distance:'215 m'},visibility='contacts')=>({visibility,text:'',attachment:{sourceId:ops.id,type:'session',fields}});
 const cmd=(p,action='create-post')=>({action,commandId:crypto.randomUUID(),post:p,operation:'community-feed-command'});
-test('Live OPS off at creation, explicit choice retained on local reload',()=>{
+test('Live OPS on at creation, explicit choice retained on local reload',()=>{
  const storage=memory(),s=mission(storage),m=s.createDraft(draft);
- assert.equal(m.liveSharing,false);
+ assert.equal(m.liveSharing,true);
  s.setLiveSharing(m.id,true);assert.equal(mission(storage).get(m.id).liveSharing,true);
  s.setLiveSharing(m.id,false);assert.equal(mission(storage).get(m.id).liveSharing,false);
 });
@@ -86,10 +86,10 @@ test('OPS composer starts private and never offers map, dog or community audienc
  assert.doesNotMatch(markup,/name="visibility" value="community"|name="shareFields" value="(dog|map)"/);
  assert.match(markup,/name="shareFields" value="distance"/);
 });
-test('restoring an OPS never restarts its Live',()=>{
+test('OPS restoration preserves the original read-only copy and Live flag',()=>{
  const s=mission(memory()),m=s.createDraft(draft);
  const v=s.restoreCloud({schemaVersion:1,id:crypto.randomUUID(),kind:'ops',revision:1,updatedAt:new Date().toISOString(),deletedAt:null,payload:{...m,liveSharing:true}});
- assert.equal(v.liveSharing,false);assert.equal(v.cloudReadOnly,true);
+ assert.equal(v.liveSharing,true);assert.equal(v.cloudReadOnly,true);
 });
 test('auto publication cannot cross accounts when a queued call is retried',async()=>{
  let calls=0;
