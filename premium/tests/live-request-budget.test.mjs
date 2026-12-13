@@ -17,11 +17,15 @@ for(const phase of ['DEBRIEF','ARCHIVED','CANCELLED','INTERRUPTED','LEFT'])test(
  try{await c.connect('s');const initial=calls;for(const tick of [...timers.values()])tick();await settle();assert.equal(calls,initial);}finally{c.destroy();}
 });
 test('Coaching active poll stops when the final projection arrives, explicit reads still work',async t=>{
- const timers=new Map();let next=0,calls=0,phase='SEARCH_RUNNING',version=1;
+ const timers=new Map();let now=100000; t.mock.method(Date,'now',()=>now);
+ let next=0,calls=0,phase='SEARCH_RUNNING',version=1;
  t.mock.method(globalThis,'setInterval',fn=>{timers.set(++next,fn);return next;});t.mock.method(globalThis,'clearInterval',id=>timers.delete(id));
  t.mock.method(globalThis,'fetch',async()=>{calls++;return Response.json({projection:{id:'s',version:version++,phase}});});
  const c=createCoachingRemoteController({client,storage:memory(),document:{visibilityState:'visible',addEventListener(){},removeEventListener(){}},navigator:{}});
- try{await c.connect('s');assert.equal(timers.size,1);phase='DEBRIEF';for(const tick of [...timers.values()])tick();await settle();assert.equal(timers.size,0);const before=calls;await c.flush();assert.equal(calls,before+1);}finally{c.destroy();}
+ try{await c.connect('s');assert.equal(timers.size,1);phase='DEBRIEF';
+ const initial=calls;
+ now+=2500;for(const tick of [...timers.values()])tick();await settle();assert.equal(calls,initial);assert.equal(timers.size,1);
+ now+=2500;for(const tick of [...timers.values()])tick();await settle();assert.equal(calls,initial+1);assert.equal(timers.size,0);const before=calls;await c.flush();assert.equal(calls,before+1);}finally{c.destroy();}
 });
 test('simultaneous Coaching refreshes share one HTTP read',async()=>{
  let release,calls=0;const pending=new Promise(r=>release=r);
@@ -86,7 +90,7 @@ test('a version broadcast during an older read triggers a fresh trailing read',a
 });
 test('local authentication expiry also clears Coaching projection and stops automatic polling',async t=>{
  const timers=new Map();let next=0,expired=false;
- const expiringClient={...client,auth:{...client.auth,getSession:async()=>({data:{session:expired?null:{access_token:'local-test'}}})}};
+ const expiringClient={...client,auth:{...client.auth,getSession:async()=>({data:{session:expired?null:{access_token:'local-test',user:{id:owner}}}})}};
  t.mock.method(globalThis,'setInterval',fn=>{timers.set(++next,fn);return next;});t.mock.method(globalThis,'clearInterval',id=>timers.delete(id));
  t.mock.method(globalThis,'fetch',async()=>Response.json({projection:{id:'s',version:1,phase:'SEARCH_RUNNING'}}));
  const c=createCoachingRemoteController({client:expiringClient,storage:memory(),document:{visibilityState:'visible',addEventListener(){},removeEventListener(){}},navigator:{}});
