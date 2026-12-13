@@ -1538,6 +1538,461 @@ async function syncPushDeviceStatus(){
  panel.querySelector('[data-web-push="disable"]').hidden=!enabled;
 }
 
+function handleOperationalClick(event){
+ const operationalMapMode=event.target.closest('[data-operational-map-mode]');
+ if(operationalMapMode){const mode=operationalMapMode.dataset.operationalMapMode;const mission=operationalStore.get(resolveOperationalRoute(location.pathname)?.missionId);if(mode==='progress'&&mission?.trackingState!=='active'){Toast('La progression est indisponible pendant la pause.');return true;}operationalUI={...operationalUI,mode:operationalUI.mode===mode?'':mode};render();return true;}
+ const opsControl=event.target.closest('[data-ops]');
+ if(opsControl){const action=opsControl.dataset.ops;if(action==='events')operationalUI={...operationalUI,eventsOpen:true,notice:''};else if(action==='close-events')operationalUI={...operationalUI,eventsOpen:false};else if(action==='details')operationalUI={...operationalUI,showDetails:true};else if(action==='cockpit')operationalUI={...operationalUI,showDetails:false};render();return true;}
+ const savedOpsButton=event.target.closest('[data-ops-edit-saved],[data-ops-archive-saved]');
+ if(savedOpsButton){
+  const archiveId=savedOpsButton.dataset.opsArchiveSaved;
+  savedOpsButton.disabled=true;
+  void openSavedOpsMission(archiveId||savedOpsButton.dataset.opsEditSaved,{archive:!!archiveId,completion:savedOpsButton.hasAttribute('data-ops-open-completion')}).catch(error=>Toast(error.message))
+    .finally(()=>{savedOpsButton.disabled=false;});
+  return true;
+ }
+ const operationalAction=event.target.closest('[data-operational-action]');
+ if(operationalAction){
+  const missionId=operationalAction.closest('[data-operational-status]')?.dataset.operationalMissionId||resolveOperationalRoute(location.pathname)?.missionId;
+  const action=operationalAction.dataset.operationalAction;
+  const startAction=['gps-enable','gps-resume','start'].includes(action);
+  const ownerId=currentUser?.user_id;
+  const startScope=JSON.stringify([ownerId,missionId,new Date().toDateString()]);
+  const run=()=>{
+   try{
+    if(startAction&&(location.pathname!==missionPath||currentUser?.user_id!==ownerId))return;
+    const target=operationalStore.get(missionId),context=operationalGpsContext();
+    if((target?.gpsTrack||action==='gps-enable')&&(context.route?.missionId!==missionId||context.mission?.ownerUserId!==context.user?.user_id))throw Error('Cette commande GPS ne correspond plus à votre mission.');
+    if(action==='gps-enable'){tracerGps.pause();driverGps.pause();opsGps.activate();operationalUI={...operationalUI,showDetails:false};}
+    else if(action==='gps-resume')opsGps.resume();
+    else if(action==='start'){operationalStore.startTracking(missionId);if(operationalStore.get(missionId)?.gpsTrack){opsGps.seed();operationalUI={...operationalUI,showDetails:false};}const mission=operationalStore.get(missionId);communityLiveStore.notifySessionStarted('ops',missionId,{dogName:mission?.dog?.name||null});}
+    else if(action==='pause'){operationalStore.pauseTracking(missionId);operationalUI={...operationalUI,mode:''};}
+    else if(action==='resume')operationalStore.resumeTracking(missionId);
+    else if(action==='stop'){operationalStore.stopTracking(missionId);void opsLiveRemote?.endBroadcast(missionId,{completedMission:operationalStore.get(missionId)}).then(()=>opsLiveRemote?.refresh()).catch(()=>Toast('Fin du Live en attente de reconnexion.'));opsGps.reconcile();operationalUI={...operationalUI,mode:'',terrainMissionId:null};}
+    else if(action==='lock-screen'){operationalUI={...operationalUI,terrainMissionId:missionId};}
+    else if(action==='complete')operationalStore.complete(missionId);
+    else if(action==='archive')operationalStore.archive(missionId);
+    if(action==='start')approvedOpsDraftStart=null;
+    render();
+   }catch(error){Toast(error.message);}
+  };
+  const missionPath=location.pathname;
+  const oldDraft=startAction&&previousOperationalDraft(operationalStore.get(missionId));
+  if(oldDraft&&approvedOpsDraftStart!==startScope){
+   ConfirmationDialog({
+    title:'Démarrer sur cette ancienne fiche ?',
+    description:`Fiche du ${oldDraft.date} · ${oldDraft.place}`,
+    cancelLabel:'Nouvelle intervention',
+    confirmLabel:'Reprendre ce brouillon',
+    onCancel:()=>{
+     if(location.pathname!==missionPath||currentUser?.user_id!==ownerId)return;
+     approvedOpsDraftStart=null;
+     history.pushState({},'','/operational/new');
+     render(true);
+    },
+    onConfirm:()=>{
+     if(location.pathname!==missionPath||currentUser?.user_id!==ownerId)return;
+     approvedOpsDraftStart=startScope;
+     run();
+    }
+   });
+  }else run();
+  return true;
+ }
+ const corridorToggle=event.target.closest('[data-operational-corridor-toggle]');
+ if(corridorToggle){
+  const missionId=corridorToggle.closest('[data-operational-mission-id]')?.dataset.operationalMissionId;
+  try{operationalStore.setCorridorEnabled(missionId,corridorToggle.dataset.operationalCorridorToggle==='on');render();}catch(error){Toast(error.message);}
+  return true;
+ }
+
+ const operationalGpx=event.target.closest('[data-operational-gpx-attach]');
+ if(operationalGpx){
+  const missionId=operationalGpx.closest('[data-operational-mission-id]')?.dataset.operationalMissionId;
+  const fixtureId=document.querySelector('[data-operational-gpx-choice]')?.value;
+  try{operationalStore.attachGpxDemo(missionId,fixtureId);render();}catch(error){Toast(error.message);}
+  return true;
+ }
+ const operationalMap=event.target.closest('.prep-map[data-operational-map] svg[data-operational-interactive="true"]');
+ if(operationalMap&&operationalUI.mode){
+  const missionId=operationalMap.closest('[data-operational-map]')?.dataset.operationalMap;
+  const rawPoint=svgClientPointToMap({clientX:event.clientX,clientY:event.clientY,rect:operationalMap.getBoundingClientRect()});
+  if(rawPoint&&missionId){
+   const point={x:Number((rawPoint.x/3.6).toFixed(2)),y:Number((rawPoint.y/3).toFixed(2))};
+   try{
+    if(operationalUI.mode==='progress')operationalStore.addProgressPoint(missionId,point);
+    else if(operationalUI.mode==='event')operationalStore.addEvent(missionId,{type:operationalUI.eventType,note:operationalUI.note,point});
+    operationalUI={...operationalUI,mode:'',note:''};
+    render();
+   }catch(error){Toast(error.message);}
+  }
+  return true;
+ }
+ return false;
+}
+
+function handleTrackClick(event){
+ const cycle=event.target.closest('[data-editor-preview-cycle]');if(cycle&&trackEditor.preview){const proposals=trackSmart.view().proposals,index=proposals.findIndex(p=>p.id===trackEditor.preview.proposal.id);if(proposals.length)previewSmartProposal(proposals[(index+(cycle.dataset.editorPreviewCycle==='next'?1:-1)+proposals.length)%proposals.length].id);return true;}
+ const smartCommune=event.target.closest('[data-smart-commune]');if(smartCommune&&location.pathname==='/track-builder'){try{trackSmart.chooseCommune(smartCommune.dataset.smartCommune);}catch(error){Toast(error.message);}return true;}
+ const smartProposal=event.target.closest('[data-smart-proposal]');if(smartProposal&&location.pathname==='/track-builder'){selectSmartProposal(smartProposal.dataset.smartProposal);return true;}
+ const smartPreview=event.target.closest('[data-smart-preview]');if(smartPreview&&location.pathname==='/track-builder'){previewSmartProposal(smartPreview.dataset.smartPreview);return true;}
+ if(event.target.closest('[data-smart-cancel]')&&location.pathname==='/track-builder'){trackSmart.cancel();return true;}
+ const detailBasemap=event.target.closest('[data-detail-basemap-choice]');if(detailBasemap){const selector=document.querySelector('[data-detail-basemap]');if(selector&&switchTrackEditorBasemap(detailBasemap.dataset.detailBasemapChoice)){selector.dataset.detailBasemap=detailBasemap.dataset.detailBasemapChoice;selector.querySelectorAll('[data-detail-basemap-choice]').forEach(button=>button.setAttribute('aria-pressed',String(button===detailBasemap)));}return true;}
+ const editorAction=event.target.closest('[data-editor-action]');
+ if(editorAction&&location.pathname==='/track-builder'){
+  const action=editorAction.dataset.editorAction;
+  if(trackEditor.preview&&!['open-smart','close-smart','close-menu','cancel','geo-center','locate','recenter','save-preview','adjust-preview','dismiss-preview'].includes(action)){Toast('Aperçu en lecture seule : choisissez Ajuster pour modifier cette proposition.');return true;}
+  try{
+   if(action==='save-preview')openProposalSave();
+   else if(action==='adjust-preview')selectSmartProposal(trackEditor.preview.proposal.id);
+   else if(action==='dismiss-preview'){trackEditor.preview=null;render();}
+   else if(action==='confirm-save-track')ConfirmationDialog({title:'Avez-vous terminé votre tracé ?',description:'Souhaitez-vous enregistrer ce parcours dans Mes pistes ? Vous pourrez encore le modifier ensuite.',onConfirm:()=>{try{submitCurrentTrack();}catch(error){const panel=document.querySelector('[data-creator-panel]');if(panel)panel.open=true;Toast('Pour enregistrer, indiquez un nom et vérifiez que tous les segments sont calculés dans Menu.');document.querySelector('#track-editor-name')?.focus();}}});
+   else if(action==='toggle-scent'){scentCorridorVisible=!scentCorridorVisible;if(scentCorridorVisible){scentWindKey='';scentWind=null;}render();}
+   else if(action==='open-smart')openSmartTrackPanel();
+   else if(action==='close-smart'){document.querySelector('[data-smart-panel]')?.close();trackSmart.cancel();document.querySelector('[data-editor-action="open-smart"]')?.focus();}
+   else if(action==='import-gpx')document.querySelector('[data-editor-gpx-file]')?.click();
+   else if(action==='close-menu'){const panel=document.querySelector('[data-creator-panel]');if(panel){panel.open=false;panel.querySelector('summary')?.focus();}}
+   else if(action==='toggle-route'){if(trackEditor.draft.activeMode!=='follow'&&!(jumolfAccess().entitlement_valid&&jumolfAccess().entitlement==='premium')){trackEditor={...trackEditor,notice:'Le suivi de route est réservé aux membres Premium. Le tracé libre reste disponible.',error:''};render();}else editorChange(setTrackMode(trackEditor.draft,trackEditor.draft.activeMode==='follow'?'free':'follow'),{notice:''});}
+   else if(action==='retry-routing')trackRouting.retry();
+   else if(action==='recover-routing'){if(!confirm('Les segments sans itinéraire IGN seront reliés en ligne droite. Conserver les points et continuer ?'))return true;editorChange(recoverPendingTrackRoutes(trackEditor.draft),{notice:'Segments IGN non calculés convertis en lignes droites. Vérifiez le parcours avant enregistrement.'});}
+   else if(action==='remove-last-segment')editorChange(removeLastTrackSegment(trackEditor.draft),{selectedPointId:null,nextPointKind:'via'});
+   else if(action==='undo')editorChange(undoTrackEdit(trackEditor.draft),{selectedPointId:null});
+   else if(action==='remove-point')editorChange(removeTrackPoint(trackEditor.draft,trackEditor.selectedPointId),{selectedPointId:null});
+   else if(action==='clear')ConfirmationDialog({title:'Supprimer l’ensemble du parcours ?',description:'Tous les points et segments de cette piste seront supprimés. Cette action peut être annulée.',onConfirm:()=>{try{editorChange(clearTrackDraft(trackEditor.draft),{selectedPointId:null,nextPointKind:'via'});}catch(error){trackEditor={...trackEditor,error:error.message};render();}}});
+   else if(action==='cancel'){if(trackEditor.draft.dirty)appNavigation.requestExit('/tracks');else{trackEditorActive=false;trackEditor={...trackEditor,draft:null,routeKey:''};history.pushState({},'','/tracks');render(true);}}
+   else if(action==='geo-center'){const lat=document.querySelector('[data-editor-lat]').value.trim(),lon=document.querySelector('[data-editor-lon]').value.trim();if(!lat||!lon)throw Error('Renseignez latitude et longitude.');centerTrackEditorMap(Number(lat.replace(',','.')),Number(lon.replace(',','.')));}
+   else if(action==='locate'){const key=trackEditor.routeKey,mapElement=document.querySelector('[data-editor-real-map]');if(!navigator.geolocation)throw Error('Localisation indisponible.');navigator.geolocation.getCurrentPosition(position=>{if(location.pathname==='/track-builder'&&trackEditor.routeKey===key&&document.querySelector('[data-editor-real-map]')===mapElement)centerTrackEditorMap(position.coords.latitude,position.coords.longitude);},()=>Toast('Localisation indisponible ou refusée. Déplacez la carte manuellement.'),{enableHighAccuracy:true,timeout:15000,maximumAge:0});}
+   else if(action==='recenter'&&trackEditor.draft.coordinateSpace==='wgs84'){recenterTrackEditorMap();}
+   else if(action==='recenter'){trackEditor={...trackEditor,draft:{...trackEditor.draft,center:{x:180,y:150}},notice:'Carte fictive recentrée.',error:''};render();}
+   else if(action==='search'){const query=trackEditor.draft.searchQuery.trim().toLocaleLowerCase('fr');const results=trackPlaces.filter(place=>!query||`${place.name} ${place.subtitle}`.toLocaleLowerCase('fr').includes(query));trackEditor={...trackEditor,results,notice:results.length?'Résultats fictifs · aucun géocodage effectué.':'Aucun lieu fictif correspondant.',error:''};render();}
+  }catch(error){trackEditor={...trackEditor,error:error.message};render();}
+  return true;
+ }
+ const place=event.target.closest('[data-editor-place]');
+ if(place){const result=trackEditor.results[Number(place.dataset.editorPlace)];if(result){trackEditor={...trackEditor,draft:{...trackEditor.draft,center:result.center,searchQuery:result.name},notice:`${result.name} · position fictive`,results:[]};render();}return true;}
+ const mode=event.target.closest('[data-editor-mode]');if(mode){if(mode.dataset.editorMode==='follow'&&!(jumolfAccess().entitlement_valid&&jumolfAccess().entitlement==='premium')){trackEditor={...trackEditor,notice:'Le suivi de route n’est pas activé : abonnement Premium requis.',error:''};render();}else editorChange(setTrackMode(trackEditor.draft,mode.dataset.editorMode));return true;}
+ const basemap=event.target.closest('[data-editor-basemap-choice]');if(basemap){if(trackEditor.terrainDetails===undefined&&basemap.dataset.editorBasemapChoice==='terrain')trackEditor.terrainDetails=true;if(trackEditor.preview)trackEditor.preview={...trackEditor.preview,draft:{...trackEditor.preview.draft,basemap:basemap.dataset.editorBasemapChoice}};else trackEditor={...trackEditor,draft:{...trackEditor.draft,basemap:basemap.dataset.editorBasemapChoice}};render();return true;}
+ const placement=event.target.closest('[data-editor-placement]');if(placement){trackEditor={...trackEditor,nextPointKind:placement.dataset.editorPlacement};render();return true;}
+ const pointSelect=event.target.closest('[data-editor-select-point]');if(pointSelect){trackEditor={...trackEditor,selectedPointId:pointSelect.dataset.editorSelectPoint};render();return true;}
+ const fixture=event.target.closest('[data-editor-gpx-fixture]');if(fixture){const fixtureId=fixture.dataset.editorGpxFixture;const importFixture=()=>{try{const item=trackLibrary.importFixture(fixtureId);trackEditorActive=false;trackEditor={...trackEditor,draft:null,routeKey:''};history.pushState({},'',`/tracks/${encodeURIComponent(`prepared:${item.id}`)}`);render(true);}catch(error){trackEditor={...trackEditor,error:error.message};render();}};if(trackEditor.draft?.dirty)ConfirmationDialog({title:'Quitter sans enregistrer ?',description:'Les modifications de ce brouillon seront perdues.',onConfirm:importFixture});else importFixture();return true;}
+ if(mapGestures.click(event))return true;
+ const preparedAction=event.target.closest('[data-prepared-action]');
+ if(preparedAction&&preparedAction.dataset.preparedAction!=='edit'){
+  try{const id=preparedAction.dataset.trackId,item=trackLibrary.get(id);if(item.ownerId!=='self'||!currentUser?.user_id)throw Error('Piste indisponible pour ce compte.');
+   if(preparedAction.dataset.preparedAction==='share')openPreparedTrackShare({track:item,call:body=>accountApi.call(body),ownerId:currentUser.user_id,getOwnerId:()=>auth.getSession().user?.user_id});
+   else if(preparedAction.dataset.preparedAction==='duplicate'){const copy=trackLibrary.duplicatePreparedPlan(id);history.pushState({},'',`/tracks/${encodeURIComponent('prepared:'+copy.id)}`);render(true);Toast('Copie enregistrée, original conservé.');}
+   else if(preparedAction.dataset.preparedAction==='coaching')prepareSavedTrack(item);
+  }catch(error){Toast(error.message);}return true;
+ }
+ const trackDetailAction=event.target.closest('[data-track-action]');
+ if(trackDetailAction){const action=trackDetailAction.dataset.trackAction,id=trackDetailAction.dataset.libraryId;
+  if(action==='copy-session'){history.pushState({},'',`/track-builder?copy=${encodeURIComponent(trackDetailAction.dataset.trackSource)}`);render(true);return true;}
+  if(action==='duplicate'){try{const item=trackLibrary.duplicatePrepared(id);history.pushState({},'',`/tracks/${encodeURIComponent(`prepared:${item.id}`)}`);render(true);}catch(error){Toast(error.message);}return true;}
+  if(action==='delete')ConfirmationDialog({title:'Supprimer ce tracé mock ?',description:'Le tracé préparé sera retiré de la bibliothèque de cette visite.',onConfirm:()=>{trackLibrary.remove(id);history.pushState({},'','/tracks');render(true);}});
+  return true;
+ }
+ return false;
+}
+
+function handleCoachingSessionClick(event){
+ const exitControl=event.target.closest('[data-session-exit]');if(exitControl){exitActions.submit(exitControl.dataset.sessionExit);return true;}
+ const qaReset=event.target.closest('[data-qa-reset]');
+ if(qaReset){resetCoachingQa(qaMode,qaScenario);render(true);return true;}
+ const qaScenarioButton=event.target.closest('[data-qa-scenario]');
+ if(qaScenarioButton){const option=qaScenarioOptions.find(item=>item.id===qaScenarioButton.dataset.qaScenario);if(option)resetCoachingQa(option.mode,option.scenario);render(true);return true;}
+ const qaCollapse=event.target.closest('[data-qa-collapse]');
+ if(qaCollapse){qaUI={...qaUI,collapsed:!qaUI.collapsed,error:''};render();return true;}
+ const qaRun=event.target.closest('[data-qa-run]');
+ if(qaRun){const step=nextQaAction(searchState,preparationState,{...searchUI,terrainOpen,tracerPhase:tracerState.phase,tracerProgress:tracerState.cursor}),target=step&&document.querySelector(step.selector);if(target){qaUI={error:''};target.click();}else{qaUI={error:'Le contrôle métier correspondant n’est pas disponible dans cette vue.'};render();}return true;}
+ const debriefTab=event.target.closest('[data-debrief-tab]');
+ if(debriefTab&&/^\/sessions\/[^/]+\/debrief$/.test(location.pathname)){const url=new URL(location.href);url.searchParams.set('tab',debriefTab.dataset.debriefTab);history.pushState({},'',url.pathname+url.search);render(true);return true;}
+ if(debriefTab&&preparationState){debriefUI={...debriefUI,tab:debriefTab.dataset.debriefTab};render();document.querySelector(`[data-debrief-tab="${debriefUI.tab}"]`)?.focus();return true;}
+ const debriefAction=event.target.closest('[data-debrief]');
+ if(debriefAction&&preparationState){coachingForms.archive(debriefAction);return true;}
+ const coachMessage=event.target.closest('[data-coach-message]');
+ if(coachMessage){coachingForms.clickCoach(coachMessage);return true;}
+ const coachControl=event.target.closest('[data-coach-search]');
+ if(coachControl&&preparationState){try{const action=coachControl.dataset.coachSearch;if(!['pause','resume'].includes(action))throw Error('Commande Coach inconnue.');searchState=advanceSessionSearch(searchState,preparationState,action);}catch(error){searchUI.notice=error.message;}render(true);return true;}
+ const searchControl=event.target.closest('[data-search]');
+ if(searchControl&&preparationState){
+  const action=searchControl.dataset.search;
+  try{
+   if(action==='gps-enable'){driverGps.activate();}
+   else if(action==='gps-resume'){driverGps.resume();}
+   else if(action==='gps-center'){centerGpsMap();return true;}
+   else if(action==='dev'){searchUI.devOpen=true;searchUI.confirmFinish=false;}
+   else if(action==='close-dev')searchUI.devOpen=false;
+   else if(action==='return')searchUI.showPreparation=false;
+   else if(action==='preparation'){searchUI.showPreparation=true;searchUI.devOpen=false;}
+   else if(action==='release'){if(searchState.phase!=='LAYING_WAIT')throw Error('Attente de pose requise.');searchState=search.simulateSearch(searchState,{phase:'SEARCH_READY'});searchUI.devOpen=false;}
+   else if(action==='finish'){if(!search.isSearchActor(preparationState)||searchState.phase!=='SEARCH_RUNNING')throw Error('Fin non autorisée.');searchUI.confirmFinish=true;}
+   else if(action==='record-pause'){if(!searchUI.devOpen||searchUI.locked)throw Error('Déplacement en pause réservé au simulateur DEV ouvert.');searchState=advanceSessionSearch(searchState,preparationState,'record-pause');}
+   else if(action==='pause'||action==='resume'){searchState=advanceSessionSearch(searchState,preparationState,action);}
+   else if(action==='lock-screen'){searchUI={...searchUI,locked:true,messagesOpen:false};}
+   else if(action==='unlock'&&event.detail===0){searchUI={...searchUI,locked:false};}
+   else if(action==='messages'){tracerState=tracer.readMessages(tracerState,preparationState);searchUI={...searchUI,messagesOpen:true};}
+   else if(action==='reply'){coachingForms.replySearch(searchControl.dataset.text);return true;}
+   else if(action==='close-messages')searchUI={...searchUI,messagesOpen:false};
+   else if(action==='cancel-finish')searchUI.confirmFinish=false;
+   else if(action==='confirm-finish'){if(!searchUI.confirmFinish)throw Error('Confirmation requise.');searchState=advanceSessionSearch(searchState,preparationState,'finish');searchUI.confirmFinish=false;}
+   else if(action==='external-ready'){preparationState=markExternalTraceurInPlace(preparationState);searchState=syncSession(searchState,preparationState,tracerState);}
+   else if(action==='start'&&canUseDriverGps(gpsContext())){driverGps.start(()=>{searchState=advanceSessionSearch(searchState,preparationState,'start');render();});}
+   else if(['start','progress','debrief'].includes(action)){searchState=advanceSessionSearch(searchState,preparationState,action);if(action==='start'&&searchState.gpsSearch)driverGps.seed();}
+   else if(action==='layers')searchUI.layersOpen=!searchUI.layersOpen;
+   else if(action==='center'){const point=search.searchView(searchState,preparationState).markers.find(m=>m.id===preparationState.viewerId);if(point)searchUI.center={x:point.x,y:point.y};searchUI.notice=point?'Carte recentrée sur votre position mock.':'Aucune position disponible pour recentrer.';}
+  }catch(error){searchUI.notice=error.message;}
+  render();
+  if(searchUI.devOpen)document.querySelector('[data-search="close-dev"]')?.focus();
+  else if(searchUI.confirmFinish)document.querySelector('[data-search="cancel-finish"]')?.focus();
+  else if(action==='close-dev')document.querySelector('[data-search="dev"]')?.focus();
+  else if(action==='cancel-finish')document.querySelector('[data-search="finish"]')?.focus();
+  else if(['start','confirm-finish','debrief'].includes(action)){window.scrollTo(0,0);document.querySelector('main')?.focus({preventScroll:true});}
+  else if(action==='close-messages')document.querySelector('[data-search="messages"]')?.focus();
+  return true;
+ }
+ return false;
+}
+
+function handleCoachingFieldClick(event){
+ const terrain=event.target.closest('[data-tracer]');
+ if(terrain){
+  const action=terrain.dataset.tracer;
+  try{
+   if(action==='gps-enable'){tracerGps.activate();}
+   else if(action==='gps-resume'){tracerGps.resume();}
+   else if(action==='gps-center'){centerGpsMap();return true;}
+   else if(action==='enter'){terrainOpen=true;tracerUI={};}
+   else if(action==='back')terrainOpen=false;
+   else if(action==='arrive'){const arrived=tracer.advanceTracer(tracerState,preparationState,'arrive');const atStart=preparation.simulate(preparationState,{phase:'arrived'});const ready=preparation.transition(atStart,'ready');tracerState=tracer.advanceTracer(arrived,ready,'ready');preparationState=ready;}
+   else if(action==='ready'){const next=preparation.transition(preparationState,'ready');const t=tracer.advanceTracer(tracerState,next,'ready');preparationState=next;tracerState=t;}
+   else if(action==='return-start'){tracerState=returnSelfTraceToStart(tracerState,preparationState);preparationState=preparation.simulate(preparationState,{viewerFunction:'driver'});terrainOpen=false;searchState=syncSession({...searchState,simulatedPhase:false},preparationState,tracerState);}
+   else if(action==='external-ready'){preparationState=markExternalTraceurInPlace(preparationState,tracerState);terrainOpen=false;searchState=syncSession({...searchState,simulatedPhase:false},preparationState,tracerState);}
+   else if(action==='start'&&canUseTracerGps(gpsContext())){tracerGps.start(()=>{tracerState=tracer.advanceTracer(tracerState,preparationState,'start');searchState=syncSession({...searchState,simulatedPhase:false},preparationState,tracerState);render();});}
+   else if(['start','progress','finish','in-place'].includes(action)){tracerState=tracer.advanceTracer(tracerState,preparationState,action);if(action==='start'&&tracerState.gpsPose)tracerGps.seed();searchState=syncSession({...searchState,simulatedPhase:false},preparationState,tracerState);}
+   else if(action==='resume'){preparationState=preparation.simulate(preparationState,{gps:'fresh'});if(tracerState.phase==='active')tracerState=tracer.advanceTracer(tracerState,preparationState,'progress');}
+   else if(action==='messages'){tracerState=tracer.readMessages(tracerState,preparationState);tracerUI={...tracerUI,messagesOpen:true,devOpen:false};}
+   else if(action==='close-messages')tracerUI.messagesOpen=false;
+   else if(action==='dev')tracerUI.devOpen=true;
+   else if(action==='close-dev')tracerUI.devOpen=false;
+   else if(action==='layers')tracerUI.layersOpen=!tracerUI.layersOpen;
+   else if(action==='clean')tracerUI.clean=!tracerUI.clean;
+   else if(action==='center'){const point=tracer.tracerView(tracerState,preparationState).markers.find(m=>m.id===preparationState.viewerId);if(point)tracerUI.center={x:point.x,y:point.y};tracerUI.notice=point?'Vue recentrée sur votre position mock.':'Recentrage indisponible : aucune position.';}
+   else if(action==='reply')tracerState=tracer.replyMock(tracerState,terrain.dataset.text,preparationState);
+  }catch(error){tracerUI.notice=error.message;}
+  render();
+  if(tracerUI.messagesOpen)document.querySelector('[data-tracer="close-messages"]')?.focus();
+  else if(action==='close-messages')document.querySelector('[data-tracer="messages"]')?.focus();
+  else if(tracerUI.devOpen)document.querySelector('[data-tracer="close-dev"]')?.focus();
+  else if(action==='close-dev')document.querySelector('[data-tracer="dev"]')?.focus();
+  return true;
+ }
+ const preparationAction=event.target.closest('[data-prep-action]');
+ if(preparationAction){
+  try {const action=preparationAction.dataset.prepAction;if(action==='start-pose'){terrainOpen=true;tracerState=tracer.createTracer();tracerUI={};}else{const next=preparation.transition(preparationState,action);if(action==='approach'){tracerState=tracer.advanceTracer(tracerState,next,'approach');terrainOpen=true;tracerUI={};}if(action==='ready'){terrainOpen=true;tracerUI={};}preparationState=next;}preparationUI.feedback='Préparation mise à jour dans cette démonstration.';}
+  catch(error){preparationUI.feedback=error.message;}
+  render();return true;
+ }
+ return false;
+}
+
+function handleCoachingSetupClick(event){
+ const choice=event.target.closest('[data-coaching-choice]');
+ if(choice) {
+  if(choice.dataset.coachingChoice==='preparation') {
+   const items=coachingDraft.traceType==='gpx'?gpxReferenceChoices(trackLibrary.list()):trackLibrary.list();
+   coachingDraft=coaching.selectPreparation(coachingDraft,items.find(t=>t.id===choice.dataset.value),coachingActionContext('reference-selection',{referenceId:choice.dataset.value,origin:coachingDraft.traceType==='gpx'?'simulation:gpx-fixture-selection':'simulation:track-library-selection'}));
+  } else if(choice.dataset.coachingChoice==='trackingScenario')coachingDraft=coaching.setTrackingScenario(coachingDraft,choice.dataset.value);
+  else coachingDraft=coaching.updateDraft(coachingDraft,{[choice.dataset.coachingChoice]:choice.dataset.value});
+  render(); document.querySelector(`[data-coaching-choice="${choice.dataset.coachingChoice}"][data-value="${choice.dataset.value}"]`).focus({preventScroll:true}); return true;
+ }
+ const trackControl=event.target.closest('[data-track]');
+ if(trackControl) {
+  const action=trackControl.dataset.track,id=trackControl.dataset.id,item=trackLibrary.list().find(t=>t.id===id);
+  if(action==='new'||action==='import')trackUI={...newTrackUI(),view:action};
+  if(action==='list')trackUI=newTrackUI();
+  if(action==='select')trackUI={...newTrackUI(),view:'detail',selectedId:id};
+  if(action==='file'){const file=gpxFixtures.find(f=>f.id===id);trackUI={...trackUI,fileId:id,name:file.name,error:''};}
+  if(action==='edit')trackUI={...newTrackUI(),view:'edit',selectedId:id,name:item.name};
+  if(action==='delete') {
+   ConfirmationDialog({title:'Supprimer ce tracé mock ?',description:'Il ne sera plus proposé dans cette visite. Aucune donnée réelle n’est supprimée.',onConfirm:()=>{trackLibrary.remove(id);trackUI={...newTrackUI(),notice:'Tracé mock supprimé.'};render(true);}});return true;
+  }
+  if(action==='use') {
+   const selectionDraft=newCoachingDraft();
+   coachingDraft=coaching.draftFromTrack(currentUser,[{id:'nox',...mock.dog}],item,coachingActionContext('reference-selection',{draft:selectionDraft,referenceId:item.id,origin:item.provenance==='gpx-mock'?'simulation:gpx-fixture-reuse':'simulation:track-library-reuse'}));
+   history.pushState({},'','/new-session');render(true);return true;
+  }
+  render(action!=='file');return true;
+ }
+ const controlCoaching=event.target.closest('[data-coaching]');
+ if(controlCoaching) {
+  const action=controlCoaching.dataset.coaching;
+  if(action==='copy-code'){copyMockValue(coachingDraft.session.code,document.querySelector('#session-code'),document.querySelector('[data-copy-status]'));return true;}
+  if(action==='share'){showMockInvitation();return true;}
+  const sequence=coaching.steps(coachingDraft),index=sequence.indexOf(coachingDraft.step);
+  if(action==='creator')coachingDraft=coaching.selectCreatorRole(coachingDraft,controlCoaching.dataset.role);
+  if(action==='edit'){const prior=coachingDraft.step;coachingDraft=coaching.goToStep(coachingDraft,controlCoaching.dataset.step);if(prior==='roles'&&controlCoaching.dataset.step==='prepare')coachingDraft.returnStep='roles';}
+  if(action==='back')coachingDraft={...coachingDraft,step:sequence[Math.max(0,index-1)],editing:false,returnStep:null};
+  if(action==='next') {
+   if((coachingDraft.step==='mode'&&!coachingDraft.mode)||(coachingDraft.step==='scenario'&&!coachingDraft.trackingScenario)||(coachingDraft.step==='trace'&&!coachingDraft.traceType)||(coachingDraft.step==='prepare'&&coaching.preparation(coachingDraft)!=='delegated'&&!coachingDraft.preparationTrack)||(coachingDraft.step==='dog'&&!coachingDraft.dogId)||(coachingDraft.step==='roles'&&coaching.validateDraft(coachingDraft).length))return true;
+   const needsPreparation=['mode','trace'].includes(coachingDraft.step)&&['prepared','gpx'].includes(coachingDraft.traceType)&&(coachingDraft.step==='trace'||(!coachingDraft.preparationTrack&&coaching.preparation(coachingDraft)!=='delegated'));
+   const next=coachingDraft.returnStep || (coachingDraft.editing?(needsPreparation?'prepare':'review'):sequence[Math.min(sequence.length-1,index+1)]);
+   coachingDraft={...coachingDraft,step:next,returnStep:null,editing:coachingDraft.editing&&next==='prepare'};
+  }
+  if(action==='create') {if(coaching.validateDraft(coachingDraft).length)return true;cleanupCoachingExit();exitSavePending=false;normalCoachingBeforeQa=null;qaInitialized=false;searchState=search.createSearch();searchUI={};debriefUI={tab:'summary'};const selection=coachingDraft.preparationActions?.filter(entry=>entry.type==='reference-selection').at(-1);coachingDraft=coaching.createSession(coachingDraft,coachingActionContext('session-creation',{referenceId:coachingDraft.preparationTrack?.id??null,origin:'simulation:coaching-session-creation',...(selection&&selection.referenceId===coachingDraft.preparationTrack?.id?{selectionActionId:selection.actionId}:{})}));initializeCoachingReferenceAssignment();tracerState=tracer.createTracer();tracerUI={};terrainOpen=false;preparationState=preparation.createPreparation(coachingDraft.session);preparationUI={simulatorOpen:false,feedback:''};transmitCoachingReferenceAutomatically();}
+  if(action==='restart'){cleanupCoachingExit();exitSavePending=false;normalCoachingBeforeQa=null;qaInitialized=false;searchState=search.createSearch();searchUI={};debriefUI={tab:'summary'};terrainOpen=false;tracerState=tracer.createTracer();tracerUI={};coachingDraft=newCoachingDraft();preparationState=null;}
+  render(action!=='creator');
+  if(action==='creator')document.querySelector(`[data-coaching="creator"][data-role="${controlCoaching.dataset.role}"]`).focus({preventScroll:true});
+  return true;
+ }
+ return false;
+}
+
+function handleOperationalForm(event){
+ const operationalIntakeForm=event.target.closest('form[data-operational-intake-form]');
+ if(operationalIntakeForm){
+  event.preventDefault();
+  try{
+   const dog=sessionDog(operationalIntakeForm.elements.dogId.value);
+   if(!dog)throw new Error('Choisissez un chien disponible.');
+   const raw=Object.fromEntries(new FormData(operationalIntakeForm).entries());
+   const text=value=>String(value??'').trim()||null;
+   const dateValue=value=>{const valueText=text(value);if(!valueText)return null;const date=new Date(valueText);return Number.isFinite(date.getTime())?date.toISOString():null;};
+   const handler={id:currentUser.user_id||'mock-current-user',name:currentUser.name};
+   const prepared=operationalIntakeForm.dataset.operationalIntakeForm==='prepared';
+   const details={searchedPerson:text(raw.searchedPerson),searchedPersonDescription:text(raw.searchedPersonDescription),lastKnownDescription:text(raw.lastKnownDescription),lastContactAt:text(raw.lastContactAt),context:text(raw.circumstances),environment:text(raw.environmentType),observations:text(raw.observations),notes:text(raw.additionalInfo)};
+   const person={identity:text(raw.searchedPerson),age:text(raw.age),ageRange:text(raw.ageRange),sex:text(raw.sex),description:text(raw.searchedPersonDescription),clothing:text(raw.clothing),footwear:text(raw.footwear),mobility:text(raw.mobility),vulnerability:text(raw.vulnerability),expectedBehavior:text(raw.expectedBehavior),movementMethod:text(raw.movementMethod)};
+   const time={disappearanceAt:dateValue(raw.disappearanceAt),lastContactAt:dateValue(raw.lastContactAt),timePrecision:text(raw.timePrecision)};
+   const places={interventionAddress:text(raw.interventionAddress),interventionCommune:text(raw.interventionCommune),interventionSector:text(raw.interventionSector),lastKnownDescription:text(raw.lastKnownDescription),probableTrackStart:text(raw.probableTrackStart)};
+   const context={callAt:dateValue(raw.callAt),callerName:text(raw.callerName)?.slice(0,160)||null,callerPhone:text(raw.callerPhone)?.slice(0,40)||null,callerRelation:text(raw.callerRelation)?.slice(0,160)||null,callInstructions:text(raw.callInstructions)?.slice(0,3000)||null,circumstances:text(raw.circumstances),environmentType:text(raw.environmentType),risks:text(raw.risks),observations:text(raw.observations),additionalInfo:text(raw.additionalInfo)};
+   const draft=operationalStore.createDraft({dog,handler,entryMode:prepared?'prepared':'quick',details,person,time,places,context});
+   operationalUI={mode:'',eventType:'Départ',note:''};
+   history.pushState({},'',`/operational/missions/${encodeURIComponent(draft.id)}`);
+   render(true);
+  }catch(error){Toast(error.message);}
+  return true;
+ }
+
+ const operationalStartForm=event.target.closest('form[data-operational-start-form]');
+ if(operationalStartForm){
+  event.preventDefault();
+  try{
+   const dog=dogsStore.get(operationalStartForm.elements.dogId.value);
+   if(!dog)throw new Error('Choisissez un chien disponible.');
+   const draft=operationalStore.createDraft({dog,handler:{id:currentUser.user_id||'mock-current-user',name:currentUser.name}});
+   const lastKnownDescription=operationalStartForm.elements.lastKnownDescription.value;
+   if(lastKnownDescription.trim())operationalStore.updateDetails(draft.id,{lastKnownDescription});
+   operationalUI={mode:'',eventType:'Départ',note:''};
+   history.pushState({},'',`/operational/missions/${encodeURIComponent(draft.id)}`);
+   render(true);
+  }catch(error){Toast(error.message);}
+  return true;
+ }
+
+ const operationalDetailsForm=event.target.closest('form[data-operational-details-form]');
+ if(operationalDetailsForm){
+  event.preventDefault();
+  const missionId=operationalDetailsForm.dataset.operationalMissionId;
+  const values=Object.fromEntries(new FormData(operationalDetailsForm).entries());
+  const sourceDevice={manufacturer:values.sourceManufacturer,deviceModel:values.sourceDeviceModel,sourceType:values.sourceDeviceType,importType:values.sourceImportType};
+  for(const key of ['sourceManufacturer','sourceDeviceModel','sourceDeviceType','sourceImportType'])delete values[key];
+  for(const key of ['disappearanceAt','lastContactAt'])if(values[key]){const parsed=new Date(values[key]);if(Number.isFinite(parsed.getTime()))values[key]=parsed.toISOString();}
+  try{operationalStore.updateDetails(missionId,values);if(Object.values(sourceDevice).some(value=>String(value||'').trim()))operationalStore.setSourceDevice(missionId,sourceDevice);render();Toast('Fiche mission enregistrée en mémoire.');}catch(error){Toast(error.message);}
+  return true;
+ }
+
+ const operationalEvaluationForm=event.target.closest('form[data-operational-evaluation-form]');
+ if(operationalEvaluationForm){
+  event.preventDefault();
+  const values=Object.fromEntries(new FormData(operationalEvaluationForm).entries());
+  const readGroup=scope=>Object.fromEntries(Object.entries(values).filter(([key])=>key.startsWith(`${scope}.`)).map(([key,value])=>[key.slice(scope.length+1),value]));
+  const missionId=operationalEvaluationForm.dataset.operationalMissionId;
+  try{operationalStore.saveEvaluation(missionId,{dog:readGroup('dog'),field:readGroup('field')});render();Toast('Évaluations enregistrées en mémoire.');}catch(error){Toast(error.message);}
+  return true;
+ }
+ return false;
+}
+
+function handleTrackForm(event){
+ if(event.target.matches('[data-smart-commune-form]')){
+  event.preventDefault();
+  const state=trackSmart.view();
+  if(state.commune)return true;
+  if(state.communes.length===1)trackSmart.chooseCommune(state.communes[0].code);
+  else if(state.communes.length)document.querySelector('[data-smart-panel] [data-smart-commune]')?.focus();
+  else void trackSmart.search({suggestion:true});
+  return true;
+ }
+ if(event.target.matches('[data-smart-generate-form]')){event.preventDefault();trackSmart.setOptions(Object.fromEntries(new FormData(event.target).entries()));void trackSmart.generate();return true;}
+ const editorForm=event.target.closest('form[data-track-editor-form]');
+ if(editorForm){
+  event.preventDefault();
+  try{
+   if(trackEditor.preview){openProposalSave(event.submitter?.name==='prepareCanine');return true;}
+   if(trackHasPendingRoutes(trackEditor.draft.points))throw Error('Attendez le calcul des routes ou corrigez le segment en attente.');
+   const values=Object.fromEntries(new FormData(editorForm).entries());
+   const prepareCanine=event.submitter?.name==='prepareCanine';
+   let generatedState=null;
+   if(prepareCanine){
+    const a=jumolfAccess();if(auth.assurance!=='supabase-auth'||!a.entitlement_valid||a.entitlement!=='premium'||trackEditor.canine?.ownerId!==currentUser?.user_id)throw Error('Préparation pédagogique indisponible ou non autorisée.');
+    generatedState=coachingGeneratedTrackState({ownerId:currentUser.user_id,dogs:trackingDogs(),primaryDogId:profileStore.snapshot().primary_dog_id,dogId:values.dogId||'',track:{id:'pending',name:values.name,geometry:{points:trackEditor.draft.points}},currentState:coachingWizardState,replaceDraft:true});
+   }
+   let saved;
+   const trainingContext=missionContext(),dogId=values.dogId||'';
+   if(trainingContext&&!trainingContext.preview&&dogId&&canineTrackContext(dogId).dog){values.trainingMemory=createTrainingMemory({ownerId:currentUser.user_id,dogId,options:trainingContext.options,proposal:trainingContext.proposal,draft:trackEditor.draft,mission:missionController.snapshot(),context:canineTrackContext(dogId)});values.notes=trainingMemoryNotes(values.trainingMemory,values.notes);}
+   if(prepareCanine&&!values.trainingMemory)throw Error('Choisissez explicitement un chien autorisé pour conserver la préparation JUMOLF.');
+   if(trackEditor.draft.id)saved=trackLibrary.updatePrepared(trackEditor.draft.id,{...values,geometry:{points:trackEditor.draft.points}});
+   else if(trackEditor.copySource)saved=trackLibrary.createCopy({name:values.name,description:values.description,category:values.category,difficulty:values.difficulty,dogId:values.dogId,notes:values.notes,sourceId:trackEditor.copySource.sourceId,sourceKind:trackEditor.copySource.kind,points:trackEditor.draft.points});
+   else saved=trackLibrary.createPrepared({...values,geometry:{points:trackEditor.draft.points},source:trackEditor.draft.source||'draw',provenance:trackEditor.draft.provenance||'manual',fileName:trackEditor.draft.fileName});
+   const returnState=generatedState?{...generatedState,draft:{...generatedState.draft,preparationTrack:saved}}:coachingTrackReturnState(coachingWizardState,currentUser?.user_id,location.search,saved);
+   if(returnState){coachingWizardState=returnState;try{sharedIndex?.saveTrainingDraft(returnState);}catch(error){Toast(error.message);}}
+   trackEditorActive=false;trackEditor={...trackEditor,draft:null,routeKey:''};history.pushState({},'',returnState?'/new-session':`/tracks/${encodeURIComponent(`prepared:${saved.id}`)}`);render(true);
+  }catch(error){trackEditor={...trackEditor,error:error.message};render();document.querySelector('#track-editor-name')?.focus();}
+  return true;
+ }
+ const trackRename=event.target.closest('form[data-track-rename]');
+ if(trackRename){event.preventDefault();try{trackLibrary.rename(trackRename.dataset.trackRename,new FormData(trackRename).get('name'));render(true);}catch(error){Toast(error.message);}return true;}
+
+ const trackForm=event.target.closest('form[data-track-form]');
+ if(trackForm){
+  event.preventDefault();
+  try {
+   const name=trackForm.elements.trackName.value;
+   const item=trackForm.dataset.trackForm==='edit'?trackLibrary.rename(trackUI.selectedId,name):trackForm.dataset.trackForm==='import'?trackLibrary.importFixture(trackUI.fileId,name):trackLibrary.create(name);
+   trackUI={...newTrackUI(),view:'detail',selectedId:item.id,notice:'Tracé mock enregistré en mémoire. Prêt pour une nouvelle session.'};render(true);
+  } catch(error){trackUI={...trackUI,error:error.message};render();document.querySelector('#track-name').focus();}
+  return true;
+ }
+ return false;
+}
+
+function handleDogForm(event){
+ const dogForm=event.target.closest('form[data-dog-form]');
+ if(dogForm){
+  event.preventDefault();
+  if(dogForm.dataset.dogPhotoPending)return true;
+  const data=new FormData(dogForm);
+  const values={
+   name:data.get('name'),officialName:data.get('officialName'),breed:data.get('breed'),sex:data.get('sex')||null,
+   dateOfBirth:data.get('dateOfBirth')||null,retirementDate:data.get('retirementDate')||null,notes:data.get('notes'),registrationNumber:data.get('registrationNumber'),
+   specialty:data.get('specialty'),status:data.get('status'),portrait:data.get('portrait'),
+   disciplines:data.getAll('disciplines')
+  };
+  if(dogForm.dataset.dogPhotoChanged==='true')values.personalPhotoDataUrl=dogForm.dataset.personalPhotoDataUrl||null;
+  try{
+   const dog=dogForm.dataset.dogForm==='update'?dogsStore.update(dogForm.dataset.dogId,{...values,...(data.get('dateOfBirth')?{age:null}:{})}):dogsStore.create(values);
+   if(!dog)throw Error('Ce profil n’est plus disponible.');
+   history.pushState({},'',`/dogs/${encodeURIComponent(dog.id)}`);render(true);
+  }catch(error){
+   const feedback=dogForm.querySelector('.dog-form-feedback');
+   feedback.textContent=error.message;
+   dogForm.elements.name.setAttribute('aria-invalid','true');
+   dogForm.elements.name.focus();
+  }
+  return true;
+ }
+ return false;
+}
+
 document.addEventListener('click',async event=>{
  if(event.target.closest('[data-web-push]')){const button=event.target.closest('[data-web-push]'),target=document.querySelector('[data-web-push-status]');button.disabled=true;void configureWebPush({call:body=>accountApi.call(body),enable:button.dataset.webPush==='enable',ownerId:currentUser?.user_id,getOwnerId:()=>auth.getSession().user?.user_id}).then(message=>{if(target?.isConnected){target.textContent='';void syncPushDeviceStatus();}}).catch(error=>{if(target)target.textContent=error.message;}).finally(()=>{button.disabled=false;});return;}
  if(event.target.closest('[data-dossier-edit]')){const dossier=event.target.closest('[data-session-dossier]');openReportEditor({article:dossier?.querySelector('.dossier-report'),ownerId:currentUser?.user_id,sessionId:dossier?.dataset.sessionDossier,getOwnerId:()=>auth.getSession().user?.user_id,storage});return;}
@@ -1596,295 +2051,11 @@ document.addEventListener('click',async event=>{
  if(notificationOpen){communityViewStore().markNotificationRead(notificationOpen.dataset.notificationOpen);communityStore.markNotificationRead(notificationOpen.dataset.notificationOpen);const notice=opsLiveRemote?.view().notifications.find(n=>n.id===notificationOpen.dataset.notificationOpen);if(notice)void opsLiveRemote.markRead(notice.session_id).then(()=>opsLiveRemote?.refresh()).catch(()=>{});}
  if(appNavigation.handleLink(event))return;
  if(communityController.handleClick(event))return;
- const operationalMapMode=event.target.closest('[data-operational-map-mode]');
- if(operationalMapMode){const mode=operationalMapMode.dataset.operationalMapMode;const mission=operationalStore.get(resolveOperationalRoute(location.pathname)?.missionId);if(mode==='progress'&&mission?.trackingState!=='active'){Toast('La progression est indisponible pendant la pause.');return;}operationalUI={...operationalUI,mode:operationalUI.mode===mode?'':mode};render();return;}
- const opsControl=event.target.closest('[data-ops]');
- if(opsControl){const action=opsControl.dataset.ops;if(action==='events')operationalUI={...operationalUI,eventsOpen:true,notice:''};else if(action==='close-events')operationalUI={...operationalUI,eventsOpen:false};else if(action==='details')operationalUI={...operationalUI,showDetails:true};else if(action==='cockpit')operationalUI={...operationalUI,showDetails:false};render();return;}
- const savedOpsButton=event.target.closest('[data-ops-edit-saved],[data-ops-archive-saved]');
- if(savedOpsButton){
-  const archiveId=savedOpsButton.dataset.opsArchiveSaved;
-  savedOpsButton.disabled=true;
-  void openSavedOpsMission(archiveId||savedOpsButton.dataset.opsEditSaved,{archive:!!archiveId,completion:savedOpsButton.hasAttribute('data-ops-open-completion')}).catch(error=>Toast(error.message))
-    .finally(()=>{savedOpsButton.disabled=false;});
-  return;
- }
- const operationalAction=event.target.closest('[data-operational-action]');
- if(operationalAction){
-  const missionId=operationalAction.closest('[data-operational-status]')?.dataset.operationalMissionId||resolveOperationalRoute(location.pathname)?.missionId;
-  const action=operationalAction.dataset.operationalAction;
-  const startAction=['gps-enable','gps-resume','start'].includes(action);
-  const ownerId=currentUser?.user_id;
-  const startScope=JSON.stringify([ownerId,missionId,new Date().toDateString()]);
-  const run=()=>{
-   try{
-    if(startAction&&(location.pathname!==missionPath||currentUser?.user_id!==ownerId))return;
-    const target=operationalStore.get(missionId),context=operationalGpsContext();
-    if((target?.gpsTrack||action==='gps-enable')&&(context.route?.missionId!==missionId||context.mission?.ownerUserId!==context.user?.user_id))throw Error('Cette commande GPS ne correspond plus à votre mission.');
-    if(action==='gps-enable'){tracerGps.pause();driverGps.pause();opsGps.activate();operationalUI={...operationalUI,showDetails:false};}
-    else if(action==='gps-resume')opsGps.resume();
-    else if(action==='start'){operationalStore.startTracking(missionId);if(operationalStore.get(missionId)?.gpsTrack){opsGps.seed();operationalUI={...operationalUI,showDetails:false};}const mission=operationalStore.get(missionId);communityLiveStore.notifySessionStarted('ops',missionId,{dogName:mission?.dog?.name||null});}
-    else if(action==='pause'){operationalStore.pauseTracking(missionId);operationalUI={...operationalUI,mode:''};}
-    else if(action==='resume')operationalStore.resumeTracking(missionId);
-    else if(action==='stop'){operationalStore.stopTracking(missionId);void opsLiveRemote?.endBroadcast(missionId,{completedMission:operationalStore.get(missionId)}).then(()=>opsLiveRemote?.refresh()).catch(()=>Toast('Fin du Live en attente de reconnexion.'));opsGps.reconcile();operationalUI={...operationalUI,mode:'',terrainMissionId:null};}
-    else if(action==='lock-screen'){operationalUI={...operationalUI,terrainMissionId:missionId};}
-    else if(action==='complete')operationalStore.complete(missionId);
-    else if(action==='archive')operationalStore.archive(missionId);
-    if(action==='start')approvedOpsDraftStart=null;
-    render();
-   }catch(error){Toast(error.message);}
-  };
-  const missionPath=location.pathname;
-  const oldDraft=startAction&&previousOperationalDraft(operationalStore.get(missionId));
-  if(oldDraft&&approvedOpsDraftStart!==startScope){
-   ConfirmationDialog({
-    title:'Démarrer sur cette ancienne fiche ?',
-    description:`Fiche du ${oldDraft.date} · ${oldDraft.place}`,
-    cancelLabel:'Nouvelle intervention',
-    confirmLabel:'Reprendre ce brouillon',
-    onCancel:()=>{
-     if(location.pathname!==missionPath||currentUser?.user_id!==ownerId)return;
-     approvedOpsDraftStart=null;
-     history.pushState({},'','/operational/new');
-     render(true);
-    },
-    onConfirm:()=>{
-     if(location.pathname!==missionPath||currentUser?.user_id!==ownerId)return;
-     approvedOpsDraftStart=startScope;
-     run();
-    }
-   });
-  }else run();
-  return;
- }
- const corridorToggle=event.target.closest('[data-operational-corridor-toggle]');
- if(corridorToggle){
-  const missionId=corridorToggle.closest('[data-operational-mission-id]')?.dataset.operationalMissionId;
-  try{operationalStore.setCorridorEnabled(missionId,corridorToggle.dataset.operationalCorridorToggle==='on');render();}catch(error){Toast(error.message);}
-  return;
- }
-
- const operationalGpx=event.target.closest('[data-operational-gpx-attach]');
- if(operationalGpx){
-  const missionId=operationalGpx.closest('[data-operational-mission-id]')?.dataset.operationalMissionId;
-  const fixtureId=document.querySelector('[data-operational-gpx-choice]')?.value;
-  try{operationalStore.attachGpxDemo(missionId,fixtureId);render();}catch(error){Toast(error.message);}
-  return;
- }
- const operationalMap=event.target.closest('.prep-map[data-operational-map] svg[data-operational-interactive="true"]');
- if(operationalMap&&operationalUI.mode){
-  const missionId=operationalMap.closest('[data-operational-map]')?.dataset.operationalMap;
-  const rawPoint=svgClientPointToMap({clientX:event.clientX,clientY:event.clientY,rect:operationalMap.getBoundingClientRect()});
-  if(rawPoint&&missionId){
-   const point={x:Number((rawPoint.x/3.6).toFixed(2)),y:Number((rawPoint.y/3).toFixed(2))};
-   try{
-    if(operationalUI.mode==='progress')operationalStore.addProgressPoint(missionId,point);
-    else if(operationalUI.mode==='event')operationalStore.addEvent(missionId,{type:operationalUI.eventType,note:operationalUI.note,point});
-    operationalUI={...operationalUI,mode:'',note:''};
-    render();
-   }catch(error){Toast(error.message);}
-  }
-  return;
- }
- const cycle=event.target.closest('[data-editor-preview-cycle]');if(cycle&&trackEditor.preview){const proposals=trackSmart.view().proposals,index=proposals.findIndex(p=>p.id===trackEditor.preview.proposal.id);if(proposals.length)previewSmartProposal(proposals[(index+(cycle.dataset.editorPreviewCycle==='next'?1:-1)+proposals.length)%proposals.length].id);return;}
- const smartCommune=event.target.closest('[data-smart-commune]');if(smartCommune&&location.pathname==='/track-builder'){try{trackSmart.chooseCommune(smartCommune.dataset.smartCommune);}catch(error){Toast(error.message);}return;}
- const smartProposal=event.target.closest('[data-smart-proposal]');if(smartProposal&&location.pathname==='/track-builder'){selectSmartProposal(smartProposal.dataset.smartProposal);return;}
- const smartPreview=event.target.closest('[data-smart-preview]');if(smartPreview&&location.pathname==='/track-builder'){previewSmartProposal(smartPreview.dataset.smartPreview);return;}
- if(event.target.closest('[data-smart-cancel]')&&location.pathname==='/track-builder'){trackSmart.cancel();return;}
- const detailBasemap=event.target.closest('[data-detail-basemap-choice]');if(detailBasemap){const selector=document.querySelector('[data-detail-basemap]');if(selector&&switchTrackEditorBasemap(detailBasemap.dataset.detailBasemapChoice)){selector.dataset.detailBasemap=detailBasemap.dataset.detailBasemapChoice;selector.querySelectorAll('[data-detail-basemap-choice]').forEach(button=>button.setAttribute('aria-pressed',String(button===detailBasemap)));}return;}
- const editorAction=event.target.closest('[data-editor-action]');
- if(editorAction&&location.pathname==='/track-builder'){
-  const action=editorAction.dataset.editorAction;
-  if(trackEditor.preview&&!['open-smart','close-smart','close-menu','cancel','geo-center','locate','recenter','save-preview','adjust-preview','dismiss-preview'].includes(action)){Toast('Aperçu en lecture seule : choisissez Ajuster pour modifier cette proposition.');return;}
-  try{
-   if(action==='save-preview')openProposalSave();
-   else if(action==='adjust-preview')selectSmartProposal(trackEditor.preview.proposal.id);
-   else if(action==='dismiss-preview'){trackEditor.preview=null;render();}
-   else if(action==='confirm-save-track')ConfirmationDialog({title:'Avez-vous terminé votre tracé ?',description:'Souhaitez-vous enregistrer ce parcours dans Mes pistes ? Vous pourrez encore le modifier ensuite.',onConfirm:()=>{try{submitCurrentTrack();}catch(error){const panel=document.querySelector('[data-creator-panel]');if(panel)panel.open=true;Toast('Pour enregistrer, indiquez un nom et vérifiez que tous les segments sont calculés dans Menu.');document.querySelector('#track-editor-name')?.focus();}}});
-   else if(action==='toggle-scent'){scentCorridorVisible=!scentCorridorVisible;if(scentCorridorVisible){scentWindKey='';scentWind=null;}render();}
-   else if(action==='open-smart')openSmartTrackPanel();
-   else if(action==='close-smart'){document.querySelector('[data-smart-panel]')?.close();trackSmart.cancel();document.querySelector('[data-editor-action="open-smart"]')?.focus();}
-   else if(action==='import-gpx')document.querySelector('[data-editor-gpx-file]')?.click();
-   else if(action==='close-menu'){const panel=document.querySelector('[data-creator-panel]');if(panel){panel.open=false;panel.querySelector('summary')?.focus();}}
-   else if(action==='toggle-route'){if(trackEditor.draft.activeMode!=='follow'&&!(jumolfAccess().entitlement_valid&&jumolfAccess().entitlement==='premium')){trackEditor={...trackEditor,notice:'Le suivi de route est réservé aux membres Premium. Le tracé libre reste disponible.',error:''};render();}else editorChange(setTrackMode(trackEditor.draft,trackEditor.draft.activeMode==='follow'?'free':'follow'),{notice:''});}
-   else if(action==='retry-routing')trackRouting.retry();
-   else if(action==='recover-routing'){if(!confirm('Les segments sans itinéraire IGN seront reliés en ligne droite. Conserver les points et continuer ?'))return;editorChange(recoverPendingTrackRoutes(trackEditor.draft),{notice:'Segments IGN non calculés convertis en lignes droites. Vérifiez le parcours avant enregistrement.'});}
-   else if(action==='remove-last-segment')editorChange(removeLastTrackSegment(trackEditor.draft),{selectedPointId:null,nextPointKind:'via'});
-   else if(action==='undo')editorChange(undoTrackEdit(trackEditor.draft),{selectedPointId:null});
-   else if(action==='remove-point')editorChange(removeTrackPoint(trackEditor.draft,trackEditor.selectedPointId),{selectedPointId:null});
-   else if(action==='clear')ConfirmationDialog({title:'Supprimer l’ensemble du parcours ?',description:'Tous les points et segments de cette piste seront supprimés. Cette action peut être annulée.',onConfirm:()=>{try{editorChange(clearTrackDraft(trackEditor.draft),{selectedPointId:null,nextPointKind:'via'});}catch(error){trackEditor={...trackEditor,error:error.message};render();}}});
-   else if(action==='cancel'){if(trackEditor.draft.dirty)appNavigation.requestExit('/tracks');else{trackEditorActive=false;trackEditor={...trackEditor,draft:null,routeKey:''};history.pushState({},'','/tracks');render(true);}}
-   else if(action==='geo-center'){const lat=document.querySelector('[data-editor-lat]').value.trim(),lon=document.querySelector('[data-editor-lon]').value.trim();if(!lat||!lon)throw Error('Renseignez latitude et longitude.');centerTrackEditorMap(Number(lat.replace(',','.')),Number(lon.replace(',','.')));}
-   else if(action==='locate'){const key=trackEditor.routeKey,mapElement=document.querySelector('[data-editor-real-map]');if(!navigator.geolocation)throw Error('Localisation indisponible.');navigator.geolocation.getCurrentPosition(position=>{if(location.pathname==='/track-builder'&&trackEditor.routeKey===key&&document.querySelector('[data-editor-real-map]')===mapElement)centerTrackEditorMap(position.coords.latitude,position.coords.longitude);},()=>Toast('Localisation indisponible ou refusée. Déplacez la carte manuellement.'),{enableHighAccuracy:true,timeout:15000,maximumAge:0});}
-   else if(action==='recenter'&&trackEditor.draft.coordinateSpace==='wgs84'){recenterTrackEditorMap();}
-   else if(action==='recenter'){trackEditor={...trackEditor,draft:{...trackEditor.draft,center:{x:180,y:150}},notice:'Carte fictive recentrée.',error:''};render();}
-   else if(action==='search'){const query=trackEditor.draft.searchQuery.trim().toLocaleLowerCase('fr');const results=trackPlaces.filter(place=>!query||`${place.name} ${place.subtitle}`.toLocaleLowerCase('fr').includes(query));trackEditor={...trackEditor,results,notice:results.length?'Résultats fictifs · aucun géocodage effectué.':'Aucun lieu fictif correspondant.',error:''};render();}
-  }catch(error){trackEditor={...trackEditor,error:error.message};render();}
-  return;
- }
- const place=event.target.closest('[data-editor-place]');
- if(place){const result=trackEditor.results[Number(place.dataset.editorPlace)];if(result){trackEditor={...trackEditor,draft:{...trackEditor.draft,center:result.center,searchQuery:result.name},notice:`${result.name} · position fictive`,results:[]};render();}return;}
- const mode=event.target.closest('[data-editor-mode]');if(mode){if(mode.dataset.editorMode==='follow'&&!(jumolfAccess().entitlement_valid&&jumolfAccess().entitlement==='premium')){trackEditor={...trackEditor,notice:'Le suivi de route n’est pas activé : abonnement Premium requis.',error:''};render();}else editorChange(setTrackMode(trackEditor.draft,mode.dataset.editorMode));return;}
- const basemap=event.target.closest('[data-editor-basemap-choice]');if(basemap){if(trackEditor.terrainDetails===undefined&&basemap.dataset.editorBasemapChoice==='terrain')trackEditor.terrainDetails=true;if(trackEditor.preview)trackEditor.preview={...trackEditor.preview,draft:{...trackEditor.preview.draft,basemap:basemap.dataset.editorBasemapChoice}};else trackEditor={...trackEditor,draft:{...trackEditor.draft,basemap:basemap.dataset.editorBasemapChoice}};render();return;}
- const placement=event.target.closest('[data-editor-placement]');if(placement){trackEditor={...trackEditor,nextPointKind:placement.dataset.editorPlacement};render();return;}
- const pointSelect=event.target.closest('[data-editor-select-point]');if(pointSelect){trackEditor={...trackEditor,selectedPointId:pointSelect.dataset.editorSelectPoint};render();return;}
- const fixture=event.target.closest('[data-editor-gpx-fixture]');if(fixture){const fixtureId=fixture.dataset.editorGpxFixture;const importFixture=()=>{try{const item=trackLibrary.importFixture(fixtureId);trackEditorActive=false;trackEditor={...trackEditor,draft:null,routeKey:''};history.pushState({},'',`/tracks/${encodeURIComponent(`prepared:${item.id}`)}`);render(true);}catch(error){trackEditor={...trackEditor,error:error.message};render();}};if(trackEditor.draft?.dirty)ConfirmationDialog({title:'Quitter sans enregistrer ?',description:'Les modifications de ce brouillon seront perdues.',onConfirm:importFixture});else importFixture();return;}
- if(mapGestures.click(event))return;
- const preparedAction=event.target.closest('[data-prepared-action]');
- if(preparedAction&&preparedAction.dataset.preparedAction!=='edit'){
-  try{const id=preparedAction.dataset.trackId,item=trackLibrary.get(id);if(item.ownerId!=='self'||!currentUser?.user_id)throw Error('Piste indisponible pour ce compte.');
-   if(preparedAction.dataset.preparedAction==='share')openPreparedTrackShare({track:item,call:body=>accountApi.call(body),ownerId:currentUser.user_id,getOwnerId:()=>auth.getSession().user?.user_id});
-   else if(preparedAction.dataset.preparedAction==='duplicate'){const copy=trackLibrary.duplicatePreparedPlan(id);history.pushState({},'',`/tracks/${encodeURIComponent('prepared:'+copy.id)}`);render(true);Toast('Copie enregistrée, original conservé.');}
-   else if(preparedAction.dataset.preparedAction==='coaching')prepareSavedTrack(item);
-  }catch(error){Toast(error.message);}return;
- }
- const trackDetailAction=event.target.closest('[data-track-action]');
- if(trackDetailAction){const action=trackDetailAction.dataset.trackAction,id=trackDetailAction.dataset.libraryId;
-  if(action==='copy-session'){history.pushState({},'',`/track-builder?copy=${encodeURIComponent(trackDetailAction.dataset.trackSource)}`);render(true);return;}
-  if(action==='duplicate'){try{const item=trackLibrary.duplicatePrepared(id);history.pushState({},'',`/tracks/${encodeURIComponent(`prepared:${item.id}`)}`);render(true);}catch(error){Toast(error.message);}return;}
-  if(action==='delete')ConfirmationDialog({title:'Supprimer ce tracé mock ?',description:'Le tracé préparé sera retiré de la bibliothèque de cette visite.',onConfirm:()=>{trackLibrary.remove(id);history.pushState({},'','/tracks');render(true);}});
-  return;
- }
- const exitControl=event.target.closest('[data-session-exit]');if(exitControl){exitActions.submit(exitControl.dataset.sessionExit);return;}
- const qaReset=event.target.closest('[data-qa-reset]');
- if(qaReset){resetCoachingQa(qaMode,qaScenario);render(true);return;}
- const qaScenarioButton=event.target.closest('[data-qa-scenario]');
- if(qaScenarioButton){const option=qaScenarioOptions.find(item=>item.id===qaScenarioButton.dataset.qaScenario);if(option)resetCoachingQa(option.mode,option.scenario);render(true);return;}
- const qaCollapse=event.target.closest('[data-qa-collapse]');
- if(qaCollapse){qaUI={...qaUI,collapsed:!qaUI.collapsed,error:''};render();return;}
- const qaRun=event.target.closest('[data-qa-run]');
- if(qaRun){const step=nextQaAction(searchState,preparationState,{...searchUI,terrainOpen,tracerPhase:tracerState.phase,tracerProgress:tracerState.cursor}),target=step&&document.querySelector(step.selector);if(target){qaUI={error:''};target.click();}else{qaUI={error:'Le contrôle métier correspondant n’est pas disponible dans cette vue.'};render();}return;}
- const debriefTab=event.target.closest('[data-debrief-tab]');
- if(debriefTab&&/^\/sessions\/[^/]+\/debrief$/.test(location.pathname)){const url=new URL(location.href);url.searchParams.set('tab',debriefTab.dataset.debriefTab);history.pushState({},'',url.pathname+url.search);render(true);return;}
- if(debriefTab&&preparationState){debriefUI={...debriefUI,tab:debriefTab.dataset.debriefTab};render();document.querySelector(`[data-debrief-tab="${debriefUI.tab}"]`)?.focus();return;}
- const debriefAction=event.target.closest('[data-debrief]');
- if(debriefAction&&preparationState){coachingForms.archive(debriefAction);return;}
- const coachMessage=event.target.closest('[data-coach-message]');
- if(coachMessage){coachingForms.clickCoach(coachMessage);return;}
- const coachControl=event.target.closest('[data-coach-search]');
- if(coachControl&&preparationState){try{const action=coachControl.dataset.coachSearch;if(!['pause','resume'].includes(action))throw Error('Commande Coach inconnue.');searchState=advanceSessionSearch(searchState,preparationState,action);}catch(error){searchUI.notice=error.message;}render(true);return;}
- const searchControl=event.target.closest('[data-search]');
- if(searchControl&&preparationState){
-  const action=searchControl.dataset.search;
-  try{
-   if(action==='gps-enable'){driverGps.activate();}
-   else if(action==='gps-resume'){driverGps.resume();}
-   else if(action==='gps-center'){centerGpsMap();return;}
-   else if(action==='dev'){searchUI.devOpen=true;searchUI.confirmFinish=false;}
-   else if(action==='close-dev')searchUI.devOpen=false;
-   else if(action==='return')searchUI.showPreparation=false;
-   else if(action==='preparation'){searchUI.showPreparation=true;searchUI.devOpen=false;}
-   else if(action==='release'){if(searchState.phase!=='LAYING_WAIT')throw Error('Attente de pose requise.');searchState=search.simulateSearch(searchState,{phase:'SEARCH_READY'});searchUI.devOpen=false;}
-   else if(action==='finish'){if(!search.isSearchActor(preparationState)||searchState.phase!=='SEARCH_RUNNING')throw Error('Fin non autorisée.');searchUI.confirmFinish=true;}
-   else if(action==='record-pause'){if(!searchUI.devOpen||searchUI.locked)throw Error('Déplacement en pause réservé au simulateur DEV ouvert.');searchState=advanceSessionSearch(searchState,preparationState,'record-pause');}
-   else if(action==='pause'||action==='resume'){searchState=advanceSessionSearch(searchState,preparationState,action);}
-   else if(action==='lock-screen'){searchUI={...searchUI,locked:true,messagesOpen:false};}
-   else if(action==='unlock'&&event.detail===0){searchUI={...searchUI,locked:false};}
-   else if(action==='messages'){tracerState=tracer.readMessages(tracerState,preparationState);searchUI={...searchUI,messagesOpen:true};}
-   else if(action==='reply'){coachingForms.replySearch(searchControl.dataset.text);return;}
-   else if(action==='close-messages')searchUI={...searchUI,messagesOpen:false};
-   else if(action==='cancel-finish')searchUI.confirmFinish=false;
-   else if(action==='confirm-finish'){if(!searchUI.confirmFinish)throw Error('Confirmation requise.');searchState=advanceSessionSearch(searchState,preparationState,'finish');searchUI.confirmFinish=false;}
-   else if(action==='external-ready'){preparationState=markExternalTraceurInPlace(preparationState);searchState=syncSession(searchState,preparationState,tracerState);}
-   else if(action==='start'&&canUseDriverGps(gpsContext())){driverGps.start(()=>{searchState=advanceSessionSearch(searchState,preparationState,'start');render();});}
-   else if(['start','progress','debrief'].includes(action)){searchState=advanceSessionSearch(searchState,preparationState,action);if(action==='start'&&searchState.gpsSearch)driverGps.seed();}
-   else if(action==='layers')searchUI.layersOpen=!searchUI.layersOpen;
-   else if(action==='center'){const point=search.searchView(searchState,preparationState).markers.find(m=>m.id===preparationState.viewerId);if(point)searchUI.center={x:point.x,y:point.y};searchUI.notice=point?'Carte recentrée sur votre position mock.':'Aucune position disponible pour recentrer.';}
-  }catch(error){searchUI.notice=error.message;}
-  render();
-  if(searchUI.devOpen)document.querySelector('[data-search="close-dev"]')?.focus();
-  else if(searchUI.confirmFinish)document.querySelector('[data-search="cancel-finish"]')?.focus();
-  else if(action==='close-dev')document.querySelector('[data-search="dev"]')?.focus();
-  else if(action==='cancel-finish')document.querySelector('[data-search="finish"]')?.focus();
-  else if(['start','confirm-finish','debrief'].includes(action)){window.scrollTo(0,0);document.querySelector('main')?.focus({preventScroll:true});}
-  else if(action==='close-messages')document.querySelector('[data-search="messages"]')?.focus();
-  return;
- }
- const terrain=event.target.closest('[data-tracer]');
- if(terrain){
-  const action=terrain.dataset.tracer;
-  try{
-   if(action==='gps-enable'){tracerGps.activate();}
-   else if(action==='gps-resume'){tracerGps.resume();}
-   else if(action==='gps-center'){centerGpsMap();return;}
-   else if(action==='enter'){terrainOpen=true;tracerUI={};}
-   else if(action==='back')terrainOpen=false;
-   else if(action==='arrive'){const arrived=tracer.advanceTracer(tracerState,preparationState,'arrive');const atStart=preparation.simulate(preparationState,{phase:'arrived'});const ready=preparation.transition(atStart,'ready');tracerState=tracer.advanceTracer(arrived,ready,'ready');preparationState=ready;}
-   else if(action==='ready'){const next=preparation.transition(preparationState,'ready');const t=tracer.advanceTracer(tracerState,next,'ready');preparationState=next;tracerState=t;}
-   else if(action==='return-start'){tracerState=returnSelfTraceToStart(tracerState,preparationState);preparationState=preparation.simulate(preparationState,{viewerFunction:'driver'});terrainOpen=false;searchState=syncSession({...searchState,simulatedPhase:false},preparationState,tracerState);}
-   else if(action==='external-ready'){preparationState=markExternalTraceurInPlace(preparationState,tracerState);terrainOpen=false;searchState=syncSession({...searchState,simulatedPhase:false},preparationState,tracerState);}
-   else if(action==='start'&&canUseTracerGps(gpsContext())){tracerGps.start(()=>{tracerState=tracer.advanceTracer(tracerState,preparationState,'start');searchState=syncSession({...searchState,simulatedPhase:false},preparationState,tracerState);render();});}
-   else if(['start','progress','finish','in-place'].includes(action)){tracerState=tracer.advanceTracer(tracerState,preparationState,action);if(action==='start'&&tracerState.gpsPose)tracerGps.seed();searchState=syncSession({...searchState,simulatedPhase:false},preparationState,tracerState);}
-   else if(action==='resume'){preparationState=preparation.simulate(preparationState,{gps:'fresh'});if(tracerState.phase==='active')tracerState=tracer.advanceTracer(tracerState,preparationState,'progress');}
-   else if(action==='messages'){tracerState=tracer.readMessages(tracerState,preparationState);tracerUI={...tracerUI,messagesOpen:true,devOpen:false};}
-   else if(action==='close-messages')tracerUI.messagesOpen=false;
-   else if(action==='dev')tracerUI.devOpen=true;
-   else if(action==='close-dev')tracerUI.devOpen=false;
-   else if(action==='layers')tracerUI.layersOpen=!tracerUI.layersOpen;
-   else if(action==='clean')tracerUI.clean=!tracerUI.clean;
-   else if(action==='center'){const point=tracer.tracerView(tracerState,preparationState).markers.find(m=>m.id===preparationState.viewerId);if(point)tracerUI.center={x:point.x,y:point.y};tracerUI.notice=point?'Vue recentrée sur votre position mock.':'Recentrage indisponible : aucune position.';}
-   else if(action==='reply')tracerState=tracer.replyMock(tracerState,terrain.dataset.text,preparationState);
-  }catch(error){tracerUI.notice=error.message;}
-  render();
-  if(tracerUI.messagesOpen)document.querySelector('[data-tracer="close-messages"]')?.focus();
-  else if(action==='close-messages')document.querySelector('[data-tracer="messages"]')?.focus();
-  else if(tracerUI.devOpen)document.querySelector('[data-tracer="close-dev"]')?.focus();
-  else if(action==='close-dev')document.querySelector('[data-tracer="dev"]')?.focus();
-  return;
- }
- const preparationAction=event.target.closest('[data-prep-action]');
- if(preparationAction){
-  try {const action=preparationAction.dataset.prepAction;if(action==='start-pose'){terrainOpen=true;tracerState=tracer.createTracer();tracerUI={};}else{const next=preparation.transition(preparationState,action);if(action==='approach'){tracerState=tracer.advanceTracer(tracerState,next,'approach');terrainOpen=true;tracerUI={};}if(action==='ready'){terrainOpen=true;tracerUI={};}preparationState=next;}preparationUI.feedback='Préparation mise à jour dans cette démonstration.';}
-  catch(error){preparationUI.feedback=error.message;}
-  render();return;
- }
- const choice=event.target.closest('[data-coaching-choice]');
- if(choice) {
-  if(choice.dataset.coachingChoice==='preparation') {
-   const items=coachingDraft.traceType==='gpx'?gpxReferenceChoices(trackLibrary.list()):trackLibrary.list();
-   coachingDraft=coaching.selectPreparation(coachingDraft,items.find(t=>t.id===choice.dataset.value),coachingActionContext('reference-selection',{referenceId:choice.dataset.value,origin:coachingDraft.traceType==='gpx'?'simulation:gpx-fixture-selection':'simulation:track-library-selection'}));
-  } else if(choice.dataset.coachingChoice==='trackingScenario')coachingDraft=coaching.setTrackingScenario(coachingDraft,choice.dataset.value);
-  else coachingDraft=coaching.updateDraft(coachingDraft,{[choice.dataset.coachingChoice]:choice.dataset.value});
-  render(); document.querySelector(`[data-coaching-choice="${choice.dataset.coachingChoice}"][data-value="${choice.dataset.value}"]`).focus({preventScroll:true}); return;
- }
- const trackControl=event.target.closest('[data-track]');
- if(trackControl) {
-  const action=trackControl.dataset.track,id=trackControl.dataset.id,item=trackLibrary.list().find(t=>t.id===id);
-  if(action==='new'||action==='import')trackUI={...newTrackUI(),view:action};
-  if(action==='list')trackUI=newTrackUI();
-  if(action==='select')trackUI={...newTrackUI(),view:'detail',selectedId:id};
-  if(action==='file'){const file=gpxFixtures.find(f=>f.id===id);trackUI={...trackUI,fileId:id,name:file.name,error:''};}
-  if(action==='edit')trackUI={...newTrackUI(),view:'edit',selectedId:id,name:item.name};
-  if(action==='delete') {
-   ConfirmationDialog({title:'Supprimer ce tracé mock ?',description:'Il ne sera plus proposé dans cette visite. Aucune donnée réelle n’est supprimée.',onConfirm:()=>{trackLibrary.remove(id);trackUI={...newTrackUI(),notice:'Tracé mock supprimé.'};render(true);}});return;
-  }
-  if(action==='use') {
-   const selectionDraft=newCoachingDraft();
-   coachingDraft=coaching.draftFromTrack(currentUser,[{id:'nox',...mock.dog}],item,coachingActionContext('reference-selection',{draft:selectionDraft,referenceId:item.id,origin:item.provenance==='gpx-mock'?'simulation:gpx-fixture-reuse':'simulation:track-library-reuse'}));
-   history.pushState({},'','/new-session');render(true);return;
-  }
-  render(action!=='file');return;
- }
- const controlCoaching=event.target.closest('[data-coaching]');
- if(controlCoaching) {
-  const action=controlCoaching.dataset.coaching;
-  if(action==='copy-code'){copyMockValue(coachingDraft.session.code,document.querySelector('#session-code'),document.querySelector('[data-copy-status]'));return;}
-  if(action==='share'){showMockInvitation();return;}
-  const sequence=coaching.steps(coachingDraft),index=sequence.indexOf(coachingDraft.step);
-  if(action==='creator')coachingDraft=coaching.selectCreatorRole(coachingDraft,controlCoaching.dataset.role);
-  if(action==='edit'){const prior=coachingDraft.step;coachingDraft=coaching.goToStep(coachingDraft,controlCoaching.dataset.step);if(prior==='roles'&&controlCoaching.dataset.step==='prepare')coachingDraft.returnStep='roles';}
-  if(action==='back')coachingDraft={...coachingDraft,step:sequence[Math.max(0,index-1)],editing:false,returnStep:null};
-  if(action==='next') {
-   if((coachingDraft.step==='mode'&&!coachingDraft.mode)||(coachingDraft.step==='scenario'&&!coachingDraft.trackingScenario)||(coachingDraft.step==='trace'&&!coachingDraft.traceType)||(coachingDraft.step==='prepare'&&coaching.preparation(coachingDraft)!=='delegated'&&!coachingDraft.preparationTrack)||(coachingDraft.step==='dog'&&!coachingDraft.dogId)||(coachingDraft.step==='roles'&&coaching.validateDraft(coachingDraft).length))return;
-   const needsPreparation=['mode','trace'].includes(coachingDraft.step)&&['prepared','gpx'].includes(coachingDraft.traceType)&&(coachingDraft.step==='trace'||(!coachingDraft.preparationTrack&&coaching.preparation(coachingDraft)!=='delegated'));
-   const next=coachingDraft.returnStep || (coachingDraft.editing?(needsPreparation?'prepare':'review'):sequence[Math.min(sequence.length-1,index+1)]);
-   coachingDraft={...coachingDraft,step:next,returnStep:null,editing:coachingDraft.editing&&next==='prepare'};
-  }
-  if(action==='create') {if(coaching.validateDraft(coachingDraft).length)return;cleanupCoachingExit();exitSavePending=false;normalCoachingBeforeQa=null;qaInitialized=false;searchState=search.createSearch();searchUI={};debriefUI={tab:'summary'};const selection=coachingDraft.preparationActions?.filter(entry=>entry.type==='reference-selection').at(-1);coachingDraft=coaching.createSession(coachingDraft,coachingActionContext('session-creation',{referenceId:coachingDraft.preparationTrack?.id??null,origin:'simulation:coaching-session-creation',...(selection&&selection.referenceId===coachingDraft.preparationTrack?.id?{selectionActionId:selection.actionId}:{})}));initializeCoachingReferenceAssignment();tracerState=tracer.createTracer();tracerUI={};terrainOpen=false;preparationState=preparation.createPreparation(coachingDraft.session);preparationUI={simulatorOpen:false,feedback:''};transmitCoachingReferenceAutomatically();}
-  if(action==='restart'){cleanupCoachingExit();exitSavePending=false;normalCoachingBeforeQa=null;qaInitialized=false;searchState=search.createSearch();searchUI={};debriefUI={tab:'summary'};terrainOpen=false;tracerState=tracer.createTracer();tracerUI={};coachingDraft=newCoachingDraft();preparationState=null;}
-  render(action!=='creator');
-  if(action==='creator')document.querySelector(`[data-coaching="creator"][data-role="${controlCoaching.dataset.role}"]`).focus({preventScroll:true});
-  return;
- }
+ if(handleOperationalClick(event))return;
+ if(handleTrackClick(event))return;
+ if(handleCoachingSessionClick(event))return;
+ if(handleCoachingFieldClick(event))return;
+ if(handleCoachingSetupClick(event))return;
  const action=event.target.closest('[data-action]')?.dataset.action;
  if(action==='logout') {communityAutoPublication?.dispose();communityAutoPublication=null;friendLive?.dispose();friendLive=null;friendLiveOwner=null;persistentFeed?.dispose();persistentFeed=null;persistentCommunity?.dispose();persistentCommunity=null;communityOwnerId=null;communityEntryKey='';coachingWizardState=null;opsGps.pause();cleanupCoachingExit();exitSavePending=false;normalCoachingBeforeQa=null;qaInitialized=false;searchState=search.createSearch();searchUI={};debriefUI={tab:'summary'};terrainOpen=false;tracerState=tracer.createTracer();tracerUI={}; await (void reconcileWebPushOwner('__signed-out__'),auth.signOut()); preparationState=null;preparationUI={simulatorOpen:false,feedback:''};coachingDraft=newCoachingDraft();notifiedCoachingStarts=new Set();trackLibraryOwnerId=null;trackLibrary=createTrackLibrary();sessionCatalog.clear();operationalStore.clear();operationalStore=createOperationalMissionStore();operationalUI={mode:'',eventType:'Départ',note:''};trackUI=newTrackUI();dogsStore=createDogsStore();communityStore=createCommunityStore();communityLiveStore=createCommunityLiveStore({communityStore});communityController=makeCommunityController();jumolfStore=createJumolfStore({entitlement:'none',accessCodeCatalog:adminStore.codeCatalog(),currentUserId:null});jumolfController=makeJumolfController(); history.replaceState({},'','/auth'); render(true); return; }
  const sessionRemove=event.target.closest('[data-session-remove]');if(sessionRemove){const id=sessionRemove.dataset.sessionId,scope=sessionRemove.dataset.sessionRemove,ownerId=currentUser?.user_id,confirmation=SessionRemovalConfirmation(sessionPolicy(id),{scope});if(!confirmation){Toast('Suppression indisponible pour cette session.');return;}ConfirmationDialog({...confirmation,onConfirm:()=>{void removeSession(id,scope,ownerId).catch(error=>Toast(error.message));}});return;}
@@ -2081,141 +2252,9 @@ document.addEventListener('submit',async event=>{
   return;
  }
 
- const operationalIntakeForm=event.target.closest('form[data-operational-intake-form]');
- if(operationalIntakeForm){
-  event.preventDefault();
-  try{
-   const dog=sessionDog(operationalIntakeForm.elements.dogId.value);
-   if(!dog)throw new Error('Choisissez un chien disponible.');
-   const raw=Object.fromEntries(new FormData(operationalIntakeForm).entries());
-   const text=value=>String(value??'').trim()||null;
-   const dateValue=value=>{const valueText=text(value);if(!valueText)return null;const date=new Date(valueText);return Number.isFinite(date.getTime())?date.toISOString():null;};
-   const handler={id:currentUser.user_id||'mock-current-user',name:currentUser.name};
-   const prepared=operationalIntakeForm.dataset.operationalIntakeForm==='prepared';
-   const details={searchedPerson:text(raw.searchedPerson),searchedPersonDescription:text(raw.searchedPersonDescription),lastKnownDescription:text(raw.lastKnownDescription),lastContactAt:text(raw.lastContactAt),context:text(raw.circumstances),environment:text(raw.environmentType),observations:text(raw.observations),notes:text(raw.additionalInfo)};
-   const person={identity:text(raw.searchedPerson),age:text(raw.age),ageRange:text(raw.ageRange),sex:text(raw.sex),description:text(raw.searchedPersonDescription),clothing:text(raw.clothing),footwear:text(raw.footwear),mobility:text(raw.mobility),vulnerability:text(raw.vulnerability),expectedBehavior:text(raw.expectedBehavior),movementMethod:text(raw.movementMethod)};
-   const time={disappearanceAt:dateValue(raw.disappearanceAt),lastContactAt:dateValue(raw.lastContactAt),timePrecision:text(raw.timePrecision)};
-   const places={interventionAddress:text(raw.interventionAddress),interventionCommune:text(raw.interventionCommune),interventionSector:text(raw.interventionSector),lastKnownDescription:text(raw.lastKnownDescription),probableTrackStart:text(raw.probableTrackStart)};
-   const context={callAt:dateValue(raw.callAt),callerName:text(raw.callerName)?.slice(0,160)||null,callerPhone:text(raw.callerPhone)?.slice(0,40)||null,callerRelation:text(raw.callerRelation)?.slice(0,160)||null,callInstructions:text(raw.callInstructions)?.slice(0,3000)||null,circumstances:text(raw.circumstances),environmentType:text(raw.environmentType),risks:text(raw.risks),observations:text(raw.observations),additionalInfo:text(raw.additionalInfo)};
-   const draft=operationalStore.createDraft({dog,handler,entryMode:prepared?'prepared':'quick',details,person,time,places,context});
-   operationalUI={mode:'',eventType:'Départ',note:''};
-   history.pushState({},'',`/operational/missions/${encodeURIComponent(draft.id)}`);
-   render(true);
-  }catch(error){Toast(error.message);}
-  return;
- }
-
- const operationalStartForm=event.target.closest('form[data-operational-start-form]');
- if(operationalStartForm){
-  event.preventDefault();
-  try{
-   const dog=dogsStore.get(operationalStartForm.elements.dogId.value);
-   if(!dog)throw new Error('Choisissez un chien disponible.');
-   const draft=operationalStore.createDraft({dog,handler:{id:currentUser.user_id||'mock-current-user',name:currentUser.name}});
-   const lastKnownDescription=operationalStartForm.elements.lastKnownDescription.value;
-   if(lastKnownDescription.trim())operationalStore.updateDetails(draft.id,{lastKnownDescription});
-   operationalUI={mode:'',eventType:'Départ',note:''};
-   history.pushState({},'',`/operational/missions/${encodeURIComponent(draft.id)}`);
-   render(true);
-  }catch(error){Toast(error.message);}
-  return;
- }
-
- const operationalDetailsForm=event.target.closest('form[data-operational-details-form]');
- if(operationalDetailsForm){
-  event.preventDefault();
-  const missionId=operationalDetailsForm.dataset.operationalMissionId;
-  const values=Object.fromEntries(new FormData(operationalDetailsForm).entries());
-  const sourceDevice={manufacturer:values.sourceManufacturer,deviceModel:values.sourceDeviceModel,sourceType:values.sourceDeviceType,importType:values.sourceImportType};
-  for(const key of ['sourceManufacturer','sourceDeviceModel','sourceDeviceType','sourceImportType'])delete values[key];
-  for(const key of ['disappearanceAt','lastContactAt'])if(values[key]){const parsed=new Date(values[key]);if(Number.isFinite(parsed.getTime()))values[key]=parsed.toISOString();}
-  try{operationalStore.updateDetails(missionId,values);if(Object.values(sourceDevice).some(value=>String(value||'').trim()))operationalStore.setSourceDevice(missionId,sourceDevice);render();Toast('Fiche mission enregistrée en mémoire.');}catch(error){Toast(error.message);}
-  return;
- }
-
- const operationalEvaluationForm=event.target.closest('form[data-operational-evaluation-form]');
- if(operationalEvaluationForm){
-  event.preventDefault();
-  const values=Object.fromEntries(new FormData(operationalEvaluationForm).entries());
-  const readGroup=scope=>Object.fromEntries(Object.entries(values).filter(([key])=>key.startsWith(`${scope}.`)).map(([key,value])=>[key.slice(scope.length+1),value]));
-  const missionId=operationalEvaluationForm.dataset.operationalMissionId;
-  try{operationalStore.saveEvaluation(missionId,{dog:readGroup('dog'),field:readGroup('field')});render();Toast('Évaluations enregistrées en mémoire.');}catch(error){Toast(error.message);}
-  return;
- }
-
- if(event.target.matches('[data-smart-commune-form]')){
-  event.preventDefault();
-  const state=trackSmart.view();
-  if(state.commune)return;
-  if(state.communes.length===1)trackSmart.chooseCommune(state.communes[0].code);
-  else if(state.communes.length)document.querySelector('[data-smart-panel] [data-smart-commune]')?.focus();
-  else void trackSmart.search({suggestion:true});
-  return;
- }
- if(event.target.matches('[data-smart-generate-form]')){event.preventDefault();trackSmart.setOptions(Object.fromEntries(new FormData(event.target).entries()));void trackSmart.generate();return;}
- const editorForm=event.target.closest('form[data-track-editor-form]');
- if(editorForm){
-  event.preventDefault();
-  try{
-   if(trackEditor.preview){openProposalSave(event.submitter?.name==='prepareCanine');return;}
-   if(trackHasPendingRoutes(trackEditor.draft.points))throw Error('Attendez le calcul des routes ou corrigez le segment en attente.');
-   const values=Object.fromEntries(new FormData(editorForm).entries());
-   const prepareCanine=event.submitter?.name==='prepareCanine';
-   let generatedState=null;
-   if(prepareCanine){
-    const a=jumolfAccess();if(auth.assurance!=='supabase-auth'||!a.entitlement_valid||a.entitlement!=='premium'||trackEditor.canine?.ownerId!==currentUser?.user_id)throw Error('Préparation pédagogique indisponible ou non autorisée.');
-    generatedState=coachingGeneratedTrackState({ownerId:currentUser.user_id,dogs:trackingDogs(),primaryDogId:profileStore.snapshot().primary_dog_id,dogId:values.dogId||'',track:{id:'pending',name:values.name,geometry:{points:trackEditor.draft.points}},currentState:coachingWizardState,replaceDraft:true});
-   }
-   let saved;
-   const trainingContext=missionContext(),dogId=values.dogId||'';
-   if(trainingContext&&!trainingContext.preview&&dogId&&canineTrackContext(dogId).dog){values.trainingMemory=createTrainingMemory({ownerId:currentUser.user_id,dogId,options:trainingContext.options,proposal:trainingContext.proposal,draft:trackEditor.draft,mission:missionController.snapshot(),context:canineTrackContext(dogId)});values.notes=trainingMemoryNotes(values.trainingMemory,values.notes);}
-   if(prepareCanine&&!values.trainingMemory)throw Error('Choisissez explicitement un chien autorisé pour conserver la préparation JUMOLF.');
-   if(trackEditor.draft.id)saved=trackLibrary.updatePrepared(trackEditor.draft.id,{...values,geometry:{points:trackEditor.draft.points}});
-   else if(trackEditor.copySource)saved=trackLibrary.createCopy({name:values.name,description:values.description,category:values.category,difficulty:values.difficulty,dogId:values.dogId,notes:values.notes,sourceId:trackEditor.copySource.sourceId,sourceKind:trackEditor.copySource.kind,points:trackEditor.draft.points});
-   else saved=trackLibrary.createPrepared({...values,geometry:{points:trackEditor.draft.points},source:trackEditor.draft.source||'draw',provenance:trackEditor.draft.provenance||'manual',fileName:trackEditor.draft.fileName});
-   const returnState=generatedState?{...generatedState,draft:{...generatedState.draft,preparationTrack:saved}}:coachingTrackReturnState(coachingWizardState,currentUser?.user_id,location.search,saved);
-   if(returnState){coachingWizardState=returnState;try{sharedIndex?.saveTrainingDraft(returnState);}catch(error){Toast(error.message);}}
-   trackEditorActive=false;trackEditor={...trackEditor,draft:null,routeKey:''};history.pushState({},'',returnState?'/new-session':`/tracks/${encodeURIComponent(`prepared:${saved.id}`)}`);render(true);
-  }catch(error){trackEditor={...trackEditor,error:error.message};render();document.querySelector('#track-editor-name')?.focus();}
-  return;
- }
- const trackRename=event.target.closest('form[data-track-rename]');
- if(trackRename){event.preventDefault();try{trackLibrary.rename(trackRename.dataset.trackRename,new FormData(trackRename).get('name'));render(true);}catch(error){Toast(error.message);}return;}
-
- const trackForm=event.target.closest('form[data-track-form]');
- if(trackForm){
-  event.preventDefault();
-  try {
-   const name=trackForm.elements.trackName.value;
-   const item=trackForm.dataset.trackForm==='edit'?trackLibrary.rename(trackUI.selectedId,name):trackForm.dataset.trackForm==='import'?trackLibrary.importFixture(trackUI.fileId,name):trackLibrary.create(name);
-   trackUI={...newTrackUI(),view:'detail',selectedId:item.id,notice:'Tracé mock enregistré en mémoire. Prêt pour une nouvelle session.'};render(true);
-  } catch(error){trackUI={...trackUI,error:error.message};render();document.querySelector('#track-name').focus();}
-  return;
- }
- const dogForm=event.target.closest('form[data-dog-form]');
- if(dogForm){
-  event.preventDefault();
-  if(dogForm.dataset.dogPhotoPending)return;
-  const data=new FormData(dogForm);
-  const values={
-   name:data.get('name'),officialName:data.get('officialName'),breed:data.get('breed'),sex:data.get('sex')||null,
-   dateOfBirth:data.get('dateOfBirth')||null,retirementDate:data.get('retirementDate')||null,notes:data.get('notes'),registrationNumber:data.get('registrationNumber'),
-   specialty:data.get('specialty'),status:data.get('status'),portrait:data.get('portrait'),
-   disciplines:data.getAll('disciplines')
-  };
-  if(dogForm.dataset.dogPhotoChanged==='true')values.personalPhotoDataUrl=dogForm.dataset.personalPhotoDataUrl||null;
-  try{
-   const dog=dogForm.dataset.dogForm==='update'?dogsStore.update(dogForm.dataset.dogId,{...values,...(data.get('dateOfBirth')?{age:null}:{})}):dogsStore.create(values);
-   if(!dog)throw Error('Ce profil n’est plus disponible.');
-   history.pushState({},'',`/dogs/${encodeURIComponent(dog.id)}`);render(true);
-  }catch(error){
-   const feedback=dogForm.querySelector('.dog-form-feedback');
-   feedback.textContent=error.message;
-   dogForm.elements.name.setAttribute('aria-invalid','true');
-   dogForm.elements.name.focus();
-  }
-  return;
- }
+ if(handleOperationalForm(event))return;
+ if(handleTrackForm(event))return;
+ if(handleDogForm(event))return;
  const form=event.target.closest('form[data-auth]');
  if(!form)return;
  event.preventDefault();
