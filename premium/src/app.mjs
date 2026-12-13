@@ -94,7 +94,8 @@ import {createClient} from './vendor/supabase-client.mjs';
 import {COACHING_REMOTE as accountConfig} from './coaching-remote-config.mjs';
 import {createPisteAccount} from './piste-account-auth.mjs';
 import {createCoachingRemoteTransport} from './coaching-remote-transport.mjs';
-const resolveAccountRoute=(route,session)=>!session.authenticated&&!route.startsWith('/auth')?'/auth':route;
+import {createAppNavigation, resolveEntry} from './app-navigation.mjs';
+import {screenContent, screenTitle} from './app-screen-router.mjs';
 import { debugSnapshot } from './config.mjs';
 import { themeForRoute } from './theme.mjs';
 import * as coaching from './coaching.mjs';
@@ -151,7 +152,7 @@ import {buildJumolfSyntheticAnalytics,detectJumolfSyntheticAnomalies} from './ju
 import {buildJumolfDiscoveries} from './jumolf-learning-engine.mjs';
 import {createScientificController} from './scientific-controller.mjs';
 import {ScientificShell} from './scientific-shell.mjs';
-import {canonicalScientificPath,resolveScientificRoute} from './scientific-routes.mjs';
+import {resolveScientificRoute} from './scientific-routes.mjs';
 import {resolveScientificContributionRoute} from './scientific-contribution-routes.mjs';
 import {createScientificConsentStore} from './scientific-consent-store.mjs';
 import {createScientificContributionFixtures} from './scientific-contribution-fixtures.mjs';
@@ -830,7 +831,7 @@ async function refreshScentWind(){
 }
 let smartDogHydrationKey='';
 let smartEntryOpenedKey=null;
-let trackEditorActive=false,trackEditorHref='/track-builder',trackEditorDrag=null,trackEditorExitDialog=false,trackEditorIgnoreMapClickUntil=0;
+let trackEditorActive=false,trackEditorHref='/track-builder',trackEditorDrag=null,trackEditorIgnoreMapClickUntil=0;
 const smartTrackFingerprint=()=>JSON.stringify([trackEditor.draft?.id,trackEditor.draft?.points,trackEditor.draft?.name,trackEditor.draft?.description,trackEditor.draft?.category,trackEditor.draft?.difficulty,trackEditor.draft?.dogId,trackEditor.draft?.notes,trackEditor.draft?.activeMode]);
 function updateSmartCommuneSuggestions(){
  const panel=document.querySelector('[data-smart-panel][open]');
@@ -1007,13 +1008,16 @@ function selectSmartProposal(id){
 }
 async function importEditorGpx(file){const initial=trackEditor.draft,fingerprint=d=>JSON.stringify([d?.id,d?.points,d?.name,d?.description,d?.category,d?.difficulty,d?.dogId,d?.notes,d?.activeMode]),initialKey=fingerprint(initial),ownerId=currentUser?.user_id,key=trackEditor.routeKey;try{const parsed=await readTrackGpxFile(file);const valid=()=>location.pathname==='/track-builder'&&currentUser?.user_id===ownerId&&trackEditor.routeKey===key&&fingerprint(trackEditor.draft)===initialKey;if(!valid())return;const apply=()=>{if(!valid())return;trackRouting.dispose();editorChange(createImportedGpxDraft(parsed),{canine:null,selectedPointId:null,copySource:null,nextPointKind:'via',notice:`${parsed.fileName} · ${parsed.points.length} points importés. Enregistrez pour conserver ce parcours.`});const panel=document.querySelector('[data-creator-panel]');if(panel)panel.open=false;};if(initial?.dirty)ConfirmationDialog({title:'Remplacer le brouillon ?',description:'Le GPX sera chargé sur la carte. Les modifications non enregistrées du brouillon actuel seront remplacées.',onConfirm:apply});else apply();}catch(error){if(location.pathname==='/track-builder'&&currentUser?.user_id===ownerId&&trackEditor.routeKey===key&&fingerprint(trackEditor.draft)===initialKey){trackEditor={...trackEditor,error:error.message};render();}}}
 function editorChange(nextDraft,patch={}){trackEditor={...trackEditor,preview:null,...patch,draft:nextDraft,error:''};render();}
-function requestTrackEditorExit(destination,{replace=false}={}){
- if(trackEditorExitDialog)return;
- trackEditorExitDialog=true;
- ConfirmationDialog({title:'Quitter sans enregistrer ?',description:'Les modifications de ce brouillon seront perdues.',onConfirm:()=>{trackEditorExitDialog=false;trackEditorActive=false;trackEditor={...trackEditor,draft:null,routeKey:''};history[replace?'replaceState':'pushState']({},'',destination);render(true);}});
- document.querySelector('dialog [data-cancel]')?.addEventListener('click',()=>{trackEditorExitDialog=false;},{once:true});
-}
-window.addEventListener('beforeunload',event=>{if(trackEditorActive&&trackEditor.draft?.dirty){event.preventDefault();event.returnValue='';}});
+const appNavigation = createAppNavigation({
+  window, document, location, history, render, confirmDialog: ConfirmationDialog,
+  getEditor: () => ({dirty: trackEditorActive && trackEditor.draft?.dirty, href: trackEditorHref}),
+  deactivate: () => { trackEditorActive = false; },
+  discard: () => {
+    trackEditorActive = false;
+    trackEditor = {...trackEditor, draft: null, routeKey: ''};
+  },
+  endLiveOnNavigation, onPop: () => jumolfController.handlePopState()
+});
 function restoreTrackLibraryForUser(){const ownerId=currentUser?.user_id||null;if(ownerId===trackLibraryOwnerId)return;if(coachingWizardState?.ownerId!==ownerId)coachingWizardState=sharedIndex?.trainingDraft()||null;trackLibraryOwnerId=ownerId;trackLibrary=createTrackLibrary({storage,ownerId,includeDemo:auth.assurance!=='supabase-auth'});trackLibraryWarningShown='';trackEditor={...trackEditor,draft:null,selectedPointId:null,routeKey:'',copySource:null};trackEditorActive=false;}
 let remoteCoachingMount=null,remoteCoachingRoot=null,remoteCoachingKey='',coachingWizardState=sharedIndex?.trainingDraft()||null;
 function exportPanelForRoute(route){
@@ -1037,11 +1041,9 @@ function render(focus=false) {
  currentUser=auth.getSession().user;
  for(const dialog of document.querySelectorAll('dialog[data-piste-owner]'))if(dialog.dataset.pisteOwner!==currentUser?.user_id||dialog.dataset.pisteRoute!==location.pathname+location.search){dialog.close();dialog.remove();}
  if(currentUser&&auth.assurance!=='supabase-auth'&&!adminStore.accountIsActive(currentUser.user_id)){(void reconcileWebPushOwner('__signed-out__'),auth.signOut());currentUser=null;history.replaceState({},'','/auth');return render(focus);}
- const requested=location.pathname.replace(/\/$/,'') || '/';
- const scientificEntry=canonicalScientificPath(requested);
- if(scientificEntry!==requested)history.replaceState({},'',`${scientificEntry}${location.search}${location.hash}`);
- if(requested==='/olfactory-twin'){history.replaceState({},'','/jumolf');return render(focus);}
- const route=resolveAccountRoute(scientificEntry,auth.getSession());
+ const entry = resolveEntry(location, history, () => auth.getSession());
+ if (!entry) return render(focus);
+ const {route, scientificEntry} = entry;
  if(!route.startsWith('/live/coaching/')&&friendLive?.view().selected)friendLive.close();
  currentUser=auth.getSession().user;reconcileCommunityFriendships(route);syncJumolfVerifiedEntitlement();reconcileSharedIdentity();reconcileCoachingInvitations();restoreProfileForUser();refreshSharedCatalog();
  restoreTrackLibraryForUser();
@@ -1078,9 +1080,16 @@ function render(focus=false) {
  captureCoachingHistory();
  captureCoachingPreparation();
  const adminRoute=resolveAdminRoute(`${route}${location.search}`);
- const adminTitle=adminRoute?({dashboard:'Console Admin',members:'Membres',member:'Fiche membre',premium:'Premium & JUMOLF',codes:'Codes JUMOLF',scientific:'Gouvernance scientifique',services:'Services · Simulation Admin',deployments:'Déploiements · Simulation Admin',errors:'Erreurs · Simulation Admin',audit:'Audit Admin',unknown:'Console Admin'}[adminRoute.type]||'Console Admin'):null;
- const profileTitle=profileRoute?({home:'Profil',discover:'Découvrir l’application',account:'Mon compte',dogs:'Mes chiens',premium:'Premium & JUMOLF',access:'Mes accès',notifications:'Notifications',preferences:'Préférences',about:'Aide & À propos'}[profileRoute.type]||'Profil'):null;
- const title=adminTitle|| (profileTitle|| (scientificRoute?'Espace scientifique privé':scientificContributionRoute?routes[route]?.[0]||'Contribution scientifique':jumolfRoute?'JUMOLF · Jumeau olfactif':route.startsWith('/live')?'Live':route==='/notifications'?'Notifications':route==='/notifications/preferences'?'Préférences notifications':communityRoute?({feed:'Communauté',profile:communityStore.getProfile(communityRoute.id)?.displayName||'Profil Communauté',post:'Publication Communauté',new:'Nouvelle publication',search:'Recherche Communauté',contacts:'Contacts'}[communityRoute.type]||'Communauté'):operationalRoute?.type==='replay'?'Replay opérationnel':operationalRoute?.type==='mission'?operationalView?.title||'Mission opérationnelle':operationalRoute?'Pistage opérationnel':route==='/track-builder'?'Créateur de tracé':dogsRoute?.type==='list'?'Mes chiens':dogsRoute?.type==='create'?'Ajouter un chien':dogsRoute?.type==='edit'?'Modifier le profil':dogsRoute?dogForTitle?.name||'Profil chien':consultation?.type==='session-list'?'Sessions':consultation?.type==='track-list'?'Mes pistes':consultation?.type==='track-detail'?trackDetailView(trackListView(trackLibrary.list(),sessionCatalog.list(),sharedIndex?.list()||[]),consultation.id)?.name||'Piste':consultation?.type==='session-detail'||consultation?.type==='session-debrief'||consultation?.type==='session-replay'?sessionCatalog.get(consultation.id)?.session?.title||'Session':routes[route]?.[0]||'Page introuvable'));
+ const screenContext = {
+   route, adminRoute, profileRoute, scientificRoute, scientificContributionRoute,
+   jumolfRoute, communityRoute, operationalRoute, dogsRoute, consultation
+ };
+ const title = screenTitle(screenContext, {
+   page: path => routes[path]?.[0], mission: operationalView?.title, dog: dogForTitle?.name,
+   community: id => communityStore.getProfile(id)?.displayName,
+   track: id => trackDetailView(trackListView(trackLibrary.list(), sessionCatalog.list(), sharedIndex?.list() || []), id)?.name,
+   session: id => sessionCatalog.get(id)?.session?.title
+ });
  document.title=`${title} · PISTE Community`;
  const operationalTerrain=operationalUI.terrainMissionId===operationalMission?.id&&operationalRoute?.type==='mission';
  const jumolfContent=jumolfRoute?JumolfShell(jumolfRoute+location.search,(jumolfStore.snapshot().preferences_warning?`<p class="jumolf-unavailable" role="alert">${escapeHTML(jumolfStore.snapshot().preferences_warning)}</p>`:'')+jumolfController.screen(`${jumolfRoute}${location.search}`),{realMode:auth.assurance==='supabase-auth',...jumolfController.navigationContext()}):null;
@@ -1092,11 +1101,30 @@ function render(focus=false) {
  if(remoteCoachingKey!==remoteKey){if(remoteCoachingMount&&!['/coaching/session','/new-session'].includes(route))void remoteCoachingMount.endBroadcast?.().catch(()=>Toast('Arrêt du Live Coaching en attente de reconnexion.'));remoteCoachingMount?.destroy();remoteCoachingMount=null;remoteCoachingRoot=null;remoteCoachingKey=remoteKey;}
  if(remoteCoachingRoot)remoteCoachingRoot.remove();
  const remoteMarkup='<div data-remote-premium-slot class="remote-shell remote-embedded"></div>';
- const content=route==='/statistics'?`<section class="statistics-page"><h1>Statistiques terrain</h1>${OutcomeStatistics(outcomeStatsRows())}</section>`:remoteCoaching?remoteMarkup+(route==='/sessions'?renderSessions():''):adminRoute?adminController.screen(adminRoute):scientificContent||scientificContributionRoute?scientificContent||(auth.assurance==='supabase-auth'?'<section class="card"><h1>Contribution scientifique</h1><p>Aucun dossier réel n’est transmis à un corpus partagé. Vos analyses personnelles restent disponibles dans Science et JUMOLF, selon vos droits et autorisations.</p><a href="/scientific">Science</a></section>':scientificContributionController.screen(route)):profileRoute?renderProfile(profileRoute):jumolfContent|| (operationalTerrain?OperationalTerrainScreen(operationalView):operationalRoute?(operationalRoute.type==='replay'||operationalMission?.cloudReadOnly)?(operationalRoute.type==='mission'?opsEditAction(operationalMission):'')+OperationalReplayScreen(operationalReplayView(operationalMission),{weather:(operationalMission?.cloudReadOnly&&operationalMission.weatherSnapshot)||opsWeather.snapshot(operationalMission)}):OperationalScreen({route:operationalRoute,missions:operationalStore.list(),dogs:(operationalRoute.type==='after'?accountDogs():trackingDogs()).sort((a,b)=>Number(b.id===defaultTrackingDog()?.id)-Number(a.id===defaultTrackingDog()?.id)),view:operationalView,livePolicy:operationalMission?{...opsLivePolicy(operationalMission.id),premiumRequired:auth.assurance==='supabase-auth'&&!hasLivePremium(jumolfAccess()),broadcastEnded:opsLiveRemote?.broadcastEnded(operationalMission.id)}:{},ui:{...operationalUI,openCompletion:new URLSearchParams(location.search).get('completion')==='1',mediaPremium:hasLivePremium(jumolfAccess()),videoPublicationId:opsVideoPublicationId(operationalMission?.id),chatPublicationId:['active','paused'].includes(operationalMission?.trackingState)?opsVideoPublicationId(operationalMission?.id):null,realMode:auth.assurance==='supabase-auth',gps:opsGps.view(),weather:opsWeather.view(),allowGps:canUseOperationalGps(operationalGpsContext()),handler:{id:currentUser.user_id||'mock-current-user',name:currentUser.name}}}):route.startsWith('/live')?renderLive(route):route==='/notifications'?renderPisteNotifications():route==='/notifications/preferences'?NotificationPreferencesScreen(communityStore.getNotificationStore(),communityStore.viewerId):dogsRoute?'<div class="dogs-premium-page">'+renderDogs(dogsRoute)+'</div>':communityRoute?renderCommunity(communityRoute):consultation?.type==='session-list'?renderSessions():consultation?.type==='session-detail'?renderSessionDetail(consultation.id):consultation?.type==='session-debrief'?renderSessionDebrief(consultation.id):consultation?.type==='session-replay'?renderSessionReplay(consultation.id):consultation?.type==='track-list'?renderTracks():consultation?.type==='track-detail'?renderTrackDetail(consultation.id):route==='/'?HomeScreen(currentUser,homeActiveSessionView(sessionCatalog,mock.activeSessions,{currentSessionId:coachingDraft.session?.id,...sharedOptions(),operationalMissions:operationalStore.list(),includeDemoRows:auth.assurance!=='supabase-auth'}),jumolfAccess(),adminStore.accessFor(currentUser).allowed,coachingInvitationCards()+liveNotices(),betaWelcome.visible()?BetaGuide({ownerId:currentUser.user_id}):''):route==='/new-session'?CoachingScreen(coachingDraftWithContacts(coachingDraft,communityStore),'',trackLibrary.list(),authorizedCoachingContacts(communityStore),coachingDraft.session?communityLiveStore.getSessionPolicy('coaching',coachingDraft.session.id):{},coachingReferenceAssignmentView(),coachingReferenceDelegationView()):route==='/coaching/session'?renderPreparation():route==='/qa/coaching'?renderCoachingQa():route==='/track-builder'?renderTrackEditor():PlaceholderScreen(route,currentUser,jumolfAccess()));
+ const content = screenContent({
+   ...screenContext, remoteCoaching, scientificContent, jumolfContent, operationalTerrain
+ }, {
+   statistics: () => `<section class="statistics-page"><h1>Statistiques terrain</h1>${OutcomeStatistics(outcomeStatsRows())}</section>`,
+   remote: () => remoteMarkup + (route === '/sessions' ? renderSessions() : ''),
+   admin: page => adminController.screen(page),
+   contribution: () => auth.assurance==='supabase-auth'?'<section class="card"><h1>Contribution scientifique</h1><p>Aucun dossier réel n’est transmis à un corpus partagé. Vos analyses personnelles restent disponibles dans Science et JUMOLF, selon vos droits et autorisations.</p><a href="/scientific">Science</a></section>':scientificContributionController.screen(route),
+   profile: renderProfile,
+   terrain: () => OperationalTerrainScreen(operationalView),
+   operational: () => (operationalRoute.type==='replay'||operationalMission?.cloudReadOnly)?(operationalRoute.type==='mission'?opsEditAction(operationalMission):'')+OperationalReplayScreen(operationalReplayView(operationalMission),{weather:(operationalMission?.cloudReadOnly&&operationalMission.weatherSnapshot)||opsWeather.snapshot(operationalMission)}):OperationalScreen({route:operationalRoute,missions:operationalStore.list(),dogs:(operationalRoute.type==='after'?accountDogs():trackingDogs()).sort((a,b)=>Number(b.id===defaultTrackingDog()?.id)-Number(a.id===defaultTrackingDog()?.id)),view:operationalView,livePolicy:operationalMission?{...opsLivePolicy(operationalMission.id),premiumRequired:auth.assurance==='supabase-auth'&&!hasLivePremium(jumolfAccess()),broadcastEnded:opsLiveRemote?.broadcastEnded(operationalMission.id)}:{},ui:{...operationalUI,openCompletion:new URLSearchParams(location.search).get('completion')==='1',mediaPremium:hasLivePremium(jumolfAccess()),videoPublicationId:opsVideoPublicationId(operationalMission?.id),chatPublicationId:['active','paused'].includes(operationalMission?.trackingState)?opsVideoPublicationId(operationalMission?.id):null,realMode:auth.assurance==='supabase-auth',gps:opsGps.view(),weather:opsWeather.view(),allowGps:canUseOperationalGps(operationalGpsContext()),handler:{id:currentUser.user_id||'mock-current-user',name:currentUser.name}}}),
+   live: renderLive, notifications: renderPisteNotifications,
+   preferences: () => NotificationPreferencesScreen(communityStore.getNotificationStore(), communityStore.viewerId),
+   dogs: renderDogs, community: renderCommunity,
+   sessions: renderSessions, session: renderSessionDetail, debrief: renderSessionDebrief,
+   replay: renderSessionReplay, tracks: renderTracks, track: renderTrackDetail,
+   home: () => HomeScreen(currentUser,homeActiveSessionView(sessionCatalog,mock.activeSessions,{currentSessionId:coachingDraft.session?.id,...sharedOptions(),operationalMissions:operationalStore.list(),includeDemoRows:auth.assurance!=='supabase-auth'}),jumolfAccess(),adminStore.accessFor(currentUser).allowed,coachingInvitationCards()+liveNotices(),betaWelcome.visible()?BetaGuide({ownerId:currentUser.user_id}):''),
+   newSession: () => CoachingScreen(coachingDraftWithContacts(coachingDraft,communityStore),'',trackLibrary.list(),authorizedCoachingContacts(communityStore),coachingDraft.session?communityLiveStore.getSessionPolicy('coaching',coachingDraft.session.id):{},coachingReferenceAssignmentView(),coachingReferenceDelegationView()),
+   preparation: renderPreparation, qa: renderCoachingQa, editor: renderTrackEditor,
+   placeholder: () => PlaceholderScreen(route, currentUser, jumolfAccess())
+ });
  const shellMarkup=route.startsWith('/auth') ? AuthScreen(route,{notice:authNotice}) : AppShell((premiumWelcome.visible({ownerId:currentUser?.user_id,access:jumolfAccess(),verified:auth.assurance==='supabase-auth',route})?PremiumRecap({welcome:true,ownerId:currentUser.user_id}):'')+placeOutcomePanel(content,outcomeRoutePanel(route))+exportPanelForRoute(route),route,currentUser.name,currentUser.initials || currentUser.name.slice(0,1),themeForRoute(route),notificationUnreadCount(),{realMode:auth.assurance==='supabase-auth'});
  const archiveRoot=document.querySelector('.tracks-page'),archiveIdentity={route:route+location.search,ownerId:currentUser?.user_id,html:shellMarkup,force:focus};
  if(retainArchiveRender({...archiveIdentity,root:archiveRoot})){
-  window.__PISTE_PROTOTYPE__=debugSnapshot(route);updateNotificationBadge();syncNavigationHeight();updateAccountSyncUi();accountAuto?.schedule();return;
+  window.__PISTE_PROTOTYPE__=debugSnapshot(route);updateNotificationBadge();appNavigation.syncHeight();updateAccountSyncUi();accountAuto?.schedule();return;
  }
  const oldCommunity=document.querySelector('[data-community-route]'),sameCommunity=oldCommunity&&oldCommunity.dataset.communityPath===location.pathname&&oldCommunity.dataset.communityOwner===(communityOwnerId||'demo');
  const oldMaps=sameCommunity?[...oldCommunity.querySelectorAll('[data-community-map]')]:[];
@@ -1166,7 +1194,7 @@ function render(focus=false) {
  }
  segment='Toutes';
  window.__PISTE_PROTOTYPE__=debugSnapshot(route);
- syncNavigationHeight();
+ appNavigation.syncHeight();
  updateAccountSyncUi();accountAuto?.schedule();
  if(focus) { window.scrollTo(0,0); document.querySelector('main').focus({preventScroll:true}); }
 }
@@ -1539,8 +1567,7 @@ document.addEventListener('click',async event=>{
  const revokeOps=event.target.closest('[data-ops-revoke]');if(revokeOps){void opsLiveRemote.revoke(revokeOps.dataset.opsRevoke,revokeOps.dataset.userId).then(()=>opsLiveRemote.refresh()).catch(e=>Toast(e.message));return;}
  const removedContact=event.target.closest('[data-community-action="remove-contact"]');if(removedContact&&!persistentCommunity)void afterCommunityContactRemoval(removedContact.dataset.userId);
  if(notificationOpen){communityViewStore().markNotificationRead(notificationOpen.dataset.notificationOpen);communityStore.markNotificationRead(notificationOpen.dataset.notificationOpen);const notice=opsLiveRemote?.view().notifications.find(n=>n.id===notificationOpen.dataset.notificationOpen);if(notice)void opsLiveRemote.markRead(notice.session_id).then(()=>opsLiveRemote?.refresh()).catch(()=>{});}
- const link=event.target.closest('a');
- if(link && !link.hasAttribute('download') && ['http:','https:'].includes(link.protocol) && link.origin===location.origin && !link.pathname.endsWith('.html') && !link.hash && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button===0) { event.preventDefault();const destination=link.pathname+link.search;if(trackEditorActive&&trackEditor.draft?.dirty&&destination!==trackEditorHref){requestTrackEditorExit(destination);return;}if(destination!==location.pathname+location.search){endLiveOnNavigation(destination);if(destination!=='/track-builder'&&!destination.startsWith('/track-builder?'))trackEditorActive=false;history.pushState({},'',destination);}render(true); return; }
+ if(appNavigation.handleLink(event))return;
  if(communityController.handleClick(event))return;
  const operationalMapMode=event.target.closest('[data-operational-map-mode]');
  if(operationalMapMode){const mode=operationalMapMode.dataset.operationalMapMode;const mission=operationalStore.get(resolveOperationalRoute(location.pathname)?.missionId);if(mode==='progress'&&mission?.trackingState!=='active'){Toast('La progression est indisponible pendant la pause.');return;}operationalUI={...operationalUI,mode:operationalUI.mode===mode?'':mode};render();return;}
@@ -1658,7 +1685,7 @@ document.addEventListener('click',async event=>{
    else if(action==='undo')editorChange(undoTrackEdit(trackEditor.draft),{selectedPointId:null});
    else if(action==='remove-point')editorChange(removeTrackPoint(trackEditor.draft,trackEditor.selectedPointId),{selectedPointId:null});
    else if(action==='clear')ConfirmationDialog({title:'Supprimer l’ensemble du parcours ?',description:'Tous les points et segments de cette piste seront supprimés. Cette action peut être annulée.',onConfirm:()=>{try{editorChange(clearTrackDraft(trackEditor.draft),{selectedPointId:null,nextPointKind:'via'});}catch(error){trackEditor={...trackEditor,error:error.message};render();}}});
-   else if(action==='cancel'){if(trackEditor.draft.dirty)requestTrackEditorExit('/tracks');else{trackEditorActive=false;trackEditor={...trackEditor,draft:null,routeKey:''};history.pushState({},'','/tracks');render(true);}}
+   else if(action==='cancel'){if(trackEditor.draft.dirty)appNavigation.requestExit('/tracks');else{trackEditorActive=false;trackEditor={...trackEditor,draft:null,routeKey:''};history.pushState({},'','/tracks');render(true);}}
    else if(action==='geo-center'){const lat=document.querySelector('[data-editor-lat]').value.trim(),lon=document.querySelector('[data-editor-lon]').value.trim();if(!lat||!lon)throw Error('Renseignez latitude et longitude.');centerTrackEditorMap(Number(lat.replace(',','.')),Number(lon.replace(',','.')));}
    else if(action==='locate'){const key=trackEditor.routeKey,mapElement=document.querySelector('[data-editor-real-map]');if(!navigator.geolocation)throw Error('Localisation indisponible.');navigator.geolocation.getCurrentPosition(position=>{if(location.pathname==='/track-builder'&&trackEditor.routeKey===key&&document.querySelector('[data-editor-real-map]')===mapElement)centerTrackEditorMap(position.coords.latitude,position.coords.longitude);},()=>Toast('Localisation indisponible ou refusée. Déplacez la carte manuellement.'),{enableHighAccuracy:true,timeout:15000,maximumAge:0});}
    else if(action==='recenter'&&trackEditor.draft.coordinateSpace==='wgs84'){recenterTrackEditorMap();}
@@ -2054,20 +2081,7 @@ document.addEventListener('input',event=>{
  if(event.target.closest?.('[data-track-editor-form]')&&event.target.name){if(trackEditor.preview)return;try{trackEditor.draft=updateTrackMetadata(trackEditor.draft,{[event.target.name]:event.target.value},{record:false});const root=document.querySelector('[data-track-editor]');if(root)root.dataset.dirty=String(trackEditor.draft.dirty);const save=document.querySelector('[data-track-editor-form] button[type="submit"]');if(save)save.disabled=trackEditor.draft.points.length<2||!trackEditor.draft.name.trim()||trackHasPendingRoutes(trackEditor.draft.points);}catch(error){trackEditor.error=error.message;}}
  if(event.target.matches('[data-session-query]'))filterSessions();
 });
-window.addEventListener('popstate',event=>{
- if(trackEditorActive&&trackEditor.draft?.dirty&&location.pathname!=='/track-builder'){
-  const destination=location.pathname+location.search;history.pushState({},'',trackEditorHref);requestTrackEditorExit(destination,{replace:true});return;
- }
- if(location.pathname!=='/track-builder')trackEditorActive=false;
- jumolfController.handlePopState();
- render(true);
-});
-function syncNavigationHeight() {
- const pisteNav=document.querySelector('.bottom-nav');
- const nav=pisteNav?.getClientRects().length?pisteNav:document.querySelector('.v3-nav');
- if(nav) document.documentElement.style.setProperty('--nav-height',`${Math.ceil(window.innerHeight-nav.getBoundingClientRect().top)}px`);
-}
-window.addEventListener('resize',syncNavigationHeight);
+appNavigation.mount();
 render();
 
 document.addEventListener('submit',async event=>{
