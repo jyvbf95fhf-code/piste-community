@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "revision": "9b08025b1c533b59",
+  "revision": "f9f499ef5a1c8111",
   "files": [
     "/index.html",
     "/src/account-analysis-sources.mjs",
@@ -348,6 +348,7 @@
     "/src/session-owner.mjs",
     "/src/session-removal.mjs",
     "/src/session-replay-screen.mjs",
+    "/src/session-unlock-gestures.mjs",
     "/src/session-views.mjs",
     "/src/session-weather-history.mjs",
     "/src/sessions-screen.mjs",
@@ -370,6 +371,7 @@
     "/src/track-geographic.mjs",
     "/src/track-gpx-import.mjs",
     "/src/track-library.mjs",
+    "/src/track-map-gestures.mjs",
     "/src/track-mission-controller.mjs",
     "/src/track-mission-model.mjs",
     "/src/track-mission-screen.mjs",
@@ -396,5 +398,5 @@
     "/src/vendor/supabase-client.mjs",
     "/src/web-push-client.mjs"
   ],
-  "bytes": 7203330
+  "bytes": 7205897
 }

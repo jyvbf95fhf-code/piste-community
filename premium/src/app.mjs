@@ -129,8 +129,9 @@ import { operationalMissionView, operationalReplayView, resolveOperationalRoute,
 import { OperationalScreen, OperationalSessionDetailScreen, OperationalTerrainScreen } from './operational-screen.mjs';
 import { OperationalNavigation } from './operational-intake.mjs';
 import { OperationalReplayScreen } from './operational-replay-screen.mjs';
-import { createHoldToUnlockController } from './operational-lock.mjs';
-import {createTrackDraft,setTrackMode,updateTrackMetadata,addTrackPoint,moveTrackPoint,removeTrackPoint,undoTrackEdit,clearTrackDraft,trackDraftMetrics} from './track-editor.mjs';
+import {mountSessionUnlockGestures} from './session-unlock-gestures.mjs';
+import {mountTrackMapGestures} from './track-map-gestures.mjs';
+import {createTrackDraft,setTrackMode,updateTrackMetadata,removeTrackPoint,undoTrackEdit,clearTrackDraft,trackDraftMetrics} from './track-editor.mjs';
 import {svgClientPointToMap} from './track-editor-interactions.mjs';
 import {createCommunityStore} from './community-store.mjs';
 import {createCommunityLiveStore} from './community-live-store.mjs';
@@ -519,8 +520,19 @@ let operationalUI={mode:'',eventType:'Départ',note:''};
 let operationalChronoInterval=null;
 let coachingAgeInterval=null;
 let gpsChronoInterval=null;
-let terrainUnlockController=null,terrainUnlockPointerId=null,terrainUnlockReturnTimer=null;
-let searchUnlockController=null,searchUnlockPointerId=null;
+const sessionGestures = mountSessionUnlockGestures({
+  document, window, searchLocked: () => searchUI.locked,
+  unlockSearch() {
+    searchUI = {...searchUI, locked: false};
+    render();
+  },
+  unlockTerrain(missionId) {
+    if (operationalUI.terrainMissionId === missionId) {
+      operationalUI = {...operationalUI, terrainMissionId: null};
+    }
+    render();
+  }
+});
 let preparationState=null;
 // Local assignment metadata only; never part of a spatial projection or pose.
 let coachingReferenceAssignment=null;
@@ -774,7 +786,7 @@ function exitSnapshot(){return {session:preparationState.session,draft:coachingD
 function exitActor(){return qaInitialized?{participantId:preparationState?.viewerId}:resolveSessionExitActor(coachingDraft,currentUser);}
 function cleanupCoachingExit(){
  exitActions.invalidate();
- searchUnlockController?.cancel();searchUnlockController=null;searchUnlockPointerId=null;
+ sessionGestures.cancelSearch();
  if(gpsChronoInterval)clearInterval(gpsChronoInterval);
  gpsChronoInterval=null;
  if(coachingAgeInterval)clearInterval(coachingAgeInterval);coachingAgeInterval=null;
@@ -831,7 +843,16 @@ async function refreshScentWind(){
 }
 let smartDogHydrationKey='';
 let smartEntryOpenedKey=null;
-let trackEditorActive=false,trackEditorHref='/track-builder',trackEditorDrag=null,trackEditorIgnoreMapClickUntil=0;
+let trackEditorActive=false,trackEditorHref='/track-builder';
+const mapGestures = mountTrackMapGestures({
+  document, window, getEditor: () => trackEditor,
+  active: () => location.pathname === '/track-builder',
+  change: editorChange, notify: Toast,
+  update(patch) {
+    trackEditor = {...trackEditor, ...patch};
+    render();
+  }
+});
 const smartTrackFingerprint=()=>JSON.stringify([trackEditor.draft?.id,trackEditor.draft?.points,trackEditor.draft?.name,trackEditor.draft?.description,trackEditor.draft?.category,trackEditor.draft?.difficulty,trackEditor.draft?.dogId,trackEditor.draft?.notes,trackEditor.draft?.activeMode]);
 function updateSmartCommuneSuggestions(){
  const panel=document.querySelector('[data-smart-panel][open]');
@@ -1057,7 +1078,7 @@ function render(focus=false) {
  const consultation=resolveConsultationRoute(route);
  if(route!==scientificEntry)history.replaceState({},'',`${route}${location.search}${location.hash}`);
  currentUser=auth.getSession().user;
- if(exitRoute!==route){exitActions.invalidate();searchUnlockController?.cancel();searchUnlockController=null;exitRoute=route;}
+ if(exitRoute!==route){exitActions.invalidate();sessionGestures.reset();mapGestures.cancel();exitRoute=route;}
  if(qaInitialized&&route!=='/qa/coaching'&&normalCoachingBeforeQa){const n=normalCoachingBeforeQa;coachingDraft=n.draft;preparationState=n.preparationState;tracerState=n.tracerState;searchState=n.searchState;terrainOpen=n.terrainOpen;coachingReferenceAssignment=n.referenceAssignment;tracerUI=n.tracerUI;searchUI=n.searchUI;preparationUI=n.preparationUI;exitSavePending=n.exitSavePending;normalCoachingBeforeQa=null;qaInitialized=false;}
  restoreCoachingHistoryForUser();
  restoreCoachingPreparationForUser();
@@ -1157,7 +1178,13 @@ function render(focus=false) {
  mountRexMaps();
  mountGpsMaps({livePose:ownsOperationalGps(operationalGpsContext())?operationalMission.gpsTrack:ownsDriverGps(gpsContext())?searchState.gpsSearch:ownsTracerGps(gpsContext())?tracerState.gpsPose:null,lastFix:ownsOperationalGps(operationalGpsContext())?opsGps.view().lastFix:ownsDriverGps(gpsContext())?driverGps.view().lastFix:ownsTracerGps(gpsContext())?tracerGps.view().lastFix:null});
  opsWeather.mount();
- mountTrackEditorMap({draft:trackEditor.preview?.draft||trackEditor.draft,terrainDetails:trackEditor.terrainDetails,onTerrainDetailsChange:visible=>{trackEditor.terrainDetails=visible;},previewReadOnly:!!trackEditor.preview,previewFeatures:smartPreviewFeatures(trackEditor.preview?.proposal),mission:!!missionContext(),selectedPointId:trackEditor.selectedPointId,onAdd:point=>{if(trackEditor.preview)return;try{const draft=addTrackPoint(trackEditor.draft,{...point,kind:trackEditor.nextPointKind});editorChange(draft,{selectedPointId:draft.points.at(-1).id,nextPointKind:'via'});}catch(error){Toast(error.message);}},onMove:(id,point)=>{if(trackEditor.preview)return;try{editorChange(moveTrackPoint(trackEditor.draft,id,point),{selectedPointId:id});}catch(error){Toast(error.message);}},onSelect:id=>{if(trackEditor.preview)return;trackEditor.selectedPointId=id;render();},onView:mapView=>{if(!trackEditor.preview&&trackEditor.draft&&location.pathname==='/track-builder')trackEditor.draft={...trackEditor.draft,mapView};}});
+ mountTrackEditorMap({
+   draft: trackEditor.preview?.draft || trackEditor.draft,
+   terrainDetails: trackEditor.terrainDetails, previewReadOnly: !!trackEditor.preview,
+   previewFeatures: smartPreviewFeatures(trackEditor.preview?.proposal),
+   mission: !!missionContext(), selectedPointId: trackEditor.selectedPointId,
+   ...mapGestures.leaflet
+ });
  paintIllustrativeScentCorridor({enabled:scentCorridorVisible&&!!scentWind&&!scentWind.error,windDegrees:scentWindDegrees,windSpeed:scentWind?.speed||0});
  if(scentCorridorVisible&&!scentWindPending)void refreshScentWind();
  const mission=missionContext();if(mission)missionMount=mountMissionControl({root:document.querySelector('[data-mission-control]'),controller:missionController,context:mission,draw:paintTrackMissionMap,onAction:missionAction});
@@ -1701,8 +1728,7 @@ document.addEventListener('click',async event=>{
  const placement=event.target.closest('[data-editor-placement]');if(placement){trackEditor={...trackEditor,nextPointKind:placement.dataset.editorPlacement};render();return;}
  const pointSelect=event.target.closest('[data-editor-select-point]');if(pointSelect){trackEditor={...trackEditor,selectedPointId:pointSelect.dataset.editorSelectPoint};render();return;}
  const fixture=event.target.closest('[data-editor-gpx-fixture]');if(fixture){const fixtureId=fixture.dataset.editorGpxFixture;const importFixture=()=>{try{const item=trackLibrary.importFixture(fixtureId);trackEditorActive=false;trackEditor={...trackEditor,draft:null,routeKey:''};history.pushState({},'',`/tracks/${encodeURIComponent(`prepared:${item.id}`)}`);render(true);}catch(error){trackEditor={...trackEditor,error:error.message};render();}};if(trackEditor.draft?.dirty)ConfirmationDialog({title:'Quitter sans enregistrer ?',description:'Les modifications de ce brouillon seront perdues.',onConfirm:importFixture});else importFixture();return;}
- const mapSvg=event.target.closest('[data-editor-map]');
- if(mapSvg){if(event.target.closest('[data-editor-point-id]')||Date.now()<trackEditorIgnoreMapClickUntil){trackEditorIgnoreMapClickUntil=0;return;}const point=svgClientPointToMap({clientX:event.clientX,clientY:event.clientY,rect:mapSvg.getBoundingClientRect()});if(point){try{const draft=addTrackPoint(trackEditor.draft,{...point,kind:trackEditor.nextPointKind});const selectedPointId=draft.points.at(-1)?.id;trackEditor={...trackEditor,draft,selectedPointId,nextPointKind:'via',error:''};render();}catch(error){trackEditor={...trackEditor,error:error.message};render();}}return;}
+ if(mapGestures.click(event))return;
  const preparedAction=event.target.closest('[data-prepared-action]');
  if(preparedAction&&preparedAction.dataset.preparedAction!=='edit'){
   try{const id=preparedAction.dataset.trackId,item=trackLibrary.get(id);if(item.ownerId!=='self'||!currentUser?.user_id)throw Error('Piste indisponible pour ce compte.');
@@ -1873,68 +1899,7 @@ document.addEventListener('click',async event=>{
  const role=event.target.closest('[data-role-choice]');
  if(role) Toast('Conducteur sélectionné · rôle fictif, sans permission réelle.');
 });
-document.addEventListener('pointerdown',event=>{
- const searchControl=event.target.closest?.('[data-search-unlock]');
- if(searchControl&&event.button===0){
-  event.preventDefault();searchUnlockController?.cancel();searchUnlockPointerId=event.pointerId;searchControl.dataset.holdActive='true';
-  searchUnlockController=createHoldToUnlockController({durationMs:2000,onProgress:value=>{if(!value)searchControl.removeAttribute('data-hold-active');},onUnlock:()=>{searchUI={...searchUI,locked:false};searchUnlockController=null;searchUnlockPointerId=null;render();}});
-  searchUnlockController.press();return;
- }
- const control=event.target.closest?.('[data-operational-unlock]');
- if(!control||event.button!==0)return;
- event.preventDefault();
- terrainUnlockController?.cancel();
- clearTimeout(terrainUnlockReturnTimer);
- terrainUnlockPointerId=event.pointerId;
- control.dataset.holdActive='true';
- control.classList.remove('is-unlocking');
- const missionId=control.closest('[data-operational-mission-id]')?.dataset.operationalMissionId;
- terrainUnlockController=createHoldToUnlockController({
-  durationMs:2000,
-  onProgress:value=>{if(!value){control.removeAttribute('data-hold-active');control.classList.remove('is-unlocking');}},
-  onUnlock:()=>{
-   control.disabled=true;
-   control.classList.add('is-unlocking');
-   control.querySelector('[data-operational-unlock-copy]').textContent='Déverrouillage…';
-   terrainUnlockReturnTimer=setTimeout(()=>{
-    if(operationalUI.terrainMissionId===missionId)operationalUI={...operationalUI,terrainMissionId:null};
-    terrainUnlockController=null;terrainUnlockPointerId=null;terrainUnlockReturnTimer=null;
-    render();
-   },300);
-  }
- });
- terrainUnlockController.press();
-});
-document.addEventListener('pointerup',event=>{
- if(searchUnlockController&&event.pointerId===searchUnlockPointerId){if(searchUnlockController.pressed)searchUnlockController.release();if(searchUI.locked){const feedback=document.querySelector('.search-unlock-feedback');if(feedback)feedback.textContent='Maintenez le bouton pendant 2 secondes pour déverrouiller.';}searchUnlockPointerId=null;return;}
- if(!terrainUnlockController||event.pointerId!==terrainUnlockPointerId)return;
- if(terrainUnlockController.pressed)terrainUnlockController.release();
- terrainUnlockPointerId=null;
-});
-document.addEventListener('pointercancel',event=>{
- if(searchUnlockController&&event.pointerId===searchUnlockPointerId){searchUnlockController.cancel();searchUnlockPointerId=null;return;}
- if(!terrainUnlockController||event.pointerId!==terrainUnlockPointerId)return;
- terrainUnlockController.cancel();terrainUnlockPointerId=null;
-});
 document.addEventListener('toggle',event=>{if(event.target.matches?.('[data-prep-simulator]'))preparationUI.simulatorOpen=event.target.open;},true);
-document.addEventListener('pointerdown',event=>{
- const point=event.target.closest?.('[data-editor-point-id]');if(!point||location.pathname!=='/track-builder')return;
- trackEditorIgnoreMapClickUntil=Date.now()+500;
- const svg=point.closest('[data-editor-map]');trackEditorDrag={id:point.dataset.editorPointId,start:{x:event.clientX,y:event.clientY},current:null,svg,element:point};
- try{svg?.setPointerCapture(event.pointerId);}catch{}
- event.preventDefault();
-});
-document.addEventListener('pointermove',event=>{
- if(!trackEditorDrag)return;
- const pos=svgClientPointToMap({clientX:event.clientX,clientY:event.clientY,rect:trackEditorDrag.svg?.getBoundingClientRect()});
- if(!pos)return;trackEditorDrag.current=pos;trackEditorDrag.element.setAttribute('transform',`translate(${pos.x} ${pos.y})`);
-});
-document.addEventListener('pointerup',event=>{
- if(!trackEditorDrag)return;const drag=trackEditorDrag;trackEditorDrag=null;
- const moved=drag.current&&Math.hypot(event.clientX-drag.start.x,event.clientY-drag.start.y)>3;
- if(moved){try{editorChange(moveTrackPoint(trackEditor.draft,drag.id,drag.current),{selectedPointId:drag.id});}catch(error){trackEditor={...trackEditor,error:error.message};render();}}
- else {trackEditor={...trackEditor,selectedPointId:drag.id};render();}
-});
 document.addEventListener('change',event=>{
  const pisteCheckbox=event.target.closest('[data-piste-select]');
  if(pisteCheckbox){
