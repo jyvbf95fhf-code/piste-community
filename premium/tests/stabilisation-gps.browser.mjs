@@ -27,6 +27,7 @@ try{
  await fix();await page.locator('.leaflet-container').waitFor();assert.ok(await page.evaluate(()=>qaMaps.at(-1).getCenter().distanceTo(L.latLng(48.29,7.39))<2));assert.ok(await page.evaluate(()=>qaMaps.at(-1).getZoom()>=16));
  await page.getByRole('button',{name:'Démarrer le pistage',exact:true}).click();await page.clock.fastForward(1);await fix();await page.clock.fastForward(10000);await fix(7.391);await page.waitForFunction(()=>document.querySelector('[data-gps-distance]').textContent!=='0,00 km');
  await page.screenshot({path:'/tmp/stabilisation-gps-390.png'});
+ await page.evaluate(()=>{window.dispatchEvent(new Event('offline'));window.dispatchEvent(new Event('online'));});
  const distance=await page.locator('[data-gps-distance]').innerText();await page.getByRole('button',{name:'Pause',exact:true}).click();await page.clock.fastForward(1000);await fix(7.4);assert.equal(await page.locator('[data-gps-distance]').innerText(),distance);await page.getByRole('button',{name:'Reprendre',exact:true}).click();await page.clock.fastForward(1000);await fix(7.41);assert.equal(await page.locator('[data-gps-distance]').innerText(),distance,'no bridge over pause');
  // Temporary interruption, a late sample, and a fresh fix far from the last point.
  await page.clock.fastForward(1000);
@@ -49,5 +50,23 @@ try{
  await page.evaluate(()=>qaMaps.at(-1).setZoom(6,{animate:false}));await page.locator('[data-gps-center]').click();assert.ok(await page.evaluate(()=>qaMaps.at(-1).getZoom()>=16));assert.ok(await page.evaluate(()=>qaMaps.at(-1).getCenter().distanceTo(L.latLng(48.29,7.42))<2));
  await page.locator('.session-exit-menu').evaluate(e=>e.open=true);await page.locator('.session-exit-menu [data-ops=details]').click();await page.locator('[data-ops-weather-auto]').waitFor();await page.waitForFunction(()=>document.querySelector('[data-operational-weather]').textContent.includes('Open-Meteo'));await page.screenshot({path:'/tmp/stabilisation-weather-390.png'});const before=weatherCalls;await page.locator('[data-ops-weather-auto]').click();await page.waitForFunction(()=>!document.querySelector('[data-ops-weather-auto]').disabled);assert.equal(weatherCalls,before+1,'explicit refresh makes a network request');weatherFail=true;await page.locator('[data-ops-weather-auto]').click();await page.getByText(/HTTP 503/).waitFor();assert.ok((await page.locator('[data-operational-weather]').innerText()).includes('Open-Meteo'));weatherFail=false;await page.locator('[data-ops-weather-auto]').click();await page.waitForFunction(()=>!document.querySelector('[data-ops-weather-auto]').disabled);
  await page.locator('[data-ops=cockpit]').first().click();await page.getByRole('button',{name:'Terminer le pistage',exact:true}).click();await page.locator('[data-operational-action=complete]').click();const callsAtClose=weatherCalls;await page.reload();assert.equal(weatherCalls,callsAtClose,'closed dossier never fetches current weather');
+ await go('/operational');
+ await page.getByRole('button',{name:'Diagnostic OPS'}).click();
+ const panel=page.getByRole('dialog',{name:'Diagnostic OPS'});
+ for(const label of ['Localisation refusée','Pistage démarré','Réseau perdu','Signal GPS perdu','Pistage arrêté','Page restaurée'])assert.ok((await panel.innerText()).includes(label),label);
+ assert.doesNotMatch(await panel.innerText(),/48[.,]29|Châtenois|11111111-/);
+ assert.ok(await panel.evaluate(d=>d.scrollWidth<=d.clientWidth+1));
+ const file=page.waitForEvent('download');
+ await panel.getByText('Télécharger le diagnostic').click();
+ const download=await file;
+ assert.equal(download.suggestedFilename(),'diagnostic-ops.txt');
+ const exported=await readFile(await download.path(),'utf8');
+ assert.match(exported,/Signal GPS perdu/);assert.doesNotMatch(exported,/48[.,]29|Châtenois|11111111-|\d{2}:\d{2}/);
+ const saved=()=>page.evaluate(id=>localStorage.getItem('piste-v2-ops-gps:'+id),owner);
+ const beforeClear=await saved();assert.ok(beforeClear);
+ page.once('dialog',d=>d.accept());await panel.getByText('Effacer le journal').click();
+ await panel.getByText('Aucun événement récent.').waitFor();
+ assert.equal(await saved(),beforeClear);
+ await panel.getByText('Fermer',{exact:true}).click();
  assert.deepEqual(errors,[]);console.log(JSON.stringify({status:'PASS',widths:[320,390,430],landscape:true,gps:['first fix','centering','distance','pause','reload','explicit resume','no gap bridge'],weather:{geoCalls,weatherCalls,refresh:true,error503:true,closedReadOnly:true}}));
 }catch(error){console.error('BROWSER STATE',JSON.stringify({errors,url:page.url(),body:(await page.locator('body').innerText()).slice(0,2500)}));await page.screenshot({path:'/tmp/stabilisation-gps-failure.png',fullPage:true});throw error;}finally{await browser.close();}

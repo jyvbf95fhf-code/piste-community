@@ -105,9 +105,11 @@ export function createOperationalMissionStore({
   storage = null,
   rescue = null,
   onRescueChange = () => {},
+  onDiagnostic = null,
   ownerId = null
 } = {}) {
   if(!ownerId||rescue?.ownerId!==ownerId)rescue=null;
+  function diagnose(code){try{onDiagnostic?.(code);}catch{/* Diagnostics must never block the mission. */}}
   let rescueAttempt=0,recovered=false;
   const records = new Map();
   const persistenceKey=ownerId?'piste-v2-ops-gps:'+ownerId:null;
@@ -177,6 +179,7 @@ export function createOperationalMissionStore({
     for(const row of rows)records.set(row.id,row);
   }catch{localBlocked=true;persistenceError='Sauvegarde OPS locale illisible. Écriture suspendue pour préserver les données. Ne videz pas le stockage.';}
   function requireLocalStorageIntegrity(){if(localBlocked)throw Error(persistenceError);}
+  let writeFailed=false;
   function persist(allowRescue=true){
     if(!persistenceKey||localBlocked)return;
     const attempt=++rescueAttempt;
@@ -198,6 +201,7 @@ export function createOperationalMissionStore({
         }else if(current===lastSaved){
           unconfirmedWrite=null;
         }else{
+          diagnose('conflict');
           persistenceError='Sauvegarde OPS modifiée dans un autre onglet. Modifications en mémoire uniquement. Gardez cette page ouverte.';
           return;
         }
@@ -205,6 +209,7 @@ export function createOperationalMissionStore({
       if(json!==lastSaved){
         // A second tab may have changed the envelope since we last read it.
         if((storage.getItem(persistenceKey)??null)!==lastSaved){
+          diagnose('conflict');
           persistenceError='Sauvegarde OPS modifiée dans un autre onglet. Modifications en mémoire uniquement. Gardez cette page ouverte.';
           return;
         }
@@ -215,10 +220,12 @@ export function createOperationalMissionStore({
         unconfirmedWrite=null;
         personalChanged(ownerId);
       }
+      if(writeFailed){writeFailed=false;diagnose('write_ok');}
       persistenceError='';
       void rescue?.clear();
     }catch{
       retryNeeded=true;
+      if(!writeFailed){writeFailed=true;diagnose('write_failed');}
       persistenceError='Sauvegarde locale indisponible · gardez cette page ouverte.';
       if(allowRescue&&rescue&&json){
         rescue.save(lastSaved,json).then(ok=>{
@@ -242,6 +249,7 @@ export function createOperationalMissionStore({
   }
 
   function appendJournal(mission, kind, { elapsedMs = trackingElapsedMs(mission), pointSequence = null, eventId = null } = {}) {
+    if(mission.gpsTrack&&['tracking_started','tracking_paused','tracking_resumed','tracking_stopped'].includes(kind))diagnose(kind);
     const sequence = mission.journal.length + 1;
     mission.journal.push({
       id: `${mission.id}-journal-${sequence}`,

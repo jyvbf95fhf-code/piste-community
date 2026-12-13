@@ -3,7 +3,7 @@ import {createArchiveThumbnailCache} from './archive-thumbnail-cache.mjs';
 export const ACCOUNT_TEST_RESET_TARGET=Object.freeze({ownerId:'eeca6271-b459-443b-8c2f-46ce20215c8a',email:'seb.lobstein@gmail.com'});
 const issued=new WeakMap();
 const kinds=new Set(['dog','track','ops','session-dog-link']);
-const prefixes=['piste-v2-dogs:','piste-v2-prepared-tracks:','piste.v2.coaching-history.v1:','piste.v2.coaching-preparation.v1:','piste-v2-ops-gps:','piste-v2-ops-cloud:','piste-v2-session-dogs:'];
+const prefixes=['piste-v2-dogs:','piste-v2-prepared-tracks:','piste.v2.coaching-history.v1:','piste.v2.coaching-preparation.v1:','piste-v2-ops-gps:','piste-v2-ops-diagnostics:','piste-v2-ops-cloud:','piste-v2-session-dogs:'];
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const verified=o=>o.ownerVerified===true&&o.ownerId===ACCOUNT_TEST_RESET_TARGET.ownerId&&o.email===ACCOUNT_TEST_RESET_TARGET.email;
 const digest=async raw=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(raw)))].map(b=>b.toString(16).padStart(2,'0')).join('');

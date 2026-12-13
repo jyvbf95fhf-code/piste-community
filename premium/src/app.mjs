@@ -125,6 +125,7 @@ import {SessionListScreen,SessionListResults,SessionListResume,SessionDetailScre
 import {SessionReplayScreen} from './session-replay-screen.mjs';
 import {pisteSessionRows,pistePreparedRows,pisteVisibleRows,normalizePisteOptions,TrackListScreen,TrackDetailScreen} from './tracks-screen.mjs';
 import {verifyOpsEntry,createOpsRefreshGate} from './ops-connectivity.mjs';
+import {createOpsDiagnostics,openOpsDiagnostics} from './ops-diagnostics.mjs';
 import {openOpsRescue} from './ops-rescue.mjs';
 import { createOperationalMissionStore } from './operational-missions.mjs';
 import { operationalMissionView, operationalReplayView, resolveOperationalRoute, previousOperationalDraft } from './operational-views.mjs';
@@ -280,18 +281,37 @@ function showCoachingHistoryWarning(){
 }
 
 let operationalStore=createOperationalMissionStore();
-let operationalGpsOwnerId=null;
+let operationalGpsOwnerId=null,opsDiagnostics=null;
+function noteOpsLifecycle(code){
+ if(!opsDiagnostics||auth.getSession().user?.user_id!==operationalGpsOwnerId)return;
+ const c=operationalGpsContext();
+ if(ownsOperationalGps(c)&&c.mission.status==='En cours')opsDiagnostics.record(code);
+}
+window.addEventListener('offline',()=>noteOpsLifecycle('offline'));
+window.addEventListener('online',()=>noteOpsLifecycle('online'));
+document.addEventListener('visibilitychange',()=>noteOpsLifecycle(document.visibilityState==='visible'?'foreground':'background'));
+window.addEventListener('pagehide',()=>noteOpsLifecycle('pagehide'));
+window.addEventListener('pageshow',e=>{if(e.persisted)noteOpsLifecycle('pageshow');});
 function makeOpsStore(ownerId){
  const rescue=opsRescue?.ownerId===ownerId?opsRescue:null;
  let previous='';
- const store=createOperationalMissionStore({storage,ownerId,rescue,onRescueChange(message){
+ const log=opsDiagnostics=ownerId?createOpsDiagnostics({storage,ownerId}):null;
+ let rescueStatus=null;
+ const store=createOperationalMissionStore({storage,ownerId,rescue,onDiagnostic(code){
+  if(!log||opsDiagnostics!==log||auth.getSession().user?.user_id!==ownerId)return;
+  log.record(code);
+  if(code==='tracking_started'&&navigator.onLine===false)log.record('offline');
+  if(code==='write_ok')rescueStatus=null;
+ },onRescueChange(message,ok){
   if(store!==operationalStore||auth.getSession().user?.user_id!==ownerId)return;
+  if(ok!==rescueStatus){log?.record(ok?'rescue_ok':'rescue_failed');rescueStatus=ok;}
   const warning=document.querySelector('[data-ops-storage-warning]');
   if(warning){warning.textContent=message;warning.hidden=false;}
   if(message!==previous)Toast(message);
   previous=message;
  }});
  if(store.recoveredFromRescue()){
+  log?.record('restored');
   store.retryLocalSave();
   setTimeout(()=>{
    if(store===operationalStore&&auth.getSession().user?.user_id===ownerId)
@@ -772,6 +792,7 @@ function operationalGpsContext(){const route=resolveOperationalRoute(location.pa
 function operationalGpsFeedback(){
  const c=operationalGpsContext();if(!ownsOperationalGps(c))return;
  const live=document.querySelector('[data-gps-kind="ops"]'),status=opsGps.view();
+ if(operationalGpsOwnerId===c.user.user_id)opsDiagnostics?.gps(status.status);
  if(status.warning&&operationalUI.storageWarning!==status.warning)Toast(status.warning);operationalUI={...operationalUI,storageWarning:status.warning};
  if(!live&&operationalUI.showDetails)return;
  if(live&&live.dataset.gpsRunning===String(status.running)&&live.dataset.opsRetry===String(status.retryAvailable)){
@@ -2066,6 +2087,11 @@ function handleDogForm(event){
 }
 
 document.addEventListener('click',async event=>{
+ if(event.target.closest('[data-ops-diagnostics]')){
+  const owner=operationalGpsOwnerId,log=opsDiagnostics;
+  openOpsDiagnostics(log,owner,()=>opsDiagnostics===log&&owner===auth.getSession().user?.user_id&&location.pathname.replace(/\/+$/,'')==='/operational');
+  return;
+ }
  if(event.target.closest('[data-web-push]')){const button=event.target.closest('[data-web-push]'),target=document.querySelector('[data-web-push-status]');button.disabled=true;void configureWebPush({call:body=>accountApi.call(body),enable:button.dataset.webPush==='enable',ownerId:currentUser?.user_id,getOwnerId:()=>auth.getSession().user?.user_id}).then(message=>{if(target?.isConnected){target.textContent='';void syncPushDeviceStatus();}}).catch(error=>{if(target)target.textContent=error.message;}).finally(()=>{button.disabled=false;});return;}
  if(event.target.closest('[data-dossier-edit]')){const dossier=event.target.closest('[data-session-dossier]');openReportEditor({article:dossier?.querySelector('.dossier-report'),ownerId:currentUser?.user_id,sessionId:dossier?.dataset.sessionDossier,getOwnerId:()=>auth.getSession().user?.user_id,storage});return;}
  if(event.target.closest('[data-dossier-print]')){const button=event.target.closest('[data-dossier-print]'),ownerId=currentUser?.user_id;button.disabled=true;try{await printPersonalReport({article:button.closest('[data-session-dossier]')?.querySelector('.dossier-report'),ownerId,getOwnerId:()=>auth.getSession().user?.user_id});}catch(error){Toast(error.message);}finally{button.disabled=false;}return;}
