@@ -18,7 +18,7 @@ try{
  await page.route(`${origin}/**`,async r=>{
   const request=r.request(),{pathname}=new URL(request.url());
   if(pathname==='/api/coaching-guest-demo'){
-   assert.deepEqual(request.postDataJSON(),{action:'watch',token,...(new URL(page.url()).searchParams.get('kind')==='ops'?{kind:'ops'}:{})});
+   assert.deepEqual(request.postDataJSON(),{action:'watch',token,format:'gps-tuples-v1',...(new URL(page.url()).searchParams.get('kind')==='ops'?{kind:'ops'}:{})});
    assert.equal(request.headers().authorization,undefined);
    watches++;return r.fulfill({json:frame});
   }

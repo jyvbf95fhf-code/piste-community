@@ -1368,7 +1368,10 @@ function pisteCatalogue(){
  const present=r=>archivePresentation(r,{mission:r.kind==='operational'?(operationalStore.get(r.id)||pisteCloudMission(r.id)):undefined,projection:r.source==='shared'?sharedIndex?.get(r.id):undefined,record:r.source==='shared'?undefined:sessionCatalog.get(r.id)});
  return {tracks:tracks.map(r=>archivePresentation(r)),sessions:sessions.map(outcomeForRow).map(present),rows,options};
 }
-function renderTracks(){refreshSharedCatalog();const c=pisteCatalogue(),notice=sharedIndex?.error()||(auth.assurance==='supabase-auth'&&pisteReadyOwner!==currentUser?.user_id?'Chargement du catalogue complet…':'');return (notice?`<p class="archive-load" role="status">${escapeHTML(notice)}</p>`:'')+TrackListScreen(c.tracks,c.sessions,{...c.options,selectedIds:pisteSelection.ids(),selectionMode:pisteMode,busy:pisteBusy,results:pisteResultsMarkup()});}
+function pisteBulkUnavailable(){
+ return pisteBusy || (auth.assurance==='supabase-auth' && (!currentUser?.user_id || pisteReadyOwner!==currentUser.user_id));
+}
+function renderTracks(){refreshSharedCatalog();const c=pisteCatalogue(),notice=sharedIndex?.error()||(auth.assurance==='supabase-auth'&&pisteReadyOwner!==currentUser?.user_id?'Chargement du catalogue complet…':'');return (notice?`<p class="archive-load" role="status">${escapeHTML(notice)}</p>`:'')+TrackListScreen(c.tracks,c.sessions,{...c.options,selectedIds:pisteSelection.ids(),selectionMode:pisteMode,busy:pisteBulkUnavailable(),results:pisteResultsMarkup()});}
 function updatePisteSelectionUi(checkbox){
  const root=document.querySelector('.tracks-page');
  if(!root)return;
@@ -1394,13 +1397,13 @@ function pisteIsActive(row){
 function recordForPisteCloudOnly(row){return row.libraryId?pisteTrackItem(row.libraryId)?.cloudOnly:pisteCloudMission(row.id)?.cloudOnly&&!operationalStore.get(row.id);}
 function pisteOwn(row){return row.libraryId?pisteTrackItem(row.libraryId)?.ownerId==='self':row.source==='shared'?sharedIndex?.get(row.id)?.ownerId===currentUser?.user_id:row.kind==='operational'?(operationalStore.get(row.id)||pisteCloudMission(row.id))?.ownerUserId===currentUser?.user_id:coachingHistoryOwnerId===currentUser?.user_id;}
 function confirmPisteBatch(rows,force=false){
- if(pisteBusy||!rows.length)return;const owner=currentUser?.user_id,owned=rows.filter(pisteOwn).length,shared=rows.length-owned;
+ if(pisteBulkUnavailable()||!rows.length)return;const owner=currentUser?.user_id,owned=rows.filter(pisteOwn).length,shared=rows.length-owned;
  const d=document.createElement('dialog');d.className='piste-confirmation';
  d.innerHTML=`<h2>${force?'Suppression forcée':'Nettoyer la sélection'}</h2><p>${rows.length} élément(s) : ${owned} personnel(s), ${shared} partagé(s) appartenant à un autre utilisateur.</p><label><input type="radio" name="scope" value="hide" ${force?'':'checked'}> Retirer uniquement de mon historique personnel. Les données partagées restent intactes.</label><label><input type="radio" name="scope" value="delete" ${force?'checked':''}> Supprimer définitivement mes ${owned} élément(s) et retirer les ${shared} partagé(s) de mon historique.</label><p>Les sessions actives et les 40 séances LOBO sont protégées. Une suppression définitive efface aussi GPS, commandes, invitations et dossier associé. Une sauvegarde de récupération à accès restreint est conservée avant suppression.</p><div class="dialog-actions"><button class="button button-dark" data-cancel>Annuler</button><button class="button button-gold" data-confirm>Confirmer pour ${rows.length} élément(s)</button></div>`;
  document.body.append(d);d.querySelector('[data-cancel]').onclick=()=>d.close();d.querySelector('[data-confirm]').onclick=()=>{const action=d.querySelector('[name="scope"]:checked').value;d.close();void executePisteBatch(rows,action,owner,force);};d.addEventListener('close',()=>d.remove());d.showModal();
 }
 async function executePisteBatch(rows,action,owner,force){
- if(pisteBusy)return;pisteHistoryGeneration++;pisteBusy=true;pisteResults=[];pisteFailed=[];render();
+ if(pisteBulkUnavailable())return;pisteHistoryGeneration++;pisteBusy=true;pisteResults=[];pisteFailed=[];render();
  const activeOwner=()=>{if(currentUser?.user_id!==owner||auth.getSession().user?.user_id!==owner)throw Error('Le compte a changé.');};
  try{
   const plans=[],journal=auth.assurance==='supabase-auth'?createPersistenceJournal({ownerId:owner}):null;
@@ -2017,7 +2020,7 @@ document.addEventListener('click',async event=>{
  const bulk=event.target.closest('[data-piste-bulk]');
  if(bulk){
   event.preventDefault();
-  if(pisteBusy)return;
+  if(pisteBulkUnavailable())return;
   switch(bulk.dataset.pisteBulk){
    case 'mode':pisteMode=!pisteMode;pisteSelection.clear();render();break;
    case 'all':pisteSelection.selectAll();updatePisteSelectionUi();break;
@@ -2034,7 +2037,7 @@ document.addEventListener('click',async event=>{
  const pisteCard=event.target.closest('.tracks-page .archive-main');
  if(pisteMode&&pisteCard){
   const checkbox=pisteCard.parentElement.querySelector('[data-piste-select]');
-  if(checkbox){event.preventDefault();if(!pisteBusy){pisteSelection.toggle(checkbox.dataset.pisteSelect,!checkbox.checked);updatePisteSelectionUi(checkbox);}return;}
+  if(checkbox){event.preventDefault();if(!pisteBulkUnavailable()){pisteSelection.toggle(checkbox.dataset.pisteSelect,!checkbox.checked);updatePisteSelectionUi(checkbox);}return;}
  }
  if(event.target.closest('[data-refresh-shared-sessions]')){sessionCloudReadAt=0;loadSessionCloudMappings();refreshSharedCatalog(true);return;}
  const help=event.target.closest('[data-coaching-help]');if(help){openCoachingHelp(document,help.dataset.coachingHelp,help);return;}
@@ -2074,7 +2077,7 @@ document.addEventListener('toggle',event=>{if(event.target.matches?.('[data-prep
 document.addEventListener('change',event=>{
  const pisteCheckbox=event.target.closest('[data-piste-select]');
  if(pisteCheckbox){
-  if(!pisteBusy){pisteSelection.toggle(pisteCheckbox.dataset.pisteSelect,pisteCheckbox.checked);updatePisteSelectionUi(pisteCheckbox);}
+  if(!pisteBulkUnavailable()){pisteSelection.toggle(pisteCheckbox.dataset.pisteSelect,pisteCheckbox.checked);updatePisteSelectionUi(pisteCheckbox);}
   return;
  }
  const field=event.target;
