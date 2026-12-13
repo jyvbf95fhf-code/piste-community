@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "revision": "7b97356f80326137",
+  "revision": "9b52b3bc2676c62f",
   "files": [
     "/index.html",
     "/src/account-analysis-sources.mjs",
@@ -24,6 +24,7 @@
     "/src/admin-services.mjs",
     "/src/admin-shell.mjs",
     "/src/admin-store.mjs",
+    "/src/app-sync-lifecycle.mjs",
     "/src/app.mjs",
     "/src/archive-presentation.mjs",
     "/src/archive-render-guard.mjs",
@@ -174,6 +175,7 @@
     "/src/jumolf-adapter.mjs",
     "/src/jumolf-ai-engine.mjs",
     "/src/jumolf-analysis-engine.mjs",
+    "/src/jumolf-app-sources.mjs",
     "/src/jumolf-assistant-model.mjs",
     "/src/jumolf-assistant-screen.mjs",
     "/src/jumolf-binome-model.mjs",
@@ -388,5 +390,5 @@
     "/src/vendor/supabase-client.mjs",
     "/src/web-push-client.mjs"
   ],
-  "bytes": 7194192
+  "bytes": 7195100
 }

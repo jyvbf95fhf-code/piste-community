@@ -46,7 +46,9 @@ import {mountCommunityMaps} from './community-map.mjs';
 import {createCommunityFriendships} from './community-friendships.mjs';
 import {DataExportsPanel,createDataExportController} from './data-exports-client.mjs';
 import {createRemoteAdminStore} from './admin-remote-store.mjs';
-import {buildAccountAnalysisSources,buildAccountScientificDataset} from './account-analysis-sources.mjs';
+import {mountSyncLifecycle} from './app-sync-lifecycle.mjs';
+import {readJumolfSources} from './jumolf-app-sources.mjs';
+import {buildAccountScientificDataset} from './account-analysis-sources.mjs';
 import {buildJumolfSources} from './jumolf-adapter.mjs';
 import {createPersonalCloudController} from './personal-cloud-controller.mjs';
 import {createOpsLiveRemote} from './ops-live-remote.mjs';
@@ -105,7 +107,7 @@ import * as tracer from './coaching-tracer.mjs';
 import {TracerScreen} from './coaching-tracer-screen.mjs';
 import * as search from './coaching-search.mjs';
 import {SearchScreen} from './coaching-search-screen.mjs';
-import {syncSession,advanceSessionSearch,markExternalTraceurInPlace,returnSelfTraceToStart,trackAgeSeconds,formatTrackAge,debriefView,archivePermissionView,setArchivePermission,saveDriverDebriefNote,saveCoachDebriefNote} from './coaching-session-flow.mjs';
+import {syncSession,advanceSessionSearch,markExternalTraceurInPlace,returnSelfTraceToStart,trackAgeSeconds,formatTrackAge,archivePermissionView,setArchivePermission,saveDriverDebriefNote,saveCoachDebriefNote} from './coaching-session-flow.mjs';
 import {CoachScreen,ObserverScreen,SessionNotice} from './coaching-session-screen.mjs';
 import {DebriefScreen} from './coaching-debrief-screen.mjs';
 import {archiveSession} from './coaching-session-flow.mjs';
@@ -963,32 +965,12 @@ function renderProfile(route){
 }
 function makeCommunityController(){return createCommunityController({store:communityViewStore(),sourceOptions:communitySourceOptions,origin:location.origin,navigate:path=>{history.pushState({},'',path);render(true);},render:()=>render(),toast:Toast});}
 let communityController=makeCommunityController();
-function parseJumolfPath(path){
- if(!path)return null;
- const match=String(path).match(/([ML])\s*(-?[\d.]+)\s+(-?[\d.]+)/g)||[];
- const points=match.map(command=>{const [,x,y]=command.match(/[ML]\s*(-?[\d.]+)\s+(-?[\d.]+)/)||[];return {x:Number(x),y:Number(y)};}).filter(point=>Number.isFinite(point.x)&&Number.isFinite(point.y));
- return points.length?points:null;
-}
-function jumolfDemoRawSources(){
- const sessions=[];
- for(const record of sessionCatalog.list()){
-  if(record.tracerState?.gpsPose||record.searchState?.gpsSearch||!['DEBRIEF','ARCHIVED'].includes(record.searchState?.phase))continue;
-  const report=debriefView(record.searchState,record.preparationState,record.tracerState);
-  if(!report?.map)continue;
-  const paths=report.map.paths||[],searchPaths=paths.filter(path=>path.kind==='search').map(path=>parseJumolfPath(path.d)).filter(Boolean),reference=paths.filter(path=>path.kind==='reference').flatMap(path=>parseJumolfPath(path.d)||[]);
-  const trace=searchPaths.flat();
-  const dog=report.summary?.dog;
-  sessions.push({id:record.session.id,kind:'coaching',title:record.session.code||record.session.title||'Session terminée',status:report.summary?.status||record.searchState.phase,dog:dog?{id:dog.id,name:dog.name,breed:dog.breed}:null,dogId:dog?.id||null,terrain:record.session.terrain||null,trace,referenceTrace:reference.length?reference:null,events:(report.events||[]).map(event=>({type:event.text||event.type,timestamp:event.at||null})),metrics:{...(Number.isFinite(report.summary?.searchDistance)?{distanceM:report.summary.searchDistance}:{}),...(Number.isFinite(report.summary?.searchSeconds)?{durationSeconds:report.summary.searchSeconds}:{})},trackAge:Number.isFinite(report.temporal?.trackAgeAtSearchStart)?{seconds:report.temporal.trackAgeAtSearchStart,provenance:'calculated'}:null,provenance:{trace:'calculated',referenceTrace:'calculated',distance:'calculated'}});
- }
- const operational=operationalStore.list().map(mission=>({...mission,trackingElapsedMs:operationalStore.trackingElapsedMs(mission.id)}));
- return {dogs:dogsStore.list(),sessions,tracks:trackLibrary.list(),operational};
-}
-function jumolfRawSources(){
- if(auth.assurance!=='supabase-auth')return jumolfDemoRawSources();
- const raw=buildAccountAnalysisSources({ownerId:currentUser?.user_id,localOwnerId:coachingHistoryOwnerId,sharedOwnerId:sharedIndex?.ownerId,tracksOwnerId:trackLibraryOwnerId,dogs:dogsStore.list(),coachingRecords:sessionCatalog.list(),sharedSessions:sharedIndex?.list()||[],dogIds:sharedOptions().dogIds,operationalMissions:operationalStore.list().map(m=>({...m,trackingElapsedMs:m.cloudReadOnly?m.trackingElapsedMs:operationalStore.trackingElapsedMs(m.id)})),tracks:trackLibrary.list(),weatherForMission:m=>opsWeather.snapshot(m)});
- raw.sessions=raw.sessions.map(r=>({...r,searchOutcome:sharedIndex?.outcome(r.id.replace(/^coaching:/,''))}));
- raw.operational=raw.operational.map(r=>{const id=r.id.replace(/^ops:/,''),m=operationalStore.get(id);return {...r,searchOutcome:sharedIndex?.outcome('ops:'+(m?.originalId||id))||m?.retrospective?.searchOutcome||null};});
- return raw;
+function jumolfRawSources() {
+  return readJumolfSources({
+    assurance: auth.assurance, ownerId: currentUser?.user_id,
+    localOwnerId: coachingHistoryOwnerId, tracksOwnerId: trackLibraryOwnerId,
+    dogsStore, sessionCatalog, trackLibrary, operationalStore, sharedIndex, sharedOptions, opsWeather
+  });
 }
 function accountScientificDataset(){return buildAccountScientificDataset(buildJumolfSources(jumolfRawSources(),{forScience:true}),currentUser?.user_id);}
 function scienceDataset(){return auth.assurance==='supabase-auth'?accountScientificDataset():scientificDataset;}
@@ -2338,31 +2320,10 @@ document.addEventListener('keydown',event=>{if(event.key!=='Escape')return;const
 // Cancel only the intelligent search when its native dialog is dismissed (Escape).
 document.addEventListener('cancel',event=>{if(event.target.matches?.('[data-smart-panel]')){event.preventDefault();event.target.close();trackSmart.cancel();document.querySelector('[data-editor-action="open-smart"]')?.focus();}},true);
 
-// Refresh invitations on opening/returning to the app. Poll only while visible.
-// iOS can emit focus, pageshow and visibilitychange in a single return.
-// Coalesce only automatic foreground refreshes; explicit user actions remain immediate.
-let coachingForegroundRefreshAt=0;
-function refreshCoachingOnReturn(){
- if(document.visibilityState==='hidden'||navigator.onLine===false)return;
- const now=Date.now();if(now-coachingForegroundRefreshAt<15000)return;
- coachingForegroundRefreshAt=now;refreshSharedCatalog(true);
-}
-window.addEventListener('focus',refreshCoachingOnReturn);window.addEventListener('pageshow',refreshCoachingOnReturn);window.addEventListener('online',refreshCoachingOnReturn);document.addEventListener('visibilitychange',refreshCoachingOnReturn);
-setInterval(()=>{if(document.visibilityState!=='hidden')refreshSharedCatalog();},30000);
-
-// Save events queue work immediately; visible ticks also catch shared session links.
-window.addEventListener('piste:personal-change',()=>accountAuto?.schedule({changed:true}));
-// Focus, pageshow and visibilitychange commonly fire together on iOS. One
-// foreground return must produce at most one forced cloud reconciliation.
-let accountForegroundPullAt=0;
-const accountSyncOnReturn=()=>{
- if(document.visibilityState==='hidden'||navigator.onLine===false)return;
- const now=Date.now();if(now-accountForegroundPullAt<15000)return;
- accountForegroundPullAt=now;reconcileAccountAutoSync();void accountAuto?.cycle({forcePull:true});
-};
-window.addEventListener('offline',()=>void accountAuto?.cycle());window.addEventListener('online',accountSyncOnReturn);window.addEventListener('focus',accountSyncOnReturn);window.addEventListener('pageshow',accountSyncOnReturn);document.addEventListener('visibilitychange',accountSyncOnReturn);
-// Local changes still schedule an immediate sync; routine idle checks need not run every 5s.
-setInterval(()=>{if(document.visibilityState==='visible')void accountAuto?.cycle();},15000);
+mountSyncLifecycle({
+  window, document, navigator, refreshCatalog: refreshSharedCatalog,
+  reconcileAccount: reconcileAccountAutoSync, getAccount: () => accountAuto
+});
 const markPersonalFormDirty=event=>{const form=event.target.closest?.('form[data-dog-form],form[data-profile-form],form[data-track-editor-form]');if(form)form.dataset.syncDirty='true';};
 document.addEventListener('input',markPersonalFormDirty);document.addEventListener('change',markPersonalFormDirty);
 
