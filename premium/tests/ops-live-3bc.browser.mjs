@@ -25,6 +25,13 @@ try{
   try{const body=await readFile(file);return route.fulfill({body,contentType:/\.(js|mjs)$/.test(file)?'text/javascript':file.endsWith('.css')?'text/css':file.endsWith('.svg')?'image/svg+xml':undefined});}catch{return route.fulfill({body:await readFile(path.join(root,'index.html')),contentType:'text/html'});}
  });}
  const [owner,observer,stranger]=pages;
+ // A returning user may see release notes after the first page load.
+ for(const page of pages){
+  const notice=page.locator('[data-offline-shell-update]');
+  await page.addLocatorHandler(notice,async()=>{
+   await notice.getByRole('button',{name:/^(Fermer|Plus tard)$/}).click();
+  });
+ }
  await owner.goto('https://ops3bc.test/qa-bootstrap.html');await owner.evaluate(async owner=>{const {createOperationalMissionStore}=await import('/src/operational-missions.mjs');let now=Date.now()-6000;const store=createOperationalMissionStore({storage:localStorage,ownerId:owner,idFactory:()=> 'qa-mission',clock:()=>now});store.createDraft({dog:{id:'qa-dog',name:'QA Dog'},handler:{id:owner,name:'QA Owner'},person:{identity:'SECRET DOSSIER'}});store.setLiveSharing('qa-mission',false);store.enableGps('qa-mission',owner);store.startTracking('qa-mission');for(const [i,lat]of [48,48.0001,49].entries()){now+=1000;if(i===2)store.gapGpsTrack('qa-mission');store.appendGpsPoint('qa-mission',{timestamp:now,coords:{latitude:lat,longitude:7,accuracy:5}});}},ids[0]);
  await owner.goto('https://ops3bc.test/operational/missions/qa-mission');await owner.locator('.session-exit-menu > summary').filter({hasText:'Mission'}).click();await owner.getByRole('button',{name:'Fiche mission',exact:true}).click();await owner.locator('[data-live-policy="share_live"]').waitFor();assert.equal(await owner.locator('[data-live-policy="share_live"]').isChecked(),false);assert.equal((await db.query('select count(*)::int n from public.ops_live_publications')).rows[0].n,0);
  await owner.goto('https://ops3bc.test/community/profile/'+ids[1]);await owner.locator('.community-profile-settings > summary').click();await owner.locator('[data-community-permission="live_access_authorized"]').waitFor();assert.equal(await owner.locator('[data-ops-account-link]').count(),0,'Canonical real friendship needs no alias binding UI');const permitted=owner.waitForResponse(r=>r.url().endsWith('/ops-live')&&r.request().postDataJSON()?.operation==='habitual'&&r.request().postDataJSON()?.enabled===true);await owner.locator('[data-community-permission="live_access_authorized"]').check();await permitted;

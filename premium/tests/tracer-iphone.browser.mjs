@@ -28,7 +28,13 @@ await context.route('**/*',async route=>{const req=route.request(),url=new URL(r
   if(b.operation==='community-friendship-snapshot')return route.fulfill({json:{version:1,ownerId:ids[actor],contacts:[{id:ids.member,displayName:'Camille Test',quick_coaching_invite_authorized:true},{id:ids.ordinary,displayName:'Alex Test',quick_coaching_invite_authorized:false}],received:[{id:'received-qa',fromUserId:'44444444-4444-4444-8444-444444444444',toUserId:ids.owner,name:'Invitation QA',status:'pending'}],sent:[{id:'sent-qa',fromUserId:ids.owner,toUserId:'55555555-5555-4555-8555-555555555555',name:'Demande envoyée QA',status:'pending'}],relations:[]}});
   if(b.operation==='create'){createdDog=b.payload.dogName;remoteState=createRemoteSession({id:b.sessionId,owner:{id:LOBO_DEMO_OWNER_ID,name:'QA'},...b.payload,now:Date.now()});remoteState=joinRemoteSession(remoteState,{id:'22222222-2222-4222-8222-222222222222',name:'QA conducteur'},'driver');return route.fulfill({json:{projection:projectRemoteSession(remoteState,LOBO_DEMO_OWNER_ID)}});}
   if(b.operation==='read')return route.fulfill({json:{projection:remoteState?projectRemoteSession(remoteState,LOBO_DEMO_OWNER_ID):null}});
-  if(b.operation==='command'){commands.push(b.type);remoteState=reduceRemoteSession(remoteState,{userId:LOBO_DEMO_OWNER_ID,type:b.type,payload:b.payload,now:Date.now()});return route.fulfill({json:{projection:projectRemoteSession(remoteState,LOBO_DEMO_OWNER_ID)}});}
+  if(b.operation==='command'){
+   commands.push(b.type);
+   remoteState=reduceRemoteSession(remoteState,{userId:LOBO_DEMO_OWNER_ID,type:b.type,payload:b.payload,now:Date.now()});
+   // The real endpoint confirms only a successfully applied command.
+   const projection=projectRemoteSession(remoteState,LOBO_DEMO_OWNER_ID);
+   return route.fulfill({json:{acknowledgedVersion:remoteState.version,projection}});
+  }
   if(url.pathname.endsWith('/personal-data')){const rows=dataset.personalRecords.filter(r=>r.kind===b.kind).map(r=>({...r,schemaVersion:1,revision:1,deletedAt:null,updatedAt:'2026-10-21T12:00:00Z'}));return route.fulfill({json:{records:actor==='owner'?rows:[],cursor:null}});}
   if(b.operation==='profile'){const id=ids[actor],meta=actor==='owner'?{admin_role:'owner_admin'}:actor==='member'&&!revoked?{premium_entitlement:{entitlement:'premium',source:'admin_grant',granted_at:'2026-01-01T00:00:00Z'}}:{};json={id,name:'QA '+actor,...projectVerifiedCapabilities({id,app_metadata:meta},{id,enabled:true})};}
   else if(b.operation==='authorize-feature'){if(actor==='ordinary'||revoked)return route.fulfill({status:403,json:{error:'Accès refusé'}});json={};}
@@ -77,7 +83,7 @@ try{
   await page.evaluate(()=>[...qaGPS.callbacks.values()].at(-1).cb({timestamp:Date.now()+1,coords:{latitude:48.30005,longitude:7.40005,accuracy:5}}));
   await page.getByRole('button',{name:'Verrouiller l’écran tactile',exact:true}).click();assert.equal(await page.evaluate(()=>qaCurrentMap.getZoom()),15,'later updates preserve manual zoom');await page.getByRole('dialog',{name:'Écran tactile verrouillé',exact:true}).waitFor();await page.locator('[data-gps-touch-unlock]').hover();await page.mouse.down();await page.getByRole('dialog',{name:'Écran tactile verrouillé',exact:true}).waitFor({state:'hidden'});await page.mouse.up();
   if(mode==='normal'){await page.waitForFunction(()=>document.querySelector('[data-gps-clock]')?.textContent!=='00:00');await page.screenshot({path:'/tmp/tracer-'+width+'.png'});}
-  page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Terminer la pose de la piste',exact:true}).click();await page.locator('[data-remote-phase="TRACK_FINISHED"]').waitFor({state:'attached'});assert.ok(remoteState.tracer.gpsPose.distanceM>0);assert.equal(await page.evaluate(()=>qaGPS.callbacks.size),0);checks++;
+  page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Terminer la pose de la piste',exact:true}).click();await page.locator('[data-remote-phase="TRACK_FINISHED"]').waitFor({state:'attached'});assert.ok(remoteState.tracer.gpsPose.distanceM>0);assert.equal(commands.filter(type=>type==='gps-batch').length,1);assert.equal(await page.evaluate(()=>qaGPS.callbacks.size),0);checks++;
  }
  assert.deepEqual(errors,[]);console.log(JSON.stringify({checks,widths:process.env.QUICK?[390]:[320,390,430,1280],modes:['normal','simple_blind','full_blind'],pageErrors:errors.length,realBackendWrites:0,physicalGpsValidated:false}));
 }catch(e){console.error((await page.locator('body').innerText()).slice(-4000));console.error(errors);throw e;}finally{await browser.close();}
