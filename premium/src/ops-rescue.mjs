@@ -39,7 +39,7 @@ export async function openOpsRescue(ownerId,indexedDB){
   db=await open(indexedDB);
   let initial=await transact(db,ownerId);
   const writer=crypto.randomUUID();
-  let active=!!initial,last=Promise.resolve(),revision=initial?.revision;
+  let active=!!initial,last=Promise.resolve(true),revision=initial?.revision;
   function change(record){
    // Start the transaction now, without waiting for a pagehide event.
    last=transact(db,ownerId,(current,store)=>{

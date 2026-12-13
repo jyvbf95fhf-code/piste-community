@@ -158,10 +158,14 @@ export function createOperationalMissionStore({
       try{
         if(copy.version!==1||copy.ownerId!==ownerId||typeof copy.json!=='string'||!copy.revision)throw Error();
         if(copy.json===lastSaved)void rescue.clear();
-        else if(copy.base===lastSaved){
+        else if(copy.base===lastSaved||lastSaved===null){
+          // localStorage can lose its whole recent write batch after a process kill.
+          // Normal deletion writes an explicit envelope (even when empty), never null.
+          if(copy.base!==null&&typeof copy.base!=='string')throw Error();
+          const prior=lastSaved===null?readLocal(copy.base):rows;
           const backup=readLocal(copy.json);
           if(!backup.length||backup.some(row=>row.cloudReadOnly||records.has(row.id))||
-             rows.some(row=>!backup.some(candidate=>candidate.id===row.id)))throw Error();
+             prior.some(row=>!backup.some(candidate=>candidate.id===row.id)))throw Error();
           rows=backup;recovered=true;retryNeeded=true;
           persistenceError='Copie de secours OPS récupérée. Reprenez le GPS si nécessaire.';
         }else throw Error();

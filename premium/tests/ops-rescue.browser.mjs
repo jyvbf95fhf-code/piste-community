@@ -57,6 +57,14 @@ try{
  const restored=await page.evaluate(async({id,owner,now})=>{
   const other=await start(crypto.randomUUID());
   if(other.store.list().length)throw Error('Other account');
+  // A killed browser may retain the committed IDB record but lose localStorage.
+  const key='piste-v2-ops-gps:'+owner,raw=localStorage.getItem(key);
+  localStorage.removeItem(key);
+  const missing=await start(owner,()=>now);
+  if(!missing.store.recoveredFromRescue()||missing.store.get(id).gpsTrack.segments.flat().length!==33)
+   throw Error('Missing primary snapshot must not hide a committed rescue');
+  missing.rescue.close();
+  localStorage.setItem(key,raw);
   const {store,rescue}=await start(owner,()=>now);
   const track=store.get(id);
   if(!store.recoveredFromRescue()||!track.gpsNeedsResume)throw Error('Recovery missing');

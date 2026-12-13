@@ -46,3 +46,17 @@ for(const kind of ['invalid JSON','wrong owner','removed mission','bad GPS','wro
 test('failure to open IndexedDB leaves the primary store usable',async()=>{
  assert.equal(await openOpsRescue('owner',{open(){throw Error('blocked');}}),null);
 });
+test('a process kill can lose the entire primary batch while the rescue is committed',()=>{
+ const f=fixture(),storage={getItem:()=>null,setItem(){throw Error('full');}};
+ const store=createOperationalMissionStore({ownerId:f.ownerId,storage,rescue:f.rescue});
+ assert.ok(store.recoveredFromRescue());
+ assert.equal(store.get(f.id).gpsTrack.segments.flat().length,1);
+ assert.equal(store.get(f.id).gpsNeedsResume,true);
+});
+test('explicit deletion leaves an empty primary envelope and must not resurrect OPS',()=>{
+ const f=fixture();
+ const empty=JSON.stringify({version:1,ownerId:f.ownerId,missions:[]});
+ const storage={getItem:k=>k.startsWith('piste-v2-ops-gps:')?empty:null};
+ const store=createOperationalMissionStore({ownerId:f.ownerId,storage,rescue:f.rescue});
+ assert.equal(store.recoveredFromRescue(),false);assert.equal(store.list().length,0);
+});
