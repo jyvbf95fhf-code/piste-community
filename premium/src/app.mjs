@@ -363,9 +363,12 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 window.addEventListener('online',()=>{void tickFriendshipNotifications(true)?.catch(()=>{});});
 let opsLiveRemote=null,opsLiveBindings=null,opsLiveRemoteOwner=null,opsLiveAttempt=0;
 const opsRefreshGate=createOpsRefreshGate();
+function opsFieldStatus(status){
+ return operationalGpsStatusText(status)+(navigator.onLine===false?' · Hors réseau · Live indisponible':'');
+}
 function showOpsConnectivity(){
- const node=document.querySelector('[data-ops-connectivity]');
- if(node)node.textContent=navigator.onLine===false?'Hors réseau · Live indisponible · ':'';
+ const node=document.querySelector('[data-ops-gps-status]');
+ if(node)node.textContent=opsFieldStatus(opsGps.view());
 }
 window.addEventListener('offline',showOpsConnectivity);
 let friendLive=null,friendLiveOwner=null;
@@ -772,10 +775,10 @@ function operationalGpsFeedback(){
  if(status.warning&&operationalUI.storageWarning!==status.warning)Toast(status.warning);operationalUI={...operationalUI,storageWarning:status.warning};
  if(!live&&operationalUI.showDetails)return;
  if(live&&live.dataset.gpsRunning===String(status.running)){
-  const distance=live.querySelector('[data-gps-distance]'),clock=live.querySelector('[data-operational-chrono]'),text=live.querySelector('[data-ops-gps-feedback]');
+  const distance=live.querySelector('[data-gps-distance]'),clock=live.querySelector('[data-operational-chrono]'),text=live.querySelector('[data-ops-gps-status]');
   if(distance)distance.textContent=(c.mission.gpsTrack.distanceM/1000).toFixed(2).replace('.',',')+' km';
   if(clock)clock.textContent=formatOperationalGpsClock(operationalStore.trackingElapsedMs(c.mission.id));
-  if(text)text.textContent=operationalGpsStatusText(status);
+  if(text)text.textContent=opsFieldStatus(status);
   const warning=live.querySelector('[data-ops-storage-warning]');if(warning){warning.textContent=status.warning;warning.hidden=!status.warning;}
   trackSmart.reconcile();
  mountGpsMaps({livePose:c.mission.gpsTrack,lastFix:status.lastFix});
