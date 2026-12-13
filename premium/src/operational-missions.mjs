@@ -626,6 +626,7 @@ export function createOperationalMissionStore({
     },
     recoveredFromRescue(){return recovered;},
     retryLocalSave(){if(retryNeeded)persist();},
+    savedCharacters(){return lastSaved?.length||0;},
     persistenceWarning(){return persistenceError;},
 
     start: startTracking,

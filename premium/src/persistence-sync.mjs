@@ -9,14 +9,19 @@ function sameData(a,b){
  const keys=Object.keys(a);
  return keys.length===Object.keys(b).length&&keys.every(k=>Object.hasOwn(b,k)&&sameData(a[k],b[k]));
 }
+export function closedOps(payload){
+ return payload?.trackingState==='stopped'&&['À compléter','Terminée','Archivée'].includes(payload.status);
+}
+export function matchesOpsCopy(sent,received){
+ if(!sent?.id||sent.id!==received?.id||received.kind!=='operational')return false;
+ const fields=['gpsTrack','gpsOwnerId','trackingState','status','journal','events','pauseObservations','retrospective'];
+ if(closedOps(sent))fields.push('trackingStartedAt','trackingStoppedAt','trackingElapsedMs','trackingPausedMs','fieldClosedAt','completedAt','archivedAt','dogId','result','finalization');
+ return fields.every(key=>sameData(sent[key]??null,received[key]??null));
+}
 function confirmOps(command,record){
  if(command.operation==='remove')return record.deletedAt!==null;
- const sent=command.payload,received=record.payload;
- if(record.deletedAt!==null||!sent?.id||sent.id!==received.id||received.kind!=='operational')return false;
- for(const key of ['gpsTrack','gpsOwnerId','trackingState','status','journal','events','pauseObservations','retrospective']){
-  if(sent[key]!==undefined&&!sameData(sent[key],received[key]))return false;
- }
- return true;
+ return record.deletedAt===null&&matchesOpsCopy(command.payload,record.payload);
+
 }
 export function createPersistenceSync({ownerId,journal,repository,onStatus=()=>{}}={}){
  if(!ownerId||!journal||!repository)throw Error('Compte et dépôt de sauvegarde requis.');
@@ -40,7 +45,7 @@ export function createPersistenceSync({ownerId,journal,repository,onStatus=()=>{
       unconfirmed.add(command.kind+':'+command.id);continue;
      }
      if(command.payload?.trainingMemory&&canonical(command.payload.trainingMemory)!==canonical(record.payload.trainingMemory))throw Error('Sauvegarde pédagogique incomplète : préparation locale conservée.');
-     await journal.acknowledge({commandId:command.commandId,record});if(!disposed)onStatus({state:'acknowledged',id:record.id});
+     await journal.acknowledge({commandId:command.commandId,record});if(!disposed)onStatus({state:'acknowledged',id:record.id,kind:record.kind,closed:record.kind==='ops'&&!record.deletedAt&&closedOps(record.payload)});
     }catch(error){if(disposed)return;if(error.status===409){await journal.markConflict(command);if(!disposed)onStatus({state:'conflict',id:command.id});}else throw error;}
    }}catch(error){if(!disposed)onStatus({state:'error',message:error.message});throw error;}finally{inflight=null;}})();return inflight;
   },

@@ -37,3 +37,17 @@ test('an old OPS draft requires a choice before any GPS action',()=>{
  click('start');
  assert.equal(started,1);
 });
+
+test('stale paused mission waits for confirmation and ignores a changed account',()=>{
+ const mission={id:'ops',ownerUserId:'u',trackingState:'paused',status:'En cours',createdAt:'2026-12-01',trackingPausedAt:Date.now()-7*3600000};
+ const currentUser={user_id:'u'},location={pathname:'/operational/ops'};
+ let dialog,resumes=0;
+ const vm=createContext({location,currentUser,approvedOpsDraftStart:null,previousOperationalDraft,
+  operationalStore:{get:()=>mission,resumeTracking(){resumes++;}},operationalGpsContext:()=>({mission,user:currentUser}),
+  resolveOperationalRoute,ConfirmationDialog:options=>{dialog=options;},render(){},Toast:m=>{throw Error(m);}});
+ runInContext('function click(event){'+body+'}',vm);
+ const click=()=>vm.click({target:{closest:()=>({dataset:{operationalAction:'resume'},closest:()=>({dataset:{operationalMissionId:'ops'}})})}});
+ click();assert.equal(resumes,0);assert.match(dialog.title,/Reprendre/);
+ currentUser.user_id='other';dialog.onConfirm();assert.equal(resumes,0);
+ currentUser.user_id='u';click();dialog.onConfirm();assert.equal(resumes,1);
+});

@@ -34,7 +34,14 @@ export function resolveOperationalRoute(pathname) {
 }
 
 export function previousOperationalDraft(mission, now = new Date()) {
-  if (mission?.status !== 'Brouillon' || !mission.createdAt) return null;
+  if (!mission?.createdAt) return null;
+  if (mission.status === 'En cours' && ['active','paused'].includes(mission.trackingState)) {
+    const last = mission.trackingPausedAt ?? mission.gpsTrack?.segments?.at(-1)?.at(-1)?.timestamp ?? mission.trackingStartedAt;
+    if (!Number.isFinite(last) || now.getTime()-last < 6*3600000) return null;
+    return {resume:true,last,date:new Date(last).toLocaleString('fr-FR',{dateStyle:'medium',timeStyle:'short'}),
+      place:mission.places?.interventionCommune || mission.places?.interventionAddress || 'Commune non renseignée'};
+  }
+  if (mission.status !== 'Brouillon') return null;
   const created = new Date(mission.createdAt);
   if (!Number.isFinite(created.getTime()) || created.toDateString() === now.toDateString()) return null;
   const date = created.toLocaleDateString('fr-FR', {day:'numeric', month:'long', year:'numeric'});

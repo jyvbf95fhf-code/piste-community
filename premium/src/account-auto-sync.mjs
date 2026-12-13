@@ -1,7 +1,7 @@
 import {isProtectedDog} from './dog-selection.mjs';
 import {isProtectedSessionId} from './session-removal.mjs';
 import {collectPersistenceCandidates,preparePersistenceCandidate} from './persistence-domain-adapters.mjs';
-import {createPersistenceSync} from './persistence-sync.mjs';
+import {createPersistenceSync,closedOps,matchesOpsCopy} from './persistence-sync.mjs';
 import {persistenceFingerprint as fingerprint,mappedPersistencePayload} from './persistence-journal.mjs';
 import {createProfileStore} from './profile-store.mjs';
 const order=['dog','profile','track','ops','session-dog-link'];
@@ -15,7 +15,32 @@ export function createAccountAutoSync({ownerId,getOwnerId,journal,repository,get
  let mutationEpoch=0,capturedEpoch=-1,resolving=false;
  const opsSaved=new Map(),waitingOps=new Set(),pullErrors=new Map(),deferredRecords=new Set();
  const active=()=>!disposed&&getOwnerId()===ownerId;
- const sync=createPersistenceSync({ownerId,journal,repository});
+ // Only new closing acknowledgements need a separate read. Reuse scheduled
+ // catalogue reads, including after restart. Never replay a successful write.
+ const checkClosed=new Set();
+ const sync=createPersistenceSync({ownerId,journal,repository,onStatus:({kind,id,closed})=>{
+  if(kind==='ops'){if(closed)checkClosed.add(id);else checkClosed.delete(id);}
+ }});
+ const mismatch='OPS : la copie en ligne diffère du dossier local. Conservez les données sur cet appareil.';
+ const unverified='OPS : vérification en ligne en attente. Conservez les données sur cet appareil.';
+ async function checkClosures(){
+  if(!checkClosed.size)return;
+  const snapshot=await journal.snapshot();
+  for(const id of checkClosed){
+   if(!active())return;
+   checkClosed.delete(id);
+   const k='ops:'+id;
+   const local=Object.values(snapshot.records).find(row=>row.kind==='ops'&&row.id===id);
+   if(!local||local.deletedAt||snapshot.hidden.includes(k)||snapshot.commands.some(c=>identity(c)===k))continue;
+   try{
+    const remote=await repository.read({kind:'ops',id});
+    if(!active())return;
+    if(!remote||identity(remote)!==k||remote.deletedAt||local.revision!==remote.revision)pullErrors.set(k,unverified);
+    else if(!matchesOpsCopy(local.payload,remote.payload))pullErrors.set(k,mismatch);
+    else pullErrors.delete(k);
+   }catch{if(active())pullErrors.set(k,unverified);}
+  }
+ }
  const candidates=()=>{const s=getSources();if(!s)return [];return collectPersistenceCandidates({...s,dogs:(s.dogs||[]).filter(d=>!d.isDemonstration),missions:(s.missions||[]).filter(m=>!m.cloudReadOnly&&m.ownerUserId===ownerId)}).filter(c=>!demonstration(c.kind,c.localId,c.value)).sort((a,b)=>order.indexOf(a.kind)-order.indexOf(b.kind));};
  const prepared=c=>preparePersistenceCandidate(c,{ownerId});
  const view=()=>({ownerId,state,pending,conflicts:structuredClone(conflicts),errors:[...errors],deferred,lastSavedAt,busy:resolving||state==='syncing'});
@@ -51,13 +76,28 @@ export function createAccountAutoSync({ownerId,getOwnerId,journal,repository,get
   let restored=0;
   for(const kind of order){
    const records=await sync.list(kind);if(!active())return;const ids=new Set(records.map(identity));for(const id of [...pullErrors.keys()])if(id.startsWith(kind+':')&&!ids.has(id))pullErrors.delete(id);for(const id of deferredRecords)if(id.startsWith(kind+':')&&!ids.has(id))deferredRecords.delete(id);
+   if(kind==='ops'){
+    const snapshot=await journal.snapshot();
+    if(!active())return;
+    for(const row of Object.values(snapshot.records)){
+     const k=identity(row);
+     if(row.kind!=='ops'||row.deletedAt||!row.revision||!closedOps(row.payload)||ids.has(k)||snapshot.hidden.includes(k))continue;
+     if(!snapshot.commands.some(c=>identity(c)===k))pullErrors.set(k,unverified);
+    }
+   }
    for(const r of records){
     if(!active())return;if(demonstration(r.kind,r.id,r.payload))continue;
     try{
      let snapshot=await journal.snapshot();if(snapshot.hidden.includes(identity(r))){pullErrors.delete(identity(r));deferredRecords.delete(identity(r));continue;}
      const entry=Object.entries(snapshot.records).find(([,v])=>v.kind===r.kind&&v.id===r.id);
      if(snapshot.commands.some(c=>c.kind===r.kind&&c.id===r.id))continue;
-     if(entry&&entry[1].revision===r.revision){pullErrors.delete(identity(r));deferredRecords.delete(identity(r));continue;}
+     if(entry&&entry[1].revision===r.revision){
+      if(kind==='ops'&&!entry[1].deletedAt&&closedOps(entry[1].payload)){
+       checkClosed.delete(r.id);
+       if(r.deletedAt||!matchesOpsCopy(entry[1].payload,r.payload)){pullErrors.set(identity(r),mismatch);continue;}
+      }
+      pullErrors.delete(identity(r));deferredRecords.delete(identity(r));continue;
+     }
      if(!canRestore(r,entry?JSON.parse(entry[0])[1]:null)){deferredRecords.add(identity(r));continue;}
      const rows=candidates();
      const localId=entry?JSON.parse(entry[0])[1]:findLocal(r);
@@ -96,6 +136,7 @@ export function createAccountAutoSync({ownerId,getOwnerId,journal,repository,get
      state='syncing';emit();await sync.flush();if(!active())return;
      if(forcePull||clock()-lastPull>=60000)await pull();if(!active())return;
      if(hydrated){await capture();if(active())await sync.flush();}
+     if(active())await checkClosures();
     }
    }catch(e){if(active())errors.push(e.message);}
    finally{if(active())await refreshState();}

@@ -126,6 +126,7 @@ import {SessionReplayScreen} from './session-replay-screen.mjs';
 import {pisteSessionRows,pistePreparedRows,pisteVisibleRows,normalizePisteOptions,TrackListScreen,TrackDetailScreen} from './tracks-screen.mjs';
 import {verifyOpsEntry,createOpsRefreshGate} from './ops-connectivity.mjs';
 import {createOpsDiagnostics,openOpsDiagnostics} from './ops-diagnostics.mjs';
+import {createCapacityMonitor} from './ops-capacity.mjs';
 import {openOpsRescue} from './ops-rescue.mjs';
 import { createOperationalMissionStore } from './operational-missions.mjs';
 import { operationalMissionView, operationalReplayView, resolveOperationalRoute, previousOperationalDraft } from './operational-views.mjs';
@@ -383,8 +384,27 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 window.addEventListener('online',()=>{void tickFriendshipNotifications(true)?.catch(()=>{});});
 let opsLiveRemote=null,opsLiveBindings=null,opsLiveRemoteOwner=null,opsLiveAttempt=0;
 const opsRefreshGate=createOpsRefreshGate();
+const checkOpsCapacity=createCapacityMonitor({estimate:()=>navigator.storage?.estimate?.()});
+let capacityTimer=null,capacityWarning=false;
+function monitorOpsCapacity(mission){
+ clearInterval(capacityTimer);
+ capacityWarning=false;
+ const panel=document.querySelector('[data-operational-mission-id][data-operational-status]');
+ if(!panel||!mission||mission.cloudReadOnly||!['Brouillon','En cours'].includes(mission.status))return;
+ const store=operationalStore;
+ const refresh=async()=>{
+  const low=await checkOpsCapacity(store.savedCharacters());
+  if(!panel.isConnected||operationalStore!==store)return;
+  capacityWarning=low;
+  const notice=panel.querySelector('[data-ops-capacity]');
+  if(notice)notice.hidden=!low;
+  showOpsConnectivity();
+ };
+ void refresh();
+ capacityTimer=setInterval(refresh,60000);
+}
 function opsFieldStatus(status){
- return operationalGpsStatusText(status)+(navigator.onLine===false?' · Hors réseau · Live indisponible':'');
+ return operationalGpsStatusText(status)+(navigator.onLine===false?' · Hors réseau · Live indisponible':'')+(capacityWarning?' · Stockage à surveiller':'');
 }
 function showOpsConnectivity(){
  const node=document.querySelector('[data-ops-gps-status]');
@@ -1287,6 +1307,7 @@ function render(focus=false) {
  if(smartPanelWasOpen){openSmartTrackPanel({focus:false});const sheet=document.querySelector('[data-smart-panel] .creator-menu-sheet');if(sheet)sheet.scrollTop=smartPanelScroll;if(smartWasBusy&&!trackSmart.view().busy)document.querySelector('[data-smart-panel] .smart-feedback')?.scrollIntoView({block:'start'});}
  restoreSmartTrackEntry();
  const trackWarning=trackLibrary.persistenceWarning?.();if(trackWarning&&trackWarning!==trackLibraryWarningShown){trackLibraryWarningShown=trackWarning;Toast(trackWarning);}
+ monitorOpsCapacity(operationalMission);
  showCoachingHistoryWarning();
  showCoachingPreparationWarning();
  if(operationalChronoInterval)clearInterval(operationalChronoInterval);
@@ -1648,7 +1669,7 @@ function handleOperationalClick(event){
  if(operationalAction){
   const missionId=operationalAction.closest('[data-operational-status]')?.dataset.operationalMissionId||resolveOperationalRoute(location.pathname)?.missionId;
   const action=operationalAction.dataset.operationalAction;
-  const startAction=['gps-enable','gps-resume','start'].includes(action);
+  const startAction=['gps-enable','gps-resume','start','resume'].includes(action);
   const ownerId=currentUser?.user_id;
   const startScope=JSON.stringify([ownerId,missionId,new Date().toDateString()]);
   const run=()=>{
@@ -1671,12 +1692,15 @@ function handleOperationalClick(event){
   };
   const missionPath=location.pathname;
   const oldDraft=startAction&&previousOperationalDraft(operationalStore.get(missionId));
-  if(oldDraft&&approvedOpsDraftStart!==startScope){
+  const recentConsent=oldDraft?.resume&&approvedOpsDraftStart?.scope===startScope&&
+   approvedOpsDraftStart.last===oldDraft.last&&approvedOpsDraftStart.until>Date.now()&&approvedOpsDraftStart.action!==action;
+  if(recentConsent)approvedOpsDraftStart=null;
+  if(oldDraft&&!recentConsent&&(oldDraft.resume||approvedOpsDraftStart!==startScope)){
    ConfirmationDialog({
-    title:'Démarrer sur cette ancienne fiche ?',
-    description:`Fiche du ${oldDraft.date} · ${oldDraft.place}`,
+    title:oldDraft.resume?'Reprendre cette intervention ?':'Démarrer sur cette ancienne fiche ?',
+    description:`${oldDraft.resume?'Dernier repère de suivi le':'Fiche du'} ${oldDraft.date} · ${oldDraft.place}`,
     cancelLabel:'Nouvelle intervention',
-    confirmLabel:'Reprendre ce brouillon',
+    confirmLabel:oldDraft.resume?'Reprendre cette intervention':'Reprendre ce brouillon',
     onCancel:()=>{
      if(location.pathname!==missionPath||currentUser?.user_id!==ownerId)return;
      approvedOpsDraftStart=null;
@@ -1685,7 +1709,8 @@ function handleOperationalClick(event){
     },
     onConfirm:()=>{
      if(location.pathname!==missionPath||currentUser?.user_id!==ownerId)return;
-     approvedOpsDraftStart=startScope;
+     if(oldDraft.resume&&previousOperationalDraft(operationalStore.get(missionId))?.last!==oldDraft.last)return;
+     approvedOpsDraftStart=oldDraft.resume?{scope:startScope,last:oldDraft.last,until:Date.now()+120000,action}:startScope;
      run();
     }
    });

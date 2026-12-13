@@ -59,3 +59,47 @@ test('automatic hydration cannot restore protected LOBO demonstrations',async()=
  for(const [kind,id,payload] of [['dog',PROTECTED_DOG_ID,{name:'LOBO',status:'active'}],['ops',LOBO_DEMO_MANIFEST.opsIds[0],{kind:'operational',status:'Archivée',trackingState:'stopped'}]])await repo.put({kind,id,payload,commandId:crypto.randomUUID(),expectedRevision:0});
  const a=device(server);a.online(true);await a.engine.cycle();assert.equal(a.source.dogs.length,0);assert.equal(a.source.missions.length,0);assert.equal(a.engine.view().state,'online');
 });
+
+test('closed OPS is read back once, reports divergence, and recovers without replaying the write',async()=>{
+ const {createOperationalMissionStore}=await import('../src/operational-missions.mjs');
+ const server=createMemoryPersistenceServer(),repo=server.client('a');
+ let reads=0,broken=true;
+ const a=device({client:()=>({...repo,async read(args){
+  reads++;const row=await repo.read(args);
+  if(broken)row.payload.trackingElapsedMs+=1000;
+  return row;
+ }})});
+ a.source.dogs.push({id:'d',name:'Nox',breed:'Malinois',status:'active'});
+ a.online(true);await a.engine.cycle();
+ const store=createOperationalMissionStore({ownerId:'a'});
+ const {id}=store.createDraft({dog:{id:'d',name:'Nox'},handler:{id:'a',name:'A'}});
+ store.startTracking(id);a.source.missions=[store.get(id)];await a.engine.cycle();
+ assert.equal(reads,0);
+ store.stopTracking(id);a.source.missions=[store.get(id)];await a.engine.cycle();
+ assert.equal(reads,1);assert.match(a.engine.view().errors.join(),/diffère/);
+ const saved=a.stats().writes;
+ await a.engine.cycle();assert.equal(reads,1);assert.equal(a.engine.view().state,'error');
+ broken=false;a.tick();await a.engine.cycle();
+ assert.deepEqual(a.engine.view().errors,[]);assert.equal(a.stats().writes,saved);
+ assert.equal(a.source.missions[0].trackingElapsedMs,store.get(id).trackingElapsedMs);
+});
+
+test('missing closed OPS in catalogue and unavailable read never report account up to date',async()=>{
+ const {createOperationalMissionStore}=await import('../src/operational-missions.mjs');
+ const repo=createMemoryPersistenceServer().client('a');
+ let missing=true;
+ const a=device({client:()=>({...repo,
+  list:args=>args.kind==='ops'&&missing?{records:[],cursor:null}:repo.list(args),
+  read:async()=>{throw Error('offline');}
+ })});
+ a.source.dogs.push({id:'d',name:'Nox',breed:'Malinois',status:'active'});
+ const store=createOperationalMissionStore({ownerId:'a'});
+ const {id}=store.createDraft({dog:{id:'d',name:'Nox'},handler:{id:'a',name:'A'}});
+ store.startTracking(id);store.stopTracking(id);a.source.missions=[store.get(id)];
+ a.online(true);await a.engine.cycle();
+ assert.match(a.engine.view().errors.join(),/vérification en ligne en attente/);
+ const saved=a.stats().writes;
+ a.tick();await a.engine.cycle();assert.equal(a.engine.view().state,'error');
+ missing=false;a.tick();await a.engine.cycle();assert.equal(a.engine.view().state,'online');
+ assert.equal(a.stats().writes,saved);
+});

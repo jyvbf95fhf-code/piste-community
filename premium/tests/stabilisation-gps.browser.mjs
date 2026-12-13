@@ -17,9 +17,12 @@ const go=p=>page.goto('https://stabilisation.test'+p);
 const fix=async(longitude=7.39)=>page.evaluate(lon=>{const item=[...qaGPS.callbacks.values()].at(-1);if(!item)throw Error('No active GPS watcher');item.cb({timestamp:Date.now(),coords:{latitude:48.29,longitude:lon,accuracy:5}});},longitude);
 const geometry=()=>page.evaluate(()=>{const r=document.querySelector('[data-gps-live]').getBoundingClientRect(),m=document.querySelector('[data-gps-map]').getBoundingClientRect();return {root:[r.x,r.y,r.width,r.height],map:[m.x,m.y,m.width,m.height],viewport:[innerWidth,innerHeight],position:getComputedStyle(document.querySelector('[data-gps-live]')).position};});
 try{
+ await page.addInitScript(()=>Object.defineProperty(navigator,'storage',{value:{estimate:async()=>({usage:95e6,quota:100e6})}}));
  await go('/operational');await page.getByRole('link',{name:/Départ rapide/}).click();await page.locator('[data-operational-place-options]').evaluate(e=>e.open=true);await page.locator('[name=interventionAddress]').fill('Châtenois');await page.locator('[data-operational-intake-form] button[type=submit]').click();await page.locator('[data-operational-status]').waitFor();const missionURL=page.url();
+ await page.locator('[data-ops-capacity]').waitFor();
  // Existing full-screen regressions must fail here before the style fix.
  await page.getByRole('button',{name:'Commencer le pistage',exact:true}).click();await page.locator('[data-gps-kind=ops]').waitFor();
+ await page.waitForFunction(()=>document.querySelector('[data-ops-gps-status]')?.textContent.includes('Stockage à surveiller'));
  for(const [width,height] of [[320,844],[390,844],[430,844],[844,390]]){await page.setViewportSize({width,height});const g=await geometry();assert.equal(g.position,'fixed');assert.ok(Math.abs(g.root[0])<1&&Math.abs(g.root[1])<1,JSON.stringify(g));assert.ok(Math.abs(g.map[2]-width)<2&&Math.abs(g.map[3]-height)<2,JSON.stringify(g));}
  await page.setViewportSize({width:390,height:844});
  assert.equal(await page.locator('.leaflet-container').count(),0,'no map at invented coordinates');
