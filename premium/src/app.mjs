@@ -184,7 +184,7 @@ const pisteHistory=createPisteHistoryClient({client:accountClient,getOwnerId:()=
 let authNotice='';
 const auth=createPisteAccount({client:accountClient,storage,loadProfile:()=>accountApi.call({operation:'profile'}),onInvalidated:()=>{for(const dialog of document.querySelectorAll('dialog[data-piste-owner]')){dialog.close();dialog.remove();}void reconcileWebPushOwner('__signed-out__').finally(()=>{if(!location.pathname.startsWith('/auth'))location.replace('/auth/login');});}});
 try{
- if(resolveOperationalRoute(location.pathname))await verifyOpsEntry(auth,document.querySelector('#app'));
+ if(resolveOperationalRoute(location.pathname)?.type==='mission')await verifyOpsEntry(auth,document.querySelector('#app'));
  else await auth.initialize();
  if(auth.getSession().access==='pending')authNotice='Votre compte est connecté. L’accès au Coaching V2 attend une autorisation.';}catch(error){authNotice=error.message;}
 let currentUser=auth.getSession().user;
