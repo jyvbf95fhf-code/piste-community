@@ -13,10 +13,17 @@ if(mode!=='--browser')run('unit-sql',['--test','--test-concurrency=2',...readdir
 if(mode!=='--unit'&&!runs.some(run=>run.exitCode!==0)){
  let executable=process.env.PISTE_CHROMIUM_PATH;if(!executable){const {default:chromium}=await import('@sparticuz/chromium');executable=await chromium.executablePath();}if(!existsSync(executable))throw Error('Chromium unavailable: set PISTE_CHROMIUM_PATH.');
  const browserTests=['archive-thumbnail-cache','stabilisation-gps','mes-pistes','piste-bulk','jumolf-preferences','jumolf-app-home','ops-live-3bc','live-video-refresh','coaching-guest-demo','coaching-invitations','coaching-pose-handoff','social-live','tracer-iphone','account-test-data-reset','lobo-account','home-trail','report-editor','offline-shell','jumolf-real-learning','persistence-integration','account-auto-sync','search-outcome','operational-after','profile-persistence','piste-account-auth','audit-corrections'];
- for(const test of browserTests)run(test,['tests/'+test+'.browser.mjs'],{PISTE_CHROMIUM_PATH:executable,QUICK:test==='tracer-iphone'?'':'1'});
- run('track-smart',['tests/track-smart.visual.mjs'],{CHROME_PATH:executable});
- run('track-preview-layout',['tests/track-preview-layout.check.mjs'],{PISTE_CHROMIUM_PATH:executable});
+ // A local run without a shard always covers the entire browser suite.
+ const shard=process.env.PISTE_BROWSER_SHARD || '1/1';
+ const [part,total]=shard.split('/').map(Number);
+ if(!/^[1-9]\d*\/[1-9]\d*$/.test(shard)||part>total||total>browserTests.length)
+   throw Error('Invalid browser shard: '+shard);
+ const selected=index=>index%total===part-1;
+ for(const [index,test] of browserTests.entries())if(selected(index))run(test,['tests/'+test+'.browser.mjs'],{PISTE_CHROMIUM_PATH:executable,QUICK:test==='tracer-iphone'?'':'1'});
+ if(selected(browserTests.length))run('track-smart',['tests/track-smart.visual.mjs'],{CHROME_PATH:executable});
+ if(selected(browserTests.length+1))run('track-preview-layout',['tests/track-preview-layout.check.mjs'],{PISTE_CHROMIUM_PATH:executable});
 }
 const failed=runs.filter(run=>run.exitCode!==0);
 console.log(JSON.stringify({status:failed.length?'FAIL':'PASS',runs:runs.length,failed:failed.map(run=>run.name),report:path.join(directory,'summary.json')}));
 if(failed.length)process.exitCode=1;
+
