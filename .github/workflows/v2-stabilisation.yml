@@ -1,10 +1,10 @@
 name: V2 consolidated non-regression gate
 on:
   push:
-    branches: ['develop/v2-premium', 'release/v2-production', 'fix/v2-*', 'feature/v2-premium-stabilisation-*']
+    branches: ['develop/v2-premium', 'release/v2-production', 'fix/v2-*', 'feature/v2-premium-stabilisation-*', 'feature/v2-consolidation-ops-20261212']
     paths: ['premium/**', '.github/workflows/v2-stabilisation.yml']
   pull_request:
-    branches: ['develop/v2-premium', 'release/v2-production', 'fix/v2-*', 'feature/v2-premium-stabilisation-*']
+    branches: ['develop/v2-premium', 'release/v2-production', 'fix/v2-*', 'feature/v2-premium-stabilisation-*', 'feature/v2-consolidation-ops-20261212']
     paths: ['premium/**', '.github/workflows/v2-stabilisation.yml']
   workflow_dispatch:
 permissions:
@@ -33,4 +33,3 @@ jobs:
       - run: node scripts/check-retry-safety.mjs
       - run: node scripts/build-offline-assets.mjs
       - run: npm run test:stabilisation
-
