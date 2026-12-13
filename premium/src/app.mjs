@@ -774,7 +774,7 @@ function operationalGpsFeedback(){
  const live=document.querySelector('[data-gps-kind="ops"]'),status=opsGps.view();
  if(status.warning&&operationalUI.storageWarning!==status.warning)Toast(status.warning);operationalUI={...operationalUI,storageWarning:status.warning};
  if(!live&&operationalUI.showDetails)return;
- if(live&&live.dataset.gpsRunning===String(status.running)){
+ if(live&&live.dataset.gpsRunning===String(status.running)&&live.dataset.opsRetry===String(status.retryAvailable)){
   const distance=live.querySelector('[data-gps-distance]'),clock=live.querySelector('[data-operational-chrono]'),text=live.querySelector('[data-ops-gps-status]');
   if(distance)distance.textContent=(c.mission.gpsTrack.distanceM/1000).toFixed(2).replace('.',',')+' km';
   if(clock)clock.textContent=formatOperationalGpsClock(operationalStore.trackingElapsedMs(c.mission.id));
@@ -787,6 +787,10 @@ function operationalGpsFeedback(){
 const opsGps=createOperationalGpsController({getContext:operationalGpsContext,getStore:()=>operationalStore,render:operationalGpsFeedback});
 const opsWeather=createOperationalWeatherController({getContext:operationalGpsContext,storage,onError:message=>Toast(message)});
 
+// A restored history page still contains the old cockpit, but pagehide stopped its watch.
+window.addEventListener('pageshow',event=>{
+ if(event.persisted&&document.querySelector('[data-gps-kind="ops"]'))operationalGpsFeedback();
+});
 window.addEventListener('pagehide',()=>{opsGps.pause();tracerGps.pause();driverGps.pause();captureCoachingPreparation();});
 
 let qaMode='normal';

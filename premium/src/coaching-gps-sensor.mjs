@@ -1,7 +1,7 @@
 import {gpsDelay} from './gps-continuity.mjs';
 // Browser capability boundary. No location access until the user's explicit start.
 import {normalizeGpsFix,isGpsJump} from './coaching-gps-model.mjs';
-export function createGpsSensor({clock=Date.now,canResume=()=>false,verifyResume=null,navigator=globalThis.navigator,document=globalThis.document,onFix=()=>{},onStatus=()=>{},onGap=()=>{}}={}){
+export function createGpsSensor({clock=Date.now,canResume=()=>false,verifyResume=null,keepTransientWatch=false,navigator=globalThis.navigator,document=globalThis.document,onFix=()=>{},onStatus=()=>{},onGap=()=>{}}={}){
  let watchId=null,epoch=0,wake=null,active=false;
  let suspended=null,checking=false,restored=null;
  const alert=()=>{
@@ -13,17 +13,32 @@ export function createGpsSensor({clock=Date.now,canResume=()=>false,verifyResume
  const stop=()=>{suspended=null;checking=false;restored=null;epoch++;active=false;if(watchId!==null)navigator?.geolocation?.clearWatch(watchId);watchId=null;const lock=wake;wake=null;lock?.release().catch(()=>{});};
  const start=(recovery=null)=>{if(active)return;
   suspended=null;checking=false;restored=recovery;if(document?.visibilityState==='hidden'){onStatus('hidden');return;}if(!navigator?.geolocation){restored=null;onStatus('unsupported');return;}const token=++epoch;active=true;onStatus('acquiring');
-  let previous=null;
+  let previous=null,recovering=false;
+  let acceptFrom=keepTransientWatch?(recovery?.since??clock()):-Infinity;
   try{watchId=navigator.geolocation.watchPosition(position=>{
    if(!active||token!==epoch)return;
    const fix=normalizeGpsFix(position,clock());
+   if(keepTransientWatch&&document?.visibilityState==='hidden')return;
+   if(fix&&fix.timestamp<acceptFrom)return;
    if(fix&&previous&&(fix.timestamp<=previous.timestamp||isGpsJump(previous,fix)))return;
    if(restored&&fix&&fix.timestamp<restored.since)return;
    if(fix&&restored&&restored.end===null)restored.end=clock();
-   if(fix)previous=fix;
+   if(fix){previous=fix;recovering=false;}
    // Forward invalid readings so controllers can show accuracy warnings.
    onFix(position);
-  },error=>{if(!active||token!==epoch)return;stop();onGap();onStatus(error.code===1?'denied':error.code===3?'stale':'unavailable');},{enableHighAccuracy:true,maximumAge:0,timeout:15000});}catch{stop();onGap();onStatus('unavailable');return;}
+  },error=>{
+   if(!active||token!==epoch)return;
+   // A location timeout or unavailable fix can be followed by a valid reading
+   // on the same watch. Never start a second watch or retry permission errors.
+   if(keepTransientWatch&&(error.code===2||error.code===3)&&document?.visibilityState==='visible'&&canResume()){
+    acceptFrom=clock();
+    previous=null;
+    restored=null;
+    if(!recovering){recovering=true;onGap();}
+    onStatus('recovering');
+    return;
+   }
+   stop();onGap();onStatus(error.code===1?'denied':error.code===3?'stale':'unavailable');},{enableHighAccuracy:true,maximumAge:0,timeout:15000});}catch{stop();onGap();onStatus('unavailable');return;}
   if(navigator.wakeLock?.request)navigator.wakeLock.request('screen').then(lock=>{if(active&&token===epoch){wake=lock;onStatus('wake-active');lock.addEventListener?.('release',()=>{if(wake===lock){wake=null;onStatus('wake-unavailable');}});}else lock.release().catch(()=>{});}).catch(()=>{if(active&&token===epoch)onStatus('wake-unavailable');});else onStatus('wake-unavailable');
  };
  const visibility=async()=>{

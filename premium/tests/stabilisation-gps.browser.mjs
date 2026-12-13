@@ -28,6 +28,23 @@ try{
  await page.getByRole('button',{name:'Démarrer le pistage',exact:true}).click();await page.clock.fastForward(1);await fix();await page.clock.fastForward(10000);await fix(7.391);await page.waitForFunction(()=>document.querySelector('[data-gps-distance]').textContent!=='0,00 km');
  await page.screenshot({path:'/tmp/stabilisation-gps-390.png'});
  const distance=await page.locator('[data-gps-distance]').innerText();await page.getByRole('button',{name:'Pause',exact:true}).click();await page.clock.fastForward(1000);await fix(7.4);assert.equal(await page.locator('[data-gps-distance]').innerText(),distance);await page.getByRole('button',{name:'Reprendre',exact:true}).click();await page.clock.fastForward(1000);await fix(7.41);assert.equal(await page.locator('[data-gps-distance]').innerText(),distance,'no bridge over pause');
+ // Temporary interruption, a late sample, and a fresh fix far from the last point.
+ await page.clock.fastForward(1000);
+ await page.evaluate(()=>[...qaGPS.callbacks.values()].at(-1).error({code:2}));
+ await page.getByRole('button',{name:'Relancer le GPS',exact:true}).waitFor();
+ assert.equal(await page.evaluate(()=>qaGPS.callbacks.size),1);
+ await page.evaluate(()=>[...qaGPS.callbacks.values()].at(-1).cb({timestamp:Date.now()-500,coords:{latitude:48.29,longitude:7.41001,accuracy:5}}));
+ assert.match(await page.locator('[data-ops-gps-status]').innerText(),/Signal GPS perdu/);
+ await page.clock.fastForward(1000);await fix(7.415);
+ assert.match(await page.locator('[data-ops-gps-status]').innerText(),/Position GPS disponible/);
+ assert.equal(await page.locator('[data-gps-distance]').innerText(),distance,'no bridge across signal loss');
+ assert.equal(await page.evaluate(()=>qaGPS.callbacks.size),1);
+ await page.evaluate(()=>{
+  window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}));
+  window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));
+ });
+ await page.getByRole('button',{name:'Reprendre le GPS',exact:true}).waitFor();
+ assert.equal(await page.evaluate(()=>qaGPS.callbacks.size),0);
  await page.reload();await page.getByRole('button',{name:'Reprendre le GPS',exact:true}).waitFor();assert.equal(await page.evaluate(()=>qaGPS.callbacks.size),0);await page.getByRole('button',{name:'Reprendre le GPS',exact:true}).click();await page.clock.fastForward(1000);await fix(7.42);assert.equal(await page.locator('[data-gps-distance]').innerText(),distance,'reload gap remains separate');
  await page.evaluate(()=>qaMaps.at(-1).setZoom(6,{animate:false}));await page.locator('[data-gps-center]').click();assert.ok(await page.evaluate(()=>qaMaps.at(-1).getZoom()>=16));assert.ok(await page.evaluate(()=>qaMaps.at(-1).getCenter().distanceTo(L.latLng(48.29,7.42))<2));
  await page.locator('.session-exit-menu').evaluate(e=>e.open=true);await page.locator('.session-exit-menu [data-ops=details]').click();await page.locator('[data-ops-weather-auto]').waitFor();await page.waitForFunction(()=>document.querySelector('[data-operational-weather]').textContent.includes('Open-Meteo'));await page.screenshot({path:'/tmp/stabilisation-weather-390.png'});const before=weatherCalls;await page.locator('[data-ops-weather-auto]').click();await page.waitForFunction(()=>!document.querySelector('[data-ops-weather-auto]').disabled);assert.equal(weatherCalls,before+1,'explicit refresh makes a network request');weatherFail=true;await page.locator('[data-ops-weather-auto]').click();await page.getByText(/HTTP 503/).waitFor();assert.ok((await page.locator('[data-operational-weather]').innerText()).includes('Open-Meteo'));weatherFail=false;await page.locator('[data-ops-weather-auto]').click();await page.waitForFunction(()=>!document.querySelector('[data-ops-weather-auto]').disabled);
