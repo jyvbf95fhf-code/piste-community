@@ -124,6 +124,7 @@ import {sessionListView,sessionDetailView,sessionReplayView,trackListView,trackD
 import {SessionListScreen,SessionListResults,SessionListResume,SessionDetailScreen} from './sessions-screen.mjs';
 import {SessionReplayScreen} from './session-replay-screen.mjs';
 import {pisteSessionRows,pistePreparedRows,pisteVisibleRows,normalizePisteOptions,TrackListScreen,TrackDetailScreen} from './tracks-screen.mjs';
+import {verifyOpsEntry,createOpsRefreshGate} from './ops-connectivity.mjs';
 import {openOpsRescue} from './ops-rescue.mjs';
 import { createOperationalMissionStore } from './operational-missions.mjs';
 import { operationalMissionView, operationalReplayView, resolveOperationalRoute, previousOperationalDraft } from './operational-views.mjs';
@@ -182,7 +183,10 @@ const pisteSelection=createPisteSelection();
 const pisteHistory=createPisteHistoryClient({client:accountClient,getOwnerId:()=>auth.getSession().user?.user_id});
 let authNotice='';
 const auth=createPisteAccount({client:accountClient,storage,loadProfile:()=>accountApi.call({operation:'profile'}),onInvalidated:()=>{for(const dialog of document.querySelectorAll('dialog[data-piste-owner]')){dialog.close();dialog.remove();}void reconcileWebPushOwner('__signed-out__').finally(()=>{if(!location.pathname.startsWith('/auth'))location.replace('/auth/login');});}});
-try{await auth.initialize();if(auth.getSession().access==='pending')authNotice='Votre compte est connecté. L’accès au Coaching V2 attend une autorisation.';}catch(error){authNotice=error.message;}
+try{
+ if(resolveOperationalRoute(location.pathname))await verifyOpsEntry(auth,document.querySelector('#app'));
+ else await auth.initialize();
+ if(auth.getSession().access==='pending')authNotice='Votre compte est connecté. L’accès au Coaching V2 attend une autorisation.';}catch(error){authNotice=error.message;}
 let currentUser=auth.getSession().user;
 async function prepareOpsRescue(ownerId){
  if(!ownerId||!storage)return null;
@@ -357,7 +361,13 @@ function tickFriendshipNotifications(force=false){
 setInterval(()=>{void tickFriendshipNotifications()?.catch(()=>{});},15000);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){void tickFriendshipNotifications(true)?.catch(()=>{});if(location.pathname.startsWith('/community'))void persistentFeed?.refresh(resolveCommunityRoute(location.pathname)?.type==='post'?{postId:resolveCommunityRoute(location.pathname).id}:{}).catch(()=>{});}});
 window.addEventListener('online',()=>{void tickFriendshipNotifications(true)?.catch(()=>{});});
-let opsLiveRemote=null,opsLiveBindings=null,opsLiveRemoteOwner=null,opsLiveTickPending=false,opsLiveAttempt=0;
+let opsLiveRemote=null,opsLiveBindings=null,opsLiveRemoteOwner=null,opsLiveAttempt=0;
+const opsRefreshGate=createOpsRefreshGate();
+function showOpsConnectivity(){
+ const node=document.querySelector('[data-ops-connectivity]');
+ if(node)node.textContent=navigator.onLine===false?'Hors réseau · Live indisponible · ':'';
+}
+window.addEventListener('offline',showOpsConnectivity);
 let friendLive=null,friendLiveOwner=null;
 function reconcileFriendLive(){const owner=auth.assurance==='supabase-auth'&&hasLivePremium(jumolfAccess())&&persistentCommunity?.store.getSocialVersion?.()===1?currentUser?.user_id:null;if(owner===friendLiveOwner)return;friendLive?.dispose();friendLive=null;friendLiveOwner=owner;if(owner)friendLive=createFriendLiveClient({ownerId:owner,storage,call:body=>accountApi.call(body),onChange:()=>{if(friendLiveOwner!==owner||auth.getSession().user?.user_id!==owner)return;updateNotificationBadge();if(['/','/notifications','/live'].includes(location.pathname)||location.pathname.startsWith('/live/coaching/'))renderCoachingUpdates();if(location.pathname.startsWith('/live'))render();}});}
 async function tickFriendLive(force=false){if(document.visibilityState==='hidden')return;reconcileFriendLive();await friendLive?.refresh(force);}
@@ -408,13 +418,17 @@ function reconcileOpsLive(){
  if(owner&&storage)try{opsLiveBindings=createOpsLiveBindings({ownerId:owner,storage});for(const binding of opsLiveBindings.list())communityStore.setContactPermission(binding.alias,'live_access_authorized',binding.enabled);opsLiveRemote=createOpsLiveRemote({ownerId:owner,storage,call:createOpsLiveTransport({client:accountClient,ownerId:owner}),onChange:()=>{updateLiveBadge();if(location.pathname==='/')renderCoachingUpdates();if(location.pathname.startsWith('/live')||location.pathname.startsWith('/community/profile/')||location.pathname==='/notifications')render();else refreshOpsVideoControl();}});notificationReadSync=createNotificationReadSync({ownerId:owner,getOwnerId:()=>auth.getSession().user?.user_id,receipts:notificationReceipts,remote:opsLiveRemote});for(const m of operationalStore.list())if(m.ownerUserId===owner){const patch=opsLiveRemote.storedPolicy(m.id);if(patch)communityLiveStore.setSessionPolicy({sessionType:'ops',sessionId:m.id,patch});}}catch(error){Toast(error.message);}
 }
 async function tickOpsLive(force=false){
- if(document.visibilityState==='hidden'||opsLiveTickPending)return;
+ if(document.visibilityState==='hidden'||navigator.onLine===false||!opsRefreshGate.enter(force))return;
+ try{await refreshOpsLive(force);}
+ finally{if(opsRefreshGate.leave())void tickOpsLive(true);}
+}
+async function refreshOpsLive(force){
  const liveOwner=auth.assurance==='supabase-auth'?currentUser?.user_id:null;
  const liveActive=opsLiveRemoteOwner===liveOwner&&opsLiveRemote?.hasActiveBroadcast(operationalStore.list(),opsLivePolicy);
  const watchingOps=/^\/live\/ops\//.test(location.pathname);
  const interval=liveActive||watchingOps?5000:30000;
  if(!force&&Date.now()-opsLiveAttempt<interval)return;
- void flushCoachingLiveEnds({client:accountClient,ownerId:auth.getSession().user?.user_id,storage,force}).catch(()=>{});void tickFriendLive(force);reconcileOpsLive();if(!opsLiveRemote)return;opsLiveAttempt=Date.now();opsLiveTickPending=true;const remote=opsLiveRemote,premium=hasLivePremium(jumolfAccess());
+ void flushCoachingLiveEnds({client:accountClient,ownerId:auth.getSession().user?.user_id,storage,force}).catch(()=>{});void tickFriendLive(force);reconcileOpsLive();if(!opsLiveRemote)return;opsLiveAttempt=Date.now();const remote=opsLiveRemote,premium=hasLivePremium(jumolfAccess());
  try{
   if(!premium){await remote.cleanupAfterAccessLoss();return;}
   if(!persistentCommunity?.store.getSocialVersion?.()){
@@ -426,11 +440,14 @@ async function tickOpsLive(force=false){
   }
   for(const mission of operationalStore.list())if(mission.ownerUserId===opsLiveRemoteOwner)await remote.syncMission(mission,opsLivePolicy(mission.id));
  }catch{/* Durable GPS and commands stay local; observers see the next verified refresh only. */}
- finally{try{if(premium){await remote.refresh({auxiliaryInterval:force?0:30000});await notificationReadSync?.flush();}}finally{opsLiveTickPending=false;}}
+ finally{if(premium&&remote===opsLiveRemote&&navigator.onLine!==false){
+  await remote.refresh({auxiliaryInterval:force?0:30000});
+  if(remote===opsLiveRemote)await notificationReadSync?.flush();
+ }}
 }
 setInterval(()=>{void tickOpsLive();},5000);
-window.addEventListener('online',()=>{void tickOpsLive(true);});
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')void tickOpsLive(true);});
+window.addEventListener('online',()=>{showOpsConnectivity();void tickOpsLive(true);});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){showOpsConnectivity();void tickOpsLive(true);}});
 function notificationGroups(){
  const prefs=communityStore.getNotificationStore().getPreferences(communityStore.viewerId);
  return [
@@ -755,7 +772,7 @@ function operationalGpsFeedback(){
  if(status.warning&&operationalUI.storageWarning!==status.warning)Toast(status.warning);operationalUI={...operationalUI,storageWarning:status.warning};
  if(!live&&operationalUI.showDetails)return;
  if(live&&live.dataset.gpsRunning===String(status.running)){
-  const distance=live.querySelector('[data-gps-distance]'),clock=live.querySelector('[data-operational-chrono]'),text=live.querySelector('[data-ops-gps-status]');
+  const distance=live.querySelector('[data-gps-distance]'),clock=live.querySelector('[data-operational-chrono]'),text=live.querySelector('[data-ops-gps-feedback]');
   if(distance)distance.textContent=(c.mission.gpsTrack.distanceM/1000).toFixed(2).replace('.',',')+' km';
   if(clock)clock.textContent=formatOperationalGpsClock(operationalStore.trackingElapsedMs(c.mission.id));
   if(text)text.textContent=operationalGpsStatusText(status);
@@ -1193,6 +1210,7 @@ function render(focus=false) {
  const appRoot=document.querySelector('#app');
  const videoOwner=auth.assurance==='supabase-auth'?currentUser?.user_id:null;
  if(!retainLiveScreen(appRoot,shellMarkup,videoOwner))appRoot.innerHTML=shellMarkup;
+ showOpsConnectivity();
  reconcileOpsTeamChat(videoOwner);
  syncPushDeviceStatus();
  const newCommunity=document.querySelector('[data-community-route]');if(newCommunity){newCommunity.dataset.communityPath=location.pathname;newCommunity.dataset.communityOwner=communityOwnerId||'demo';for(const old of oldMaps){const next=[...newCommunity.querySelectorAll('[data-community-map]')].find(el=>el.dataset.communityMap===old.dataset.communityMap);if(next)next.replaceWith(old);}for(const row of oldForms){const next=[...newCommunity.querySelectorAll('[data-community-form]')].find(f=>f.dataset.communityForm===row.kind&&f.dataset.postId===row.postId);if(!next)continue;if(row.kind==='post-create'&&(row.sourceType!==next.dataset.sourceType||row.sourceId!==next.dataset.sourceId))communityController.dispatch('cancel-post');for(const field of next.elements){if(field.name==='shareFields'&&(row.sourceType!==next.dataset.sourceType||row.sourceId!==next.dataset.sourceId))continue;const value=row.values.find(v=>v.name===field.name&&(!['checkbox','radio'].includes(field.type)||v.value===field.value));if(value){field.value=value.value;if(['checkbox','radio'].includes(field.type))field.checked=value.checked;}}const oldDialog=row.form.querySelector('dialog[open]');if(oldDialog&&row.sourceType===next.dataset.sourceType&&row.sourceId===next.dataset.sourceId){const nextDialog=next.querySelector('dialog');oldDialog.close();nextDialog?.replaceWith(oldDialog);oldDialog.showModal();}}}mountCommunityMaps();

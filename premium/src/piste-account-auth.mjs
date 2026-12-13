@@ -18,10 +18,18 @@ export function createPisteAccount({client,loadProfile,storage,clock=Date.now,on
  const subscription=client.auth.onAuthStateChange((event,value)=>{
   if(event==='SIGNED_OUT'||session.user&&event==='SIGNED_IN'&&value?.user?.id!==session.user.user_id){generation++;clear();onInvalidated();}
  });
- async function verify(){
+ async function verify({reportUnavailable=false}={}){
+  const unavailable=error=>reportUnavailable&&(error?.unavailable===true||error?.name==='AuthRetryableFetchError'||error?.status===0||error?.status>=500||error instanceof TypeError);
+  const retryError=()=>Object.assign(Error('Service temporairement indisponible.'),{unavailable:true});
   const version=generation;clear();
-  const verified=await client.auth.getUser();
+  let verified;
+  try{verified=await client.auth.getUser();}catch(error){
+   if(version!==generation)return session;
+   if(unavailable(error))throw retryError();
+   throw error;
+  }
   if(version!==generation)return session;
+  if(unavailable(verified.error))throw retryError();
   if(verified.error||!verified.data?.user?.id)return session;
   const id=verified.data.user.id;
   try{
@@ -30,7 +38,7 @@ export function createPisteAccount({client,loadProfile,storage,clock=Date.now,on
    if(p.id!==id)throw Error('Identité incohérente.');
    const name=typeof p.name==='string'&&p.name.trim()?p.name.trim():'Membre';
    session={authenticated:true,access:'enabled',user:{user_id:id,name,profilePhoto:p.profilePhoto,email:verified.data.user.email||null,createdAt:verified.data.user.created_at||null,initials:name.slice(0,1),role:'Conducteur',permissions:{research:p.permissions?.research===true,admin:p.permissions?.admin===true&&['owner_admin','admin','support_admin','readonly_admin'].includes(p.admin_role),...(typeof p.permissions?.premium==='boolean'?{premium:p.permissions.premium}:{})},admin_role:p.admin_role||null,premium_entitlement:p.premium_entitlement||null,subscription:p.subscription||null,jumolf_entitlement:p.jumolf_entitlement&&['premium','admin_grant','access_code'].includes(p.jumolf_entitlement.entitlement)?structuredClone(p.jumolf_entitlement):{entitlement:'none'},assurance:'supabase-auth',qa:p.qa===true}};
-  }catch(error){if(version!==generation)return session;if(error.status===403){clear('pending');return session;}throw Error('Vérification de votre accès impossible. Réessayez.');}
+  }catch(error){if(version!==generation)return session;if(error.status===403){clear('pending');return session;}if(unavailable(error))throw retryError();throw Error('Vérification de votre accès impossible. Réessayez.');}
   return structuredClone(session);
  }
  async function mailAction(action){

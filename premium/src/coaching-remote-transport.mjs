@@ -13,7 +13,7 @@ export function createCoachingRemoteTransport({client,queue=null,sessionId=null,
    if(closed)throw Error('Connexion partagée fermée.');
    if(cursor)body={...body,gpsCursor:cursor};
   }
-  let response;try{response=await request(config.endpoint,{method:'POST',headers:{apikey:config.publishableKey,Authorization:'Bearer '+data.session.access_token,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});}catch{onStatus('Hors connexion · points conservés sur ce téléphone.');throw Error('Serveur injoignable · réessayez.');}let value=await response.json();
+  let response;try{response=await request(config.endpoint,{method:'POST',headers:{apikey:config.publishableKey,Authorization:'Bearer '+data.session.access_token,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});}catch{onStatus('Hors connexion · points conservés sur ce téléphone.');throw Object.assign(Error('Serveur injoignable · réessayez.'),{unavailable:true});}let value=await response.json();
   let invalidDelta=false;
   if(response.ok&&value?.gpsDelta!==undefined){
    try{value=await restoreGps(value,base);}
@@ -175,3 +175,4 @@ export function createCoachingRemoteTransport({client,queue=null,sessionId=null,
   }
   clearEcho();refreshSignal(signal);});channel.subscribe(status=>{if(['CHANNEL_ERROR','TIMED_OUT','CLOSED'].includes(status))onStatus('Suivi direct interrompu · reconnexion nécessaire.');if(status==='SUBSCRIBED')void read().catch(e=>onStatus(e.message));});return ()=>{if(channel)void client.removeChannel(channel);channel=null;};},disconnect(){draft=null;clearEcho();closed=true;readAgain=false;if(channel)void client.removeChannel(channel);channel=null;snapshot=null;onProjection(null);}};
 }
+

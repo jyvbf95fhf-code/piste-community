@@ -16,6 +16,7 @@ async function device(ownerId,initialOnline=true){
    const b=req.postDataJSON()||{};
    if(u.pathname.endsWith('/personal-data')){if(!control.online)return route.abort();const response=await handler(new Request(req.url(),{method:'POST',headers:{authorization:'Bearer '+ownerId,origin,'content-type':'application/json'},body:JSON.stringify(b)}));const text=await response.text();debug.push({operation:b.operation,kind:b.kind,status:response.status,body:response.status>=400?text:undefined});return route.fulfill({status:response.status,body:text,headers:Object.fromEntries(response.headers)});}
    if(u.pathname.endsWith('/ops-live'))return route.fulfill({json:[]});if(u.pathname.endsWith('/piste-history'))return route.fulfill({json:{sessions:[],hidden:[],records:[],cursor:null}});
+   if(b.operation==='profile'&&control.failOpsProfile)return route.abort();
    let json={};if(b.operation==='profile')json={id:ownerId,name:'Compte QA',qa:false,...projectVerifiedCapabilities({id:ownerId,app_metadata:{permissions:{research:true},premium_entitlement:{entitlement:'premium',source:'admin_grant',source_id:'qa',granted_at:'2026-01-01T00:00:00.000Z',expires_at:null,revoked_at:null}}},{id:ownerId,enabled:true})};
    else if(b.operation==='community-friendship-snapshot')json={version:1,socialVersion:1,ownerId,contacts:[],received:[],sent:[],following:[],relations:[],livePermissions:[]};
    else if(b.operation==='community-live-list')json={version:1,sessions:[]};else if(b.operation==='coaching-inbox')json={version:1,invitations:[]};else if(b.operation==='list')json={sessions:[]};else if(b.operation==='authorize-feature')json={allowed:true};
@@ -25,7 +26,56 @@ async function device(ownerId,initialOnline=true){
   if(u.pathname==='/src/vendor/supabase-client.mjs')return route.fulfill({contentType:'text/javascript',body:`export function createClient(url){const user={id:'${ownerId}'};return {supabaseUrl:url,auth:{getUser:async()=>({data:{user}}),getSession:async()=>({data:{session:{user,access_token:user.id}}}),onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}}),signOut:async()=>({})},channel:()=>({on(){return this},subscribe(){return this}}),removeChannel:async()=>{}};}`});
   const file=/\.(mjs|js|css|png|svg|html|webmanifest|json)$/.test(u.pathname)?u.pathname:'/index.html';try{return route.fulfill({body:await readFile(path.join(root,file)),contentType:/\.(mjs|js)$/.test(file)?'text/javascript':file.endsWith('.css')?'text/css':file.endsWith('.html')?'text/html':file.endsWith('.svg')?'image/svg+xml':'application/json'});}catch{return route.fulfill({status:404,body:''});}
  });
- return {context,page,async online(value){control.online=value;await page.evaluate(v=>{window.__pisteOnline=v;window.dispatchEvent(new Event(v?'online':'offline'));},value);}};
+ return {context,page,control,async online(value){control.online=value;await page.evaluate(v=>{window.__pisteOnline=v;window.dispatchEvent(new Event(v?'online':'offline'));},value);}};
+}
+async function verifyOfflineOps(){
+ const a=await device(uid,false);
+ await a.page.goto(origin+'/dogs/new');
+ await a.page.locator('.dog-form-field input[name=name]').waitFor();
+ const id=await a.page.evaluate(async ownerId=>{
+  const {createOperationalMissionStore}=await import('/src/operational-missions.mjs');
+  const {openOpsRescue}=await import('/src/ops-rescue.mjs');
+  const rescue=await openOpsRescue(ownerId,indexedDB);
+  let now=Date.now()-4000,fail=false;
+  const storage={getItem:k=>localStorage.getItem(k),setItem(k,v){if(fail)throw Error('quota');localStorage.setItem(k,v)}};
+  const store=createOperationalMissionStore({storage,ownerId,clock:()=>now,rescue});
+  const m=store.createDraft({dog:{name:'RescueQA',id:crypto.randomUUID()},handler:{id:ownerId,name:'QA'}});
+  store.enableGps(m.id,ownerId);store.startTracking(m.id);
+  fail=true;
+  for(let i=0;i<3;i++){now+=1000;store.appendGpsPoint(m.id,{timestamp:now,coords:{latitude:48,longitude:7,accuracy:4}})}
+  if(!await rescue.settled())throw Error('commit failed');
+  return m.id;
+ },uid);
+ await a.page.goto(origin+'/operational/missions/'+id);
+ const wait=a.page.locator('[data-ops-wait]');
+ await wait.waitFor();
+ assert.equal(await wait.getByRole('button').isDisabled(),true);
+ assert.doesNotMatch(await a.page.locator('body').innerText(),/RescueQA/);
+ assert.equal(new URL(a.page.url()).pathname,'/operational/missions/'+id);
+ // A network interface can be online before the service is reachable.
+ a.control.failOpsProfile=true;
+ await a.online(true);
+ await wait.getByRole('button',{name:'Réessayer'}).waitFor();
+ await a.page.waitForFunction(()=>document.querySelector('[data-ops-wait] button')?.disabled===false);
+ assert.doesNotMatch(await a.page.locator('body').innerText(),/RescueQA/);
+ a.control.failOpsProfile=false;
+ await wait.getByRole('button').click();
+ await a.page.getByText('Reprendre le GPS',{exact:true}).first().waitFor({state:'visible',timeout:20000});
+ const state=await a.page.evaluate(async ownerId=>{
+  const {openOpsRescue}=await import('/src/ops-rescue.mjs');
+  const rescue=await openOpsRescue(ownerId,indexedDB);
+  const m=JSON.parse(localStorage.getItem('piste-v2-ops-gps:'+ownerId)).missions[0];
+  return [m.gpsTrack.segments.flat().length,m.gpsNeedsResume,!rescue.take()];
+ },uid);
+ assert.deepEqual(state,[3,true,true]);assert.deepEqual(errors,[]);
+ await a.online(false);
+ const status=a.page.locator('[data-ops-gps-status]');
+ assert.match(await status.innerText(),/Hors réseau/);
+ assert.match(await status.innerText(),/reprise explicite/);
+ await a.online(true);
+ assert.doesNotMatch(await status.innerText(),/Hors réseau/);
+ assert.match(await status.innerText(),/reprise explicite/);
+ await a.context.close();
 }
 try{
  const a=await device(uid,false);await a.page.goto(origin+'/dogs/new');
@@ -58,5 +108,6 @@ try{
  await c.page.goto(origin+'/');await c.page.locator('[data-beta-guide]').waitFor();await b.page.goto(origin+'/profile');await b.page.getByRole('link',{name:/Découvrir l’application/}).click();await b.page.getByRole('heading',{name:'Découvrir PISTE Community',exact:true}).waitFor();assert.equal(new URL(b.page.url()).pathname,'/profile/discover');assert.equal(await b.page.locator('.beta-feature-grid>li').count(),9);assert.equal(await b.page.locator('[data-beta-dismiss]').count(),0);
  for(const width of [320,390,430]){await b.page.setViewportSize({width,height:844});assert.ok(await b.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));}
  await b.page.screenshot({path:'/tmp/piste-beta-guide.png',fullPage:true});
+ await verifyOfflineOps();
  assert.deepEqual(errors,[]);console.log('PASS automatic account sync: real app save offline/reload/reconnect, second-device hydration without duplicates, third-account isolation, mobile widths; synthetic HTTP/repository only.');
 }catch(e){console.log(JSON.stringify({errors,debug:debug.slice(-20),screens:await Promise.all(pages.map(async p=>({url:p.url(),text:(await p.locator('body').innerText()).slice(-4000)})))}));throw e;}finally{await browser.close();}
