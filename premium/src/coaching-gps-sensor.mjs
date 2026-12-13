@@ -30,8 +30,11 @@ export function createGpsSensor({clock=Date.now,canResume=()=>false,verifyResume
    if(!active||token!==epoch)return;
    // A location timeout or unavailable fix can be followed by a valid reading
    // on the same watch. Never start a second watch or retry permission errors.
+   const receivedAt=keepTransientWatch?clock():0;
    if(keepTransientWatch&&(error.code===2||error.code===3)&&document?.visibilityState==='visible'&&canResume()){
-    acceptFrom=clock();
+    // An error and its next reading can be delivered in the same browser
+    // batch. Allow 100 ms of dispatch skew, never across a watch restart.
+    acceptFrom=Math.max(acceptFrom,receivedAt-100);
     previous=null;
     restored=null;
     if(!recovering){recovering=true;onGap();}

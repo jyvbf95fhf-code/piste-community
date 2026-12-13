@@ -57,3 +57,14 @@ for(const reason of ['denied','pause','stop','account'])test('OPS temporary GPS 
  x.advance(1000);x.fix(7.00001);
  assert.equal(x.watches.length,1);assert.equal(x.get().gpsTrack.segments.flat().length,1);x.c.dispose();
 });
+
+test('OPS accepts a co-delivered reading but never crosses the foreground boundary',async()=>{
+ const x=terrain();x.advance(1000);x.watches[0].error({code:2});
+ x.fix(7.01,-1);
+ assert.equal(x.get().gpsTrack.segments.length,2);
+ await x.visibility('hidden');x.advance(2000);await x.visibility('visible');
+ x.watches[1].error({code:2});x.fix(7.02,-1);
+ assert.equal(x.get().gpsTrack.segments.length,2);
+ x.fix(7.02);assert.equal(x.get().gpsTrack.segments.length,3);
+ assert.equal(x.get().gpsTrack.distanceM,0);x.c.dispose();
+});
