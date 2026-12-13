@@ -1,3 +1,4 @@
+import {packOps} from './ops-gps-storage.mjs';
 import {normalizeSearchOutcome} from './search-outcome.mjs';
 import {persistenceTrackDates} from './persistence-contract.mjs';
 import {normalizeTrainingMemory} from './jumolf-training-memory.mjs';
@@ -46,8 +47,9 @@ export function preparePersistenceCandidate({kind,localId,value},{ownerId=null}=
  else throw Error('Domaine de sauvegarde inconnu.');
  if(value.trainingMemory&&['track','session-dog-link'].includes(kind))payload.trainingMemory=normalizeTrainingMemory(value.trainingMemory,{ownerId:ownerId||value.trainingMemory.ownerId,dogId:value.dogId});
  const result={kind,localId,payload};
- const bytes=new TextEncoder().encode(JSON.stringify(result)).byteLength;
- if(bytes+512>5000000||kind==='ops'&&bytes>2750000&&estimatedJsonbBytes(payload)>5500000)
+ const stored=kind==='ops'?packOps(payload):payload;
+ const bytes=new TextEncoder().encode(JSON.stringify({...result,payload:stored})).byteLength;
+ if(bytes+512>5000000||kind==='ops'&&bytes>2750000&&estimatedJsonbBytes(stored)>5500000)
   throw Error('Dossier trop volumineux pour la sauvegarde en ligne. Envoi suspendu sur cet appareil.');
  return result;
 }

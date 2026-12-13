@@ -1,3 +1,74 @@
+// src/ops-gps-storage.mjs
+var gpsFields = ["latitude", "longitude", "accuracy", "timestamp", "receivedAt"];
+var stride = gpsFields.length * 8;
+var maxPoints = 104e3;
+function checksum(sizes, bytes) {
+  let hash = 2166136261;
+  for (const n of sizes) hash = Math.imul(hash ^ n, 16777619);
+  for (let i = 0; i < bytes.length; i++) hash = Math.imul(hash ^ bytes[i], 16777619);
+  return hash >>> 0;
+}
+function packOps(mission) {
+  const gps = mission?.gpsTrack;
+  if (gps?.version !== 1 || !Array.isArray(gps.segments) || Object.hasOwn(gps, "packed")) return mission;
+  const { segments, ...metadata } = gps;
+  const sizes = segments.map((s) => s.length), count = sizes.reduce((a, b) => a + b, 0);
+  if (count < 16e3 || count > maxPoints) return mission;
+  const bytes = new Uint8Array(count * stride), view = new DataView(bytes.buffer);
+  let offset = 0;
+  for (const segment of segments) for (const point of segment) {
+    if (Object.keys(point).length !== gpsFields.length) return mission;
+    for (const field of gpsFields) {
+      if (!Object.hasOwn(point, field) || !Number.isFinite(point[field])) return mission;
+      view.setFloat64(offset, point[field], true);
+      offset += 8;
+    }
+  }
+  const chunks = [];
+  for (let i = 0; i < bytes.length; i += 12288) chunks.push(String.fromCharCode(...bytes.subarray(i, i + 12288)));
+  const packed = { sizes, data: btoa(chunks.join("")), checksum: checksum(sizes, bytes) };
+  return { ...mission, gpsTrack: { ...metadata, version: 2, packed } };
+}
+function invalid() {
+  throw Error("Sauvegarde GPS OPS endommag\xE9e ou incompatible.");
+}
+function unpackOps(mission) {
+  const gps = mission?.gpsTrack;
+  if (!gps || gps.version === 1 && !Object.hasOwn(gps, "packed")) return mission;
+  const { packed, ...metadata } = gps;
+  if (gps.version !== 2 || !packed || Object.hasOwn(gps, "segments")) invalid();
+  const { sizes, data } = packed;
+  if (!Array.isArray(sizes) || !sizes.length || sizes.length > maxPoints || typeof data !== "string") invalid();
+  let count = 0;
+  for (const n of sizes) if (!Number.isSafeInteger(n) || n < 1 || (count += n) > maxPoints) invalid();
+  if (data.length !== 4 * Math.ceil(count * stride / 3)) invalid();
+  let raw;
+  try {
+    raw = atob(data);
+  } catch {
+    invalid();
+  }
+  if (raw.length !== count * stride) invalid();
+  const bytes = new Uint8Array(raw.length), view = new DataView(bytes.buffer);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  if (checksum(sizes, bytes) !== packed.checksum) invalid();
+  let offset = 0;
+  const segments = sizes.map((length) => Array.from({ length }, () => {
+    const point = {};
+    for (const field of gpsFields) {
+      const value = view.getFloat64(offset, true);
+      offset += 8;
+      if (!Number.isFinite(value)) invalid();
+      point[field] = value;
+    }
+    return point;
+  }));
+  return { ...mission, gpsTrack: { ...metadata, version: 1, segments } };
+}
+function unpackOpsRecord(record2) {
+  return record2?.kind === "ops" ? { ...record2, payload: unpackOps(record2.payload) } : record2;
+}
+
 // src/persistence-contract.mjs
 var PERSISTENCE_KINDS = Object.freeze(["profile", "dog", "track", "ops", "session-dog-link"]);
 var persistenceUuid = (value) => typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
@@ -161,6 +232,23 @@ function createProfileStore(initial = {}, { ownerId = null, storage = null } = {
   };
   return Object.freeze({
     persistenceWarning: () => warning,
+    getPhoto() {
+      try {
+        const value = key && storage?.getItem(key + ":photo");
+        return /^data:image\/jpeg;base64,[a-z0-9+/]+=*$/i.test(value || "") ? value : null;
+      } catch {
+        return null;
+      }
+    },
+    setPhoto(value) {
+      if (!key || !storage) throw Error("Stockage de la photo indisponible.");
+      if (value === null) {
+        storage.removeItem(key + ":photo");
+        return;
+      }
+      if (value.length > 12e4 || !/^data:image\/jpeg;base64,[a-z0-9+/]+=*$/i.test(value)) throw Error("Photo de profil invalide.");
+      storage.setItem(key + ":photo", value);
+    },
     restoreCloud(payload) {
       const validator = createProfileStore();
       validator.setAvatar(payload.avatar);
@@ -373,7 +461,7 @@ function createDogsStore({ dogs = demoDogs, ownerId = null, storage = null, idFa
         portrait: values.portrait || "silhouette",
         personalPhotoDataUrl: normalizePhotoDataUrl(values.personalPhotoDataUrl),
         notes: String(values.notes || "").trim() || null,
-        disciplines: Array.isArray(values.disciplines) ? [...values.disciplines] : [],
+        disciplines: Array.isArray(values.disciplines) ? [...values.disciplines] : ["tracking"],
         sessions: [],
         isDemonstration: !ownerId
       };
@@ -837,6 +925,20 @@ var OPERATIONAL_EVENT_TYPES = Object.freeze([
 
 // src/persistence-domain-adapters.mjs
 var pick = (value, keys) => Object.fromEntries(keys.filter((k) => Object.hasOwn(value, k)).map((k) => [k, structuredClone(value[k])]));
+function estimatedJsonbBytes(payload) {
+  const json = JSON.stringify(payload);
+  let bytes = new TextEncoder().encode(json).byteLength, inString = false;
+  for (let i = 0; i < json.length; i++) {
+    const c = json[i];
+    if (inString && c === "\\") {
+      i++;
+      continue;
+    }
+    if (c === '"') inString = !inString;
+    else if (!inString && (c === "," || c === ":")) bytes++;
+  }
+  return bytes;
+}
 function preparePersistenceCandidate({ kind, localId, value }, { ownerId = null } = {}) {
   if (typeof localId !== "string" || !localId || !value || typeof value !== "object" || Array.isArray(value)) throw Error("Source de sauvegarde invalide.");
   let payload;
@@ -856,8 +958,10 @@ function preparePersistenceCandidate({ kind, localId, value }, { ownerId = null 
     payload = { ...persistenceTrackDates(value), ...pick(normalized, ["name", "description", "category", "difficulty", "dogId", "notes", "source", "provenance", "fileName", "geometry", "copiedFrom", "trainingMemory"]) };
   } else if (kind === "ops") {
     if (value.kind !== "operational" || !OPERATIONAL_MISSION_STATUSES.includes(value.status)) throw Error("Dossier OPS invalide.");
-    if (value.gpsTrack && !validGpsPose(value.gpsTrack, "ops:" + localId, value.gpsOwnerId)) throw Error("GPS OPS invalide.");
+    const missionId = value.originalId || localId;
+    if (value.gpsTrack && !validGpsPose(value.gpsTrack, "ops:" + missionId, value.gpsOwnerId)) throw Error("GPS OPS invalide.");
     payload = normalizeOperationalMission(pick(value, ["retrospective", "id", "kind", "schemaVersion", "entryMode", "status", "trackingState", "dogId", "dog", "handler", "createdAt", "trackingStartedAt", "trackingStoppedAt", "trackingPausedMs", "trackingPausedAt", "trackingElapsedMs", "details", "person", "time", "places", "context", "olfactoryCorridor", "trace", "events", "journal", "gpsTrack", "gpsOwnerId", "pauseObservations", "dogEvaluation", "fieldEvaluation", "finalization", "weatherSnapshot", "startedAt", "fieldClosedAt", "completedAt", "archivedAt", "lastKnownPoint", "provenance", "traceMetadata", "dataQuality", "environment", "result", "sourceDevice", "gpxAttachment", "weatherDemo", "olfactoryCorridorEnabled"]));
+    payload.id = missionId;
     payload.consultationOnly = true;
     payload.requiresExplicitResume = ["active", "paused", "ready"].includes(value.trackingState);
   } else if (kind === "session-dog-link") {
@@ -867,7 +971,10 @@ function preparePersistenceCandidate({ kind, localId, value }, { ownerId = null 
   } else throw Error("Domaine de sauvegarde inconnu.");
   if (value.trainingMemory && ["track", "session-dog-link"].includes(kind)) payload.trainingMemory = normalizeTrainingMemory(value.trainingMemory, { ownerId: ownerId || value.trainingMemory.ownerId, dogId: value.dogId });
   const result = { kind, localId, payload };
-  if (new TextEncoder().encode(JSON.stringify(result)).byteLength + 512 > 2e5) throw Error("Dossier trop volumineux : original local conserv\xE9.");
+  const stored = kind === "ops" ? packOps(payload) : payload;
+  const bytes = new TextEncoder().encode(JSON.stringify({ ...result, payload: stored })).byteLength;
+  if (bytes + 512 > 5e6 || kind === "ops" && bytes > 275e4 && estimatedJsonbBytes(stored) > 55e5)
+    throw Error("Dossier trop volumineux pour la sauvegarde en ligne. Envoi suspendu sur cet appareil.");
   return result;
 }
 
@@ -899,7 +1006,7 @@ function createPersonalDataHandler({ authenticate, enabled, repositoryFor } = {}
       const chunks = [];
       let length = 0;
       const reader = request.body?.getReader();
-      if (Number(request.headers.get("content-length") || 0) > 2e5) {
+      if (Number(request.headers.get("content-length") || 0) > 55e5) {
         await reader?.cancel();
         fail3("Requ\xEAte trop volumineuse.", 413);
       }
@@ -907,7 +1014,7 @@ function createPersonalDataHandler({ authenticate, enabled, repositoryFor } = {}
         const chunk = await reader.read();
         if (chunk.done) break;
         length += chunk.value.byteLength;
-        if (length > 2e5) {
+        if (length > 55e5) {
           await reader.cancel();
           fail3("Requ\xEAte trop volumineuse.", 413);
         }
@@ -923,8 +1030,10 @@ function createPersonalDataHandler({ authenticate, enabled, repositoryFor } = {}
       try {
         body = JSON.parse(new TextDecoder().decode(bytes));
       } catch {
+        if (length > 2e5) fail3("Requ\xEAte trop volumineuse.", 413);
         fail3("Requ\xEAte invalide.");
       }
+      if (length > 2e5 && (body?.kind !== "ops" || body.operation !== "put")) fail3("Requ\xEAte trop volumineuse.", 413);
       const token = request.headers.get("authorization")?.match(/^Bearer (.+)$/i)?.[1];
       if (!token) fail3("Connexion requise.", 401);
       const user = await authenticate(token);
@@ -935,7 +1044,7 @@ function createPersonalDataHandler({ authenticate, enabled, repositoryFor } = {}
       const repository = repositoryFor(user.id);
       if (body.operation === "list") {
         if (body.cursor != null && !persistenceUuid(body.cursor)) fail3("Curseur invalide.");
-        return respond(await repository.list({ kind: body.kind, cursor: body.cursor ?? null }));
+        return respond(await repository.list({ kind: body.kind, cursor: body.cursor ?? null, stored: true }));
       }
       if (!persistenceUuid(body.id)) fail3("Identifiant invalide.");
       if (body.operation === "read") {
@@ -948,7 +1057,7 @@ function createPersonalDataHandler({ authenticate, enabled, repositoryFor } = {}
       let payload = {};
       if (body.operation === "put") {
         try {
-          payload = preparePersistenceCandidate({ kind: body.kind, localId: body.kind === "ops" ? body.payload?.id : body.id, value: body.payload }, { ownerId: user.id }).payload;
+          payload = preparePersistenceCandidate({ kind: body.kind, localId: body.kind === "ops" ? body.payload?.id : body.id, value: body.kind === "ops" ? unpackOps(body.payload) : body.payload }, { ownerId: user.id }).payload;
         } catch {
           fail3("Donn\xE9es de sauvegarde invalides.");
         }
@@ -977,14 +1086,14 @@ function createPersonalDataRepository(admin, ownerId) {
       if (c.kind === "ops" && prior?.payload?.retrospective) throw Object.assign(Error("Mettez \xE0 jour l\u2019application pour conserver l\u2019archive apr\xE8s intervention."), { status: 409 });
       if (c.kind === "session-dog-link" && prior?.payload?.searchOutcome) throw Object.assign(Error("Mettez \xE0 jour l\u2019application pour conserver le r\xE9sultat de recherche."), { status: 409 });
     }
-    return admin.rpc("v2_personal_commit", { p_owner: ownerId, p_kind: c.kind, p_id: c.id, p_expected: c.expectedRevision, p_command: c.commandId, p_operation: operation, p_payload: c.payload || {} }).then(unwrap);
+    return admin.rpc("v2_personal_commit", { p_owner: ownerId, p_kind: c.kind, p_id: c.id, p_expected: c.expectedRevision, p_command: c.commandId, p_operation: operation, p_payload: c.kind === "ops" ? packOps(c.payload || {}) : c.payload || {} }).then(unwrap);
   };
   return {
-    async list({ kind, cursor = null }) {
+    async list({ kind, cursor = null, stored = false }) {
       let query = admin.from("v2_personal_records").select(columns).eq("owner_id", ownerId).eq("kind", kind).order("id", { ascending: true });
       if (cursor) query = query.gt("id", cursor);
       const rows = unwrap(await query.limit(51));
-      return { records: rows.slice(0, 50).map(record), cursor: rows.length > 50 ? rows[49].id : null };
+      return { records: rows.slice(0, 50).map((row) => stored ? record(row) : unpackOpsRecord(record(row))), cursor: rows.length > 50 ? rows[49].id : null };
     },
     async read({ kind, id }) {
       const row = unwrap(await admin.from("v2_personal_records").select(columns).eq("owner_id", ownerId).eq("kind", kind).eq("id", id).maybeSingle());

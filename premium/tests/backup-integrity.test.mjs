@@ -100,8 +100,9 @@ test('OPS restores 50,000 points on another simulated device',()=>{
  const s=createOperationalMissionStore({storage:memory(),ownerId}),p=sample(50000).payload;
  const v=s.restoreCloud(record(p));assert.deepEqual(v.gpsTrack,p.gpsTrack);assert.ok(v.gpsNeedsResume);
 });
-test('OPS detects the JSONB size boundary before transfer',()=>{
- assert.throws(()=>sample(52000),/volumineux/);
+test('OPS checks the compact size before transfer',()=>{
+ assert.equal(sample(52000).payload.gpsTrack.segments[0].length,52000);
+ assert.throws(()=>sample(95000),/volumineux/);
 });
 test('a stale tab cannot replace a newer restored revision',()=>{
  const storage=memory(),first=createOperationalMissionStore({storage,ownerId}),second=createOperationalMissionStore({storage,ownerId});
@@ -174,3 +175,4 @@ test('OPS start, pause, resume, stop and restore on another device keep both GPS
  assert.equal(reload.trackingPausedMs,60000);assert.equal(reload.trackingElapsedMs,3000);
  assert.deepEqual(reload.journal,stopped.journal);
 });
+

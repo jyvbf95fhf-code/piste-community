@@ -1,3 +1,4 @@
+import {packOps,unpackOps,unpackOpsRecord} from './ops-gps-storage.mjs';
 import {normalizeRetrospective,retrospectiveMetrics} from './operational-retrospective.mjs';
 import {personalChanged} from './personal-change.mjs';
 import {sessionRemovalPolicy} from './session-removal.mjs';
@@ -122,7 +123,7 @@ export function createOperationalMissionStore({
         throw Error('Copie OPS incompatible. Données conservées.');
       seen.add(row.id);
     }
-    return saved.missions;
+    return saved.missions.map(unpackOps);
   }
   if(cloudKey&&storage)try{
     for(const row of readCloudCopies())records.set(row.id,normalizeOperationalMission(row));
@@ -134,7 +135,7 @@ export function createOperationalMissionStore({
     const saved=raw==null?null:JSON.parse(raw);
     if(raw!=null&&(saved?.version!==1||saved.ownerId!==ownerId||!Array.isArray(saved.missions)))throw Error();
     const seen=new Set();
-    if(saved?.version===1&&saved.ownerId===ownerId&&Array.isArray(saved.missions))for(const row of saved.missions){
+    if(saved?.version===1&&saved.ownerId===ownerId&&Array.isArray(saved.missions))for(const row of saved.missions.map(unpackOps)){
       if(!row||row.kind!=='operational'||row.ownerUserId!==ownerId||!OPERATIONAL_MISSION_STATUSES.includes(row.status)||!Number.isFinite(row.trackingPausedMs)||row.trackingPausedMs<0)continue;if(row.gpsTrack&&(row.gpsOwnerId!==ownerId||!validGpsPose(row.gpsTrack,'ops:'+(row.originalId||row.id),ownerId)))continue;
       const phases={ready:'before',active:'active',paused:'active',stopped:'finished'};
       if(row.gpsTrack&&phases[row.trackingState]!==row.gpsTrack.phase)continue;
@@ -154,7 +155,7 @@ export function createOperationalMissionStore({
 
     try{
       if(!storage)throw Error('Stockage indisponible');
-      const json=JSON.stringify({version:1,ownerId,missions});
+      const json=JSON.stringify({version:1,ownerId,missions:missions.map(packOps)});
       if(json!==lastSaved){
         // A second tab may have changed the envelope since we last read it.
         if((storage.getItem(persistenceKey)??null)!==lastSaved){
@@ -362,7 +363,7 @@ export function createOperationalMissionStore({
 
     restoreCloud(record){
       requireLocalStorageIntegrity();
-      const r=validatePersistenceRecord(record);if(r.kind!=='ops'||r.deletedAt||!ownerId)throw Error('Dossier distant indisponible.');if(cloudBlocked)throw Error(persistenceError);
+      const r=unpackOpsRecord(validatePersistenceRecord(record));if(r.kind!=='ops'||r.deletedAt||!ownerId)throw Error('Dossier distant indisponible.');if(cloudBlocked)throw Error(persistenceError);
       const copies=readCloudCopies();
       const saved=copies.find(row=>row.id==='cloud-'+r.id);
       if(saved&&saved.cloudRevision>r.revision)throw Error('Une version plus récente a déjà été restaurée.');
@@ -378,7 +379,7 @@ export function createOperationalMissionStore({
       const mission=normalizeOperationalMission({...r.payload,originalId:r.payload.originalId||r.payload.id,id:'cloud-'+r.id,cloudReadOnly:true,cloudId:r.id,cloudRevision:r.revision,ownerUserId:ownerId,gpsNeedsResume:true});
       if(!OPERATIONAL_MISSION_STATUSES.includes(mission.status))throw Error('Dossier OPS invalide.');const next=copies.filter(m=>m.id!==mission.id);next.push(mission);
       if(!storage)throw Error('Stockage local indisponible.');
-      try{storage.setItem(cloudKey,JSON.stringify({version:1,ownerId,missions:next}));}
+      try{storage.setItem(cloudKey,JSON.stringify({version:1,ownerId,missions:next.map(packOps)}));}
       catch(error){
         if(error.name==='QuotaExceededError')throw Error('Espace insuffisant pour restaurer cette OPS. Les copies précédentes sont conservées.');
         throw error;
@@ -432,7 +433,7 @@ export function createOperationalMissionStore({
         }
         if (previous.cloudReadOnly) {
           const otherCopies = copies.filter(row => row.id!==id);
-          storage.setItem(cloudKey, JSON.stringify({version: 1, ownerId, missions: otherCopies}));
+          storage.setItem(cloudKey, JSON.stringify({version: 1, ownerId, missions: otherCopies.map(packOps)}));
         }
         const reopened = snapshot(mission);
         if (persistenceError) throw Error(persistenceError);
@@ -440,7 +441,7 @@ export function createOperationalMissionStore({
       } catch (error) {
         records.set(id, previous);
         if (previous.cloudReadOnly) {
-          try { storage.setItem(cloudKey, JSON.stringify({version: 1, ownerId, missions: copies})); } catch {}
+          try { storage.setItem(cloudKey, JSON.stringify({version: 1, ownerId, missions: copies.map(packOps)})); } catch {}
         }
         throw error;
       }
