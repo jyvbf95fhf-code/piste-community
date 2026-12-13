@@ -32,7 +32,7 @@ export function packOps(mission){
 function invalid(){throw Error('Sauvegarde GPS OPS endommagée ou incompatible.');}
 export function unpackOps(mission){
  const gps=mission?.gpsTrack;
- if(!gps||gps.version===1&&!Object.hasOwn(gps,'packed'))return mission;
+ if(!gps||gps.version!==2&&!Object.hasOwn(gps,'packed'))return mission;
  const {packed,...metadata}=gps;
  if(gps.version!==2||!packed||Object.hasOwn(gps,'segments'))invalid();
  const {sizes,data}=packed;

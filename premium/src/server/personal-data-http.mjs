@@ -10,9 +10,11 @@ export function createPersonalDataHandler({authenticate,enabled,repositoryFor}={
   const respond=(body,status=200)=>new Response(JSON.stringify(body),{status,headers});
   try{
    if(!allowed)fail('Origine non autorisée.',403);if(request.method==='OPTIONS')return new Response(null,{status:204,headers});if(request.method!=='POST')fail('Méthode non autorisée.',405);
+   // Bound the stream before buffering. Verify the declared profile against the parsed command below.
+   const limit=request.headers.get('content-type')==='application/json; profile=ops'?5500000:200000;
    const chunks=[];let length=0;const reader=request.body?.getReader();
-   if(Number(request.headers.get('content-length')||0)>5500000){await reader?.cancel();fail('Requête trop volumineuse.',413);}
-   if(reader)for(;;){const chunk=await reader.read();if(chunk.done)break;length+=chunk.value.byteLength;if(length>5500000){await reader.cancel();fail('Requête trop volumineuse.',413);}chunks.push(chunk.value);}
+   if(Number(request.headers.get('content-length')||0)>limit){await reader?.cancel();fail('Requête trop volumineuse.',413);}
+   if(reader)for(;;){const chunk=await reader.read();if(chunk.done)break;length+=chunk.value.byteLength;if(length>limit){await reader.cancel();fail('Requête trop volumineuse.',413);}chunks.push(chunk.value);}
    const bytes=new Uint8Array(length);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}let body;try{body=JSON.parse(new TextDecoder().decode(bytes));}catch{if(length>200000)fail('Requête trop volumineuse.',413);fail('Requête invalide.');}
    if(length>200000&&(body?.kind!=='ops'||body.operation!=='put'))fail('Requête trop volumineuse.',413);
    const token=request.headers.get('authorization')?.match(/^Bearer (.+)$/i)?.[1];if(!token)fail('Connexion requise.',401);const user=await authenticate(token);if(!user?.id)fail('Connexion expirée.',401);if(!await enabled(user.id))fail('Compte non autorisé pour ce pilote.',403);

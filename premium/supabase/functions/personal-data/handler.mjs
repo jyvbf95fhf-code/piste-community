@@ -34,7 +34,7 @@ function invalid() {
 }
 function unpackOps(mission) {
   const gps = mission?.gpsTrack;
-  if (!gps || gps.version === 1 && !Object.hasOwn(gps, "packed")) return mission;
+  if (!gps || gps.version !== 2 && !Object.hasOwn(gps, "packed")) return mission;
   const { packed, ...metadata } = gps;
   if (gps.version !== 2 || !packed || Object.hasOwn(gps, "segments")) invalid();
   const { sizes, data } = packed;
@@ -1003,10 +1003,11 @@ function createPersonalDataHandler({ authenticate, enabled, repositoryFor } = {}
       if (!allowed) fail3("Origine non autoris\xE9e.", 403);
       if (request.method === "OPTIONS") return new Response(null, { status: 204, headers });
       if (request.method !== "POST") fail3("M\xE9thode non autoris\xE9e.", 405);
+      const limit = request.headers.get("content-type") === "application/json; profile=ops" ? 55e5 : 2e5;
       const chunks = [];
       let length = 0;
       const reader = request.body?.getReader();
-      if (Number(request.headers.get("content-length") || 0) > 55e5) {
+      if (Number(request.headers.get("content-length") || 0) > limit) {
         await reader?.cancel();
         fail3("Requ\xEAte trop volumineuse.", 413);
       }
@@ -1014,7 +1015,7 @@ function createPersonalDataHandler({ authenticate, enabled, repositoryFor } = {}
         const chunk = await reader.read();
         if (chunk.done) break;
         length += chunk.value.byteLength;
-        if (length > 55e5) {
+        if (length > limit) {
           await reader.cancel();
           fail3("Requ\xEAte trop volumineuse.", 413);
         }

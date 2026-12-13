@@ -1,3 +1,4 @@
+import {PGlite} from '@electric-sql/pglite';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {packOps,unpackOps} from '../src/ops-gps-storage.mjs';
@@ -30,18 +31,23 @@ function longMission(){
  mission.pauseObservations=[{durationMs:60000}];
  return mission;
 }
-test('12 h at 1 Hz with a pause survives local save, Edge, RPC, catalogue and another device',async()=>{
+test('12 h at 1 Hz with a pause survives local save, Edge, RPC, catalogue and another device',async t=>{
+ const db=new PGlite();t.after(()=>db.close());
+ await db.exec('create table backup(payload jsonb check(octet_length(payload::text)<=5500000))');
  const value=longMission(),first=device(),key='piste-v2-ops-gps:'+ownerId;
  first.storage.setItem(key,JSON.stringify({version:1,ownerId,missions:[packOps(value)]}));
  const local=first.open().get(value.id);
  assert.deepEqual(local.gpsTrack.segments,value.gpsTrack.segments);
  const c=preparePersistenceCandidate({kind:'ops',localId:value.id,value:local},{ownerId});
  assert.ok(Buffer.byteLength(JSON.stringify(c.payload))>5500000);
+ await assert.rejects(db.query('insert into backup values ($1::jsonb)',[JSON.stringify(c.payload)]),{code:'23514'});
  let saved,wire;
  const admin={
   async rpc(name,args){
    assert.equal(name,'v2_personal_commit');
-   saved={kind:'ops',id:args.p_id,revision:1,schemaVersion:1,updatedAt:new Date(origin).toISOString(),deletedAt:null,payload:JSON.parse(JSON.stringify(args.p_payload))};
+   const {rows:[{payload,bytes}]}=await db.query('insert into backup values ($1::jsonb) returning payload,octet_length(payload::text) as bytes',[JSON.stringify(args.p_payload)]);
+   console.log('OPS JSONB bytes',bytes);
+   saved={kind:'ops',id:args.p_id,revision:1,schemaVersion:1,updatedAt:new Date(origin).toISOString(),deletedAt:null,payload};
    return {data:saved};
   },
   from(){return {select(){return this;},eq(){return this;},order(){return this;},maybeSingle(){return {data:{...saved,schema_version:1,updated_at:saved.updatedAt,deleted_at:null}};},limit(){return {data:[this.maybeSingle().data]};}};}
@@ -68,6 +74,7 @@ test('12 h at 1 Hz with a pause survives local save, Edge, RPC, catalogue and an
  assert.equal(second.open().get(copy.id).cloudRevision,1);
 });
 test('OPS keeps short or extended GPS records intact and rejects damaged packed data',()=>{
+ const legacy={gpsTrack:{segments:[]}};assert.equal(unpackOps(legacy),legacy);
  const mission=longMission(),packed=packOps(mission),p=packed.gpsTrack.packed;
  assert.deepEqual(unpackOps(packed),mission);
  p.sizes=[21599,21601];assert.throws(()=>unpackOps(packed),/GPS/);
