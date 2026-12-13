@@ -78,7 +78,7 @@ test('rejected finish survives restart without automatic loops, explicit retry k
  }});
  await assert.rejects(open().endBroadcast('local',{completedMission:{trackingElapsedMs:51999}}),{status:400});
  const next=open();
- for(let i=0;i<5;i++)await next.syncMission({id:'local',ownerUserId:ownerId,status:'Terminée'},{share_live:true});
+ for(let i=0;i<5;i++)await next.syncMission({id:'local',kind:'operational',ownerUserId:ownerId,status:'Terminée'},{share_live:true});
  assert.deepEqual(sent,[51]);
  await next.endBroadcast('local');
  assert.deepEqual(sent,[51,51]);assert.equal(JSON.parse(raw).missions.local.observerFinishPending,null);

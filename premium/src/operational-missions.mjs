@@ -107,7 +107,7 @@ export function createOperationalMissionStore({
 } = {}) {
   const records = new Map();
   const persistenceKey=ownerId?'piste-v2-ops-gps:'+ownerId:null;
-  let retryNeeded=false,localBlocked=false,lastSaved=null,persistenceError='',cloudBlocked=false;
+  let retryNeeded=false,localBlocked=false,lastSaved=null,unconfirmedWrite=null,persistenceError='',cloudBlocked=false;
   const cloudKey=ownerId?'piste-v2-ops-cloud:'+ownerId:null;
   function readCloudCopies(){
     if(!storage)throw Error('Stockage local indisponible.');
@@ -156,6 +156,21 @@ export function createOperationalMissionStore({
     try{
       if(!storage)throw Error('Stockage indisponible');
       const json=JSON.stringify({version:1,ownerId,missions:missions.map(packOps)});
+      // A setItem can succeed while the following verification read fails.
+      // Only our exact pending envelope can advance the last confirmed snapshot.
+      if(unconfirmedWrite!==null){
+        const current=storage.getItem(persistenceKey)??null;
+        if(current===unconfirmedWrite){
+          lastSaved=current;
+          unconfirmedWrite=null;
+          personalChanged(ownerId);
+        }else if(current===lastSaved){
+          unconfirmedWrite=null;
+        }else{
+          persistenceError='Sauvegarde OPS modifiée dans un autre onglet. Modifications en mémoire uniquement. Gardez cette page ouverte.';
+          return;
+        }
+      }
       if(json!==lastSaved){
         // A second tab may have changed the envelope since we last read it.
         if((storage.getItem(persistenceKey)??null)!==lastSaved){
@@ -163,8 +178,10 @@ export function createOperationalMissionStore({
           return;
         }
         storage.setItem(persistenceKey,json);
+        unconfirmedWrite=json;
         if(storage.getItem(persistenceKey)!==json)throw Error('Écriture GPS non confirmée.');
         lastSaved=json;
+        unconfirmedWrite=null;
         personalChanged(ownerId);
       }
       persistenceError='';
