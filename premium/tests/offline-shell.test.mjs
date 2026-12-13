@@ -16,8 +16,9 @@ test('the waiting worker returns its own release notes without activating',()=>{
  vm.runInNewContext(readFileSync(new URL('../sw.js',import.meta.url),'utf8'),{self});
  let notes;
  handlers.message({data:{type:'PISTE_RELEASE_NOTES'},ports:[{postMessage(value){notes=value;}}],waitUntil(){assert.fail('reading notes must not activate the worker');}});
- assert.equal(notes.id,'track-creator-commune-objectives');
- assert.ok(notes.items.some(item=>item.includes('Menu → Aller à une commune')&&item.includes('Disponible pour tous')));
- assert.ok(notes.items.some(item=>item.includes('Tracé intelligent Premium')&&item.includes('Aléatoire')));
+ assert.ok(notes.items.some(item=>item.includes('Mettez à jour tous vos appareils entre deux séances')));
+ assert.equal(notes.id,'v2-fiabilite-20261213');
+ assert.ok(notes.items.some(item=>item.includes('OPS et Coaching')&&item.includes('coupure réseau')));
+ assert.ok(notes.items.some(item=>item.includes('longues pistes OPS')&&item.includes('précision des points GPS')));
  assert.equal(notes.action,undefined);
 });
