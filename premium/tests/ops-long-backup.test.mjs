@@ -61,6 +61,12 @@ test('12 h at 1 Hz with a pause survives local save, Edge, RPC, catalogue and an
  const written=await remote.put({...c,id,commandId:crypto.randomUUID(),expectedRevision:0});
  assert.ok(wire<2400000);assert.equal(saved.payload.gpsTrack.version,2);
  console.log('OPS bytes',Buffer.byteLength(JSON.stringify(c.payload)),wire,Buffer.byteLength(JSON.stringify(saved.payload)));
+ const legacy=async body=>{
+  const response=await handler(new Request('https://v2.invalid',{method:'POST',headers:{authorization:'Bearer test','content-type':'application/json'},body:JSON.stringify(body)}));
+  assert.equal(response.status,200);return response.json();
+ };
+ assert.deepEqual((await legacy({operation:'read',kind:'ops',id})).record.payload.gpsTrack,c.payload.gpsTrack);
+ assert.deepEqual((await legacy({operation:'list',kind:'ops'})).records[0].payload.gpsTrack,c.payload.gpsTrack);
  const read=await remote.read({kind:'ops',id});
  const history=createPisteHistoryClient({client,getOwnerId:()=>ownerId,request:async(_,init)=>Response.json({sessions:[],hidden:[],records:JSON.parse(init.body).domain==='ops'?[saved]:[]})});
  const second=device(),copy=second.open().restoreCloud(read);
@@ -82,4 +88,14 @@ test('OPS keeps short or extended GPS records intact and rejects damaged packed 
  p.sizes=[Number.MAX_SAFE_INTEGER];assert.throws(()=>unpackOps(packed),/GPS/);
  mission.gpsTrack.segments[0][0].altitude=245;assert.equal(packOps(mission),mission);
  mission.gpsTrack.segments=[];assert.equal(unpackOps(packOps(mission)),mission);
+});
+
+test('legacy JSON clients can still save dog photos above 200 kB',async()=>{
+ const personalPhotoDataUrl='data:image/png;base64,'+'A'.repeat(250000);
+ const handler=createPersonalDataHandler({authenticate:async()=>({id:ownerId}),enabled:async()=>true,
+  repositoryFor:()=>({put:async c=>({id:c.id,kind:c.kind,payload:c.payload,revision:1,schemaVersion:1,updatedAt:new Date(origin).toISOString(),deletedAt:null})})});
+ const body={operation:'put',kind:'dog',id:crypto.randomUUID(),commandId:crypto.randomUUID(),expectedRevision:0,payload:{name:'Nox',status:'active',personalPhotoDataUrl}};
+ const response=await handler(new Request('https://v2.invalid',{method:'POST',headers:{authorization:'Bearer test','content-type':'application/json'},body:JSON.stringify(body)}));
+ assert.equal(response.status,200);
+ assert.equal((await response.json()).record.payload.personalPhotoDataUrl,personalPhotoDataUrl);
 });

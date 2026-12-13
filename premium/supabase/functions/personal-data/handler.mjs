@@ -939,7 +939,7 @@ function estimatedJsonbBytes(payload) {
   }
   return bytes;
 }
-function preparePersistenceCandidate({ kind, localId, value }, { ownerId = null } = {}) {
+function preparePersistenceCandidate({ kind, localId, value }, { ownerId = null, serverWrite = false } = {}) {
   if (typeof localId !== "string" || !localId || !value || typeof value !== "object" || Array.isArray(value)) throw Error("Source de sauvegarde invalide.");
   let payload;
   if (kind === "profile") {
@@ -973,7 +973,7 @@ function preparePersistenceCandidate({ kind, localId, value }, { ownerId = null 
   const result = { kind, localId, payload };
   const stored = kind === "ops" ? packOps(payload) : payload;
   const bytes = new TextEncoder().encode(JSON.stringify({ ...result, payload: stored })).byteLength;
-  if (bytes + 512 > 5e6 || kind === "ops" && bytes > 275e4 && estimatedJsonbBytes(stored) > 55e5)
+  if (bytes + 512 > (serverWrite ? 55e5 : 5e6) || kind === "ops" && bytes > 275e4 && estimatedJsonbBytes(stored) > 55e5)
     throw Error("Dossier trop volumineux pour la sauvegarde en ligne. Envoi suspendu sur cet appareil.");
   return result;
 }
@@ -998,12 +998,17 @@ function createPersonalDataHandler({ authenticate, enabled, repositoryFor } = {}
   return async (request) => {
     const origin = request.headers.get("origin") || "", allowed = !origin || /^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin) || /^https:\/\/piste-community-v2-premium(?:-[a-z0-9-]+-mw2f59b8p2-4030s-projects)?\.vercel\.app$/.test(origin);
     const headers = { "Content-Type": "application/json", "Cache-Control": "no-store", "Vary": "Origin", ...origin && allowed ? { "Access-Control-Allow-Origin": origin } : {}, "Access-Control-Allow-Headers": "authorization,apikey,content-type,x-client-info", "Access-Control-Allow-Methods": "POST,OPTIONS" };
-    const respond = (body, status = 200) => new Response(JSON.stringify(body), { status, headers });
+    const type = request.headers.get("content-type") || "";
+    const compact = type === "application/json; profile=ops";
+    const respond = (body, status = 200) => {
+      if (!compact && body?.record?.kind === "ops") body = { ...body, record: unpackOpsRecord(body.record) };
+      return new Response(JSON.stringify(body), { status, headers });
+    };
     try {
       if (!allowed) fail3("Origine non autoris\xE9e.", 403);
       if (request.method === "OPTIONS") return new Response(null, { status: 204, headers });
       if (request.method !== "POST") fail3("M\xE9thode non autoris\xE9e.", 405);
-      const limit = request.headers.get("content-type") === "application/json; profile=ops" ? 55e5 : 2e5;
+      const limit = /^application\/json(?:;|$)/i.test(type) ? 55e5 : 2e5;
       const chunks = [];
       let length = 0;
       const reader = request.body?.getReader();
@@ -1034,7 +1039,7 @@ function createPersonalDataHandler({ authenticate, enabled, repositoryFor } = {}
         if (length > 2e5) fail3("Requ\xEAte trop volumineuse.", 413);
         fail3("Requ\xEAte invalide.");
       }
-      if (length > 2e5 && (body?.kind !== "ops" || body.operation !== "put")) fail3("Requ\xEAte trop volumineuse.", 413);
+      if (length > 2e5 && (!PERSISTENCE_KINDS.includes(body?.kind) || body.operation !== "put")) fail3("Requ\xEAte trop volumineuse.", 413);
       const token = request.headers.get("authorization")?.match(/^Bearer (.+)$/i)?.[1];
       if (!token) fail3("Connexion requise.", 401);
       const user = await authenticate(token);
@@ -1045,7 +1050,7 @@ function createPersonalDataHandler({ authenticate, enabled, repositoryFor } = {}
       const repository = repositoryFor(user.id);
       if (body.operation === "list") {
         if (body.cursor != null && !persistenceUuid(body.cursor)) fail3("Curseur invalide.");
-        return respond(await repository.list({ kind: body.kind, cursor: body.cursor ?? null, stored: true }));
+        return respond(await repository.list({ kind: body.kind, cursor: body.cursor ?? null, stored: compact }));
       }
       if (!persistenceUuid(body.id)) fail3("Identifiant invalide.");
       if (body.operation === "read") {
@@ -1058,7 +1063,7 @@ function createPersonalDataHandler({ authenticate, enabled, repositoryFor } = {}
       let payload = {};
       if (body.operation === "put") {
         try {
-          payload = preparePersistenceCandidate({ kind: body.kind, localId: body.kind === "ops" ? body.payload?.id : body.id, value: body.kind === "ops" ? unpackOps(body.payload) : body.payload }, { ownerId: user.id }).payload;
+          payload = preparePersistenceCandidate({ kind: body.kind, localId: body.kind === "ops" ? body.payload?.id : body.id, value: body.kind === "ops" ? unpackOps(body.payload) : body.payload }, { ownerId: user.id, serverWrite: true }).payload;
         } catch {
           fail3("Donn\xE9es de sauvegarde invalides.");
         }

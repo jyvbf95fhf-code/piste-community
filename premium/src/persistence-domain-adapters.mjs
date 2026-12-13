@@ -26,7 +26,7 @@ function estimatedJsonbBytes(payload){
  }
  return bytes;
 }
-export function preparePersistenceCandidate({kind,localId,value},{ownerId=null}={}){
+export function preparePersistenceCandidate({kind,localId,value},{ownerId=null,serverWrite=false}={}){
  if(typeof localId!=='string'||!localId||!value||typeof value!=='object'||Array.isArray(value))throw Error('Source de sauvegarde invalide.');let payload;
  if(kind==='profile'){const store=createProfileStore();store.setAvatar(value.avatar??'initials');store.setPrimaryDog(value.primary_dog_id??null);store.setPreferences(value.preferences||{});payload=store.snapshot();}
  else if(kind==='dog'){
@@ -49,7 +49,7 @@ export function preparePersistenceCandidate({kind,localId,value},{ownerId=null}=
  const result={kind,localId,payload};
  const stored=kind==='ops'?packOps(payload):payload;
  const bytes=new TextEncoder().encode(JSON.stringify({...result,payload:stored})).byteLength;
- if(bytes+512>5000000||kind==='ops'&&bytes>2750000&&estimatedJsonbBytes(stored)>5500000)
+ if(bytes+512>(serverWrite?5500000:5000000)||kind==='ops'&&bytes>2750000&&estimatedJsonbBytes(stored)>5500000)
   throw Error('Dossier trop volumineux pour la sauvegarde en ligne. Envoi suspendu sur cet appareil.');
  return result;
 }
