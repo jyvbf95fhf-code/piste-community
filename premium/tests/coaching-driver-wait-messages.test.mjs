@@ -1,3 +1,4 @@
+import {mountForms} from './coaching-app-fixture.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -30,6 +31,6 @@ for(const role of ['coach','traceur','observer'])test(`waiting reply refuses ${r
 test('actual Driver handler sends during preparation and preserves recording state',()=>{
  const {p,s,t}=fixture(),app=readFileSync(new URL('../src/app.mjs',import.meta.url),'utf8'),start=app.indexOf('function replyCoachingSearchMessage(');
  const c=createContext({tracer,preparationState:p,searchState:s,tracerState:t,searchUI:{messagesOpen:true,locked:false},render(){}});
- runInContext(app.slice(start,app.indexOf('function handleCoachingCoachMessages(',start)),c);
- c.replyCoachingSearchMessage('Bien reçu');assert.equal(c.searchState,s);assert.equal(c.tracerState.messages.at(-1).role,'Conducteur');assert.equal(c.searchUI.messagesOpen,true);
+ mountForms(c);
+ c.forms.replySearch('Bien reçu');assert.equal(c.searchState,s);assert.equal(c.tracerState.messages.at(-1).role,'Conducteur');assert.equal(c.searchUI.messagesOpen,true);
 });

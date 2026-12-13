@@ -25,7 +25,10 @@ export async function exportAccountData({admin,uid,capabilities,body,clock=Date.
   for(const row of rows.slice(0,50))shared.push(projectRemoteSession(row.state,uid,clock()));cursor=rows.length>50?rows[49].id:null;if(shared.length>5000)fail('Trop de sessions pour cet export.',413);
  }while(cursor);
  if(domain==='backup'){
-  const file=serialize({domain,format,records,now:new Date(clock()).toISOString()});const data=JSON.parse(file.content);data.coachingSessions=shared;file.content=JSON.stringify(data,null,2);if(new TextEncoder().encode(file.content).byteLength>10000000)fail('Sauvegarde trop volumineuse.',413);return file;
+  const file=serialize({domain,format,records,now:new Date(clock()).toISOString()});const data=JSON.parse(file.content);// The in-session rendezvous is for navigation only. A hidden pose must
+  // not be reconstructible from the first fix in an exported backup.
+  data.coachingSessions=shared.map(session=>session.pose==null && session.mode!=='normal'
+    ? {...session,departure:null} : session);file.content=JSON.stringify(data,null,2);if(new TextEncoder().encode(file.content).byteLength>10000000)fail('Sauvegarde trop volumineuse.',413);return file;
  }
  const byKind=kind=>records.filter(r=>r.kind===kind),dogs=byKind('dog').map(r=>({...r.payload,id:r.id,ownerId:uid}));
  const annotations=new Map(byKind('session-dog-link').map(r=>[r.payload.sessionId,r.payload]));

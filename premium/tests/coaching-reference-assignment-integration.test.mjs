@@ -1,3 +1,4 @@
+import {mountForms} from './coaching-app-fixture.mjs';
 import {isExitClosure,isCollectivelyClosed,canParticipate} from '../src/coaching-session-control.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -30,8 +31,7 @@ function application(draft=ready(),identity=user){
   trackLibrary:{list:()=>[reference()]},crypto:{randomUUID:()=>`simulation-integration-action-${++nextId}`},
   Date:class extends Date{constructor(...args){super(...(args.length?args:['2026-10-10T12:00:00.000Z']));}},
   window:{scrollY:0,scrollTo(){}},document:{querySelector:()=>null},newCoachingDraft:()=>coaching.createDraft(identity,dogs)});
- const start=app.indexOf('let coachingReferenceAssignment=');
- runInContext(start<0?'let coachingReferenceAssignment=null;':app.slice(start,app.indexOf('let tracerState=',start)),sandbox);
+ mountForms(sandbox);
  runInContext(app.slice(app.indexOf('function coachingActionContext('),app.indexOf('\nlet trackLibrary=')),sandbox);
  const renderStatements=app.slice(app.indexOf(' coachingDraft=coaching.syncPreparation('),app.indexOf(' const dogsRoute=resolveDogsRoute('));
  sandbox.render=()=>runInContext(renderStatements,sandbox);

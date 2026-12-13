@@ -130,13 +130,13 @@ test('learning dashboard links to a targeted proposal without mutating source st
  assert.match(controller.screen(`/jumolf/targeted/${recommended.id}`),/aucun itinéraire n’est calculé/);
  const originalFormData=globalThis.FormData;
  globalThis.FormData=class{get(name){return ({distance_km:'2.4',environment:'rural',track_age_minutes:'60',difficulty:'intermédiaire',left_turns:'3',right_turns:'3',surface_changes:'1',pollution:'faible à moyenne',area_type:'Secteur',target_area:'Nord',outcome:'concordant',note:'Observation du conducteur'})[name]??null;}};
- try{controller.handleSubmit({preventDefault(){},target:{closest:()=>({dataset:{jumolfForm:'targeted-plan',jumolfId:recommended.id}})}});}finally{globalThis.FormData=originalFormData;}
+ try{controller.handleSubmit({preventDefault(){},target:{closest:selector=>selector!=='[data-jumolf-form]'?null:({dataset:{jumolfForm:'targeted-plan',jumolfId:recommended.id}})}});}finally{globalThis.FormData=originalFormData;}
  assert.match(controller.screen(`/jumolf/targeted/${recommended.id}`),/Contraintes reçues en simulation/);
  assert.match(controller.screen(`/jumolf/targeted/${recommended.id}`),/value="2.4"/);
  const completeNode={dataset:{jumolfAction:'mark-targeted-completed',jumolfId:recommended.id}};controller.handleClick({target:{closest:()=>completeNode}});
  assert.match(controller.screen('/jumolf/progress'),/1 séance\(s\) ciblée\(s\) enregistrée\(s\)/);
  const restoreFormData=globalThis.FormData;globalThis.FormData=class{get(name){return ({outcome:'concordant',note:'Observation du conducteur'})[name]??null;}};
- try{for(let index=0;index<3;index++)controller.handleSubmit({preventDefault(){},target:{closest:()=>({dataset:{jumolfForm:'hypothesis-review',jumolfId:recommended.id}})}});}finally{globalThis.FormData=restoreFormData;}
+ try{for(let index=0;index<3;index++)controller.handleSubmit({preventDefault(){},target:{closest:selector=>selector!=='[data-jumolf-form]'?null:({dataset:{jumolfForm:'hypothesis-review',jumolfId:recommended.id}})}});}finally{globalThis.FormData=restoreFormData;}
  assert.match(controller.screen('/jumolf/progress'),/Hypothèse renforcée/);
  assert.match(controller.screen('/jumolf/progress'),/Données insuffisantes/);
  assert.deepEqual(store.snapshot(),before);

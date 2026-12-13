@@ -25,7 +25,8 @@ test('OPS wall display separates a declared pause from stale GPS and shows the s
  const pause=LiveDetailScreen({...base,state:'Pause',lastPositionAt:1000},{wide:true,now:17000});
  assert.match(pause,/live-observer-wide/);
  assert.match(pause,/En pause/);
- assert.match(pause,/Position GPS non actualisée/);
+ assert.doesNotMatch(pause,/Position GPS non actualisée/);
+ assert.match(LiveDetailScreen({...base,state:'En cours',lastPositionAt:1000},{wide:true,now:17000}),/Position GPS non actualisée/);
  assert.match(pause,/data-gps-follow-session="ops-1"/);
  assert.match(pause,/1 min 3 s/);
  const waiting=LiveDetailScreen({...base,ended:true,missionFinished:true},{wide:true});

@@ -46,7 +46,7 @@ test('recorded reader fits the whole real route and preserves cyan segments, D/A
  const layer=()=>({addTo(){return this;},on(){},clearLayers(){}});
  const L={map:()=>map,layerGroup:layer,tileLayer:layer,circle:layer,divIcon:x=>x,marker:(p,o)=>({addTo:()=>markers.push({p,o})}),polyline:(p,o)=>({addTo:()=>paths.push({p,o})}),circleMarker:(p,o)=>({addTo:()=>events.push({p,o})})};
  try{mountGpsMaps({document:{querySelectorAll:()=>[element]},L});assert.equal(bounds.length,4);assert.equal(paths.length,2);assert.ok(paths.every(p=>p.o.color==='#62c6e5'));
- assert.deepEqual(markers.map(x=>x.o.title),['Départ','Arrivée']);assert.deepEqual(markers[0].p,[48.29,7.39]);assert.deepEqual(markers[1].p,[48.29,7.393]);
+ assert.deepEqual(markers.map(x=>x.o.title),['Départ','Arrivée','Conducteur · dernière position GPS reçue']);assert.deepEqual(markers[0].p,[48.29,7.39]);assert.deepEqual(markers[1].p,[48.29,7.393]);
  assert.ok(events.some(x=>x.p[1]===7.391&&x.o.radius===5));
  }finally{destroyGpsMaps();}
 });

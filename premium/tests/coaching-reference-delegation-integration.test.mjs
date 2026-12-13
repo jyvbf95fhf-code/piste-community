@@ -1,3 +1,4 @@
+import {mountForms} from './coaching-app-fixture.mjs';
 import {isExitClosure,isCollectivelyClosed,canParticipate} from '../src/coaching-session-control.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -33,8 +34,7 @@ function application(d=draft()){
   crypto:{randomUUID:()=>`simulation-creator-uuid-${++sequence}`},Date:class extends Date{constructor(...args){super(...(args.length?args:['2026-10-10T13:00:00.000Z']));}},
   Toast:message=>{c.notice=message;},ConfirmationDialog:options=>{c.dialog=options;},trackLibrary:{list:()=>[reference()]}});
  c.auth={getSession:()=>({user:c.authUser})};
- const start=app.indexOf('let coachingReferenceAssignment=');
- runInContext(app.slice(start,app.indexOf('let tracerState=',start)),c);
+ mountForms(c);
  runInContext(app.slice(app.indexOf('function coachingActionContext('),app.indexOf('\nlet trackLibrary=')),c);
  c.render=()=>{};
  runInContext(`(function(){const action='create';${app.slice(app.indexOf("  if(action==='create')"),app.indexOf("  if(action==='restart')"))}})()`,c);
@@ -49,8 +49,7 @@ function application(d=draft()){
    const dataset={sessionId:state?.sessionId,referenceId:context?.references[0]?.id,revision:String(state?.references[reference().id]?.revision??0),...patch};
    c.event={preventDefault(){},target:{matches:selector=>selector==='[data-reference-assignment]',dataset,elements:{beneficiary:{value:patch.beneficiary??c.coachingDraft.session?.roles.traceur}}}};
    c.dialog=null;
-   const start=app.indexOf(" if(event.target.matches('[data-reference-assignment]'))");
-   if(start>=0)runInContext(`(function(){${app.slice(start,app.indexOf('\n',start))}})()`,c);
+   c.forms.submitReference(c.event);
    return c.dialog;
   },
   confirm(){assert.ok(c.dialog,'The real application submit handler must open explicit confirmation');c.dialog.onConfirm();},
@@ -64,8 +63,7 @@ function delegationSubmit(a,type='grant',patch={}){
  const v=delegationView(a),record=v?.records.find(d=>d.status==='active');
  a.c.event={preventDefault(){},target:{matches:s=>s==='[data-reference-delegation]',dataset:{command:type,sessionId:v?.sessionId,revision:String(v?.revision??0),delegationId:record?.id,...patch},elements:{beneficiary:{value:patch.beneficiary??(type==='revoke'?record?.beneficiaryParticipantId:'camille')}}}};
  a.c.dialog=null;
- const start=app.indexOf(" if(event.target.matches('[data-reference-delegation]'))");
- if(start>=0)runInContext(`(function(){${app.slice(start,app.indexOf('\n',start))}})()`,a.c);
+ a.c.forms.submitReference(a.c.event);
  return a.c.dialog;
 }
 const ledger=a=>a.assignment.state.delegationLedger;

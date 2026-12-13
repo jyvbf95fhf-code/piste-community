@@ -19,12 +19,14 @@ test('production adapters and content policy remain confined to V2 and declared 
   if(!file.endsWith('.mjs'))continue;const source=await readFile(new URL('../src/'+file,import.meta.url),'utf8');
   for(const [,name] of source.matchAll(/from ['"]([^'"]+)['"]/g)){assert.match(name,/^\.\/[a-z0-9_./-]+\.mjs$/i,file);assert.ok(!name.includes('..'),file+' must not import V1 outside Premium');}
   for(const url of source.matchAll(/https:\/\/([a-z0-9]+)\.supabase\.co/g))assert.equal(url[1],'shnwqdkiapgcftbnhilh',file);
-  assert.doesNotMatch(source,/navigator\.mediaDevices|navigator\.contacts|document\.cookie\s*=/,file);
+  if(file!=='field-media.mjs')assert.doesNotMatch(source,/navigator\.mediaDevices/,file);
+  assert.doesNotMatch(source,/navigator\.contacts|document\.cookie\s*=/,file);
  }
  const html=await readFile(new URL('../index.html',import.meta.url),'utf8');const csp=html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)[1];
  const connect=csp.match(/connect-src ([^;]+)/)[1].split(' ');
- assert.deepEqual(connect,["'self'",'https://shnwqdkiapgcftbnhilh.supabase.co','wss://shnwqdkiapgcftbnhilh.supabase.co','https://api.open-meteo.com','https://data.geopf.fr','https://geo.api.gouv.fr']);
- assert.match(csp,/script-src 'self';/);assert.match(csp,/object-src 'none';/);assert.match(csp,/img-src 'self' data: https:\/\/tile\.openstreetmap\.org https:\/\/data\.geopf\.fr;/);
- assert.doesNotMatch(csp,/\*|'unsafe-eval'|'unsafe-inline'/);assert.match(html,/referrer" content="strict-origin-when-cross-origin/);
+ assert.deepEqual(connect,["'self'","wss://*.livekit.cloud","https://*.livekit.cloud",'https://shnwqdkiapgcftbnhilh.supabase.co','wss://shnwqdkiapgcftbnhilh.supabase.co','https://api.open-meteo.com','https://data.geopf.fr','https://geo.api.gouv.fr']);
+ assert.match(csp,/script-src 'self';/);assert.match(csp,/object-src 'none';/);assert.match(csp,/img-src 'self' data: blob: https:\/\/tile\.openstreetmap\.org https:\/\/data\.geopf\.fr;/);
+ assert.match(csp,/media-src 'self' blob:;/);
+ assert.doesNotMatch(csp.replace('wss://*.livekit.cloud https://*.livekit.cloud',''),/\*|'unsafe-eval'|'unsafe-inline'/);assert.match(html,/referrer" content="strict-origin-when-cross-origin/);
 });
 test('les chaînes de composants sont échappées',()=>assert.equal(escapeHTML('<script>"&'), '&lt;script&gt;&quot;&amp;'));

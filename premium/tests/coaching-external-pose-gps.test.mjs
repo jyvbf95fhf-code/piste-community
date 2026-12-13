@@ -19,7 +19,7 @@ test('driver records real pose fixes, finishes, declares external ready and ente
   controller.activate();assert.equal(c.tracer.gpsPose.actorId,c.preparation.viewerId);
   assert.match(TracerScreen(c.tracer,c.preparation,{allowGps:true}),/data-tracer="start"[^>]*>/);
   c.tracer=advanceTracer(c.tracer,c.preparation,'start',{now:()=>now});c.search=syncSession(c.search,c.preparation,c.tracer,{now:()=>now});
-  fix({timestamp:now,coords:{latitude:48.1,longitude:7,accuracy:5}});now+=5000;fix({timestamp:now,coords:{latitude:48.101,longitude:7,accuracy:5}});
+  fix({timestamp:now,coords:{latitude:48.1,longitude:7,accuracy:5}});now+=12000;fix({timestamp:now,coords:{latitude:48.101,longitude:7,accuracy:5}});
   assert.ok(c.tracer.gpsPose.distanceM>100);assert.equal(c.tracer.segments.length,0);assert.throws(()=>advanceTracer(c.tracer,c.preparation,'progress'));
   now+=5000;c.tracer=advanceTracer(c.tracer,c.preparation,'finish',{now:()=>now});controller.reconcile();assert.ok(cleared>0);
   c.search=syncSession(c.search,c.preparation,c.tracer,{now:()=>now});assert.ok(c.search.track_finished_at);
@@ -28,6 +28,6 @@ test('driver records real pose fixes, finishes, declares external ready and ente
   c.preparation=markExternalTraceurInPlace(c.preparation,c.tracer);c.search=syncSession(c.search,c.preparation,c.tracer);
   assert.equal(c.search.phase,'SEARCH_READY');assert.equal(canUseDriverGps(c),true);
   const v=debriefView({...c.search,phase:'DEBRIEF'},c.preparation,c.tracer);
-  assert.equal(v.summary.layingProvenance,'gps');assert.equal(v.summary.layingSeconds,10);assert.equal(v.map.gpsPose.actorId,c.preparation.viewerId);assert.match(v.map.poseRecorder,/Conducteur/);assert.equal(v.map.externalTraceurPosition,null);
+  assert.equal(v.summary.layingProvenance,'gps');assert.equal(v.summary.layingSeconds,17);assert.equal(v.map.gpsPose.actorId,c.preparation.viewerId);assert.match(v.map.poseRecorder,/Conducteur/);assert.equal(v.map.externalTraceurPosition,null);
  }finally{controller.destroy();}
 });

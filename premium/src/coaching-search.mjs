@@ -9,7 +9,7 @@ const poseFixture=[[{x:70,y:242},{x:91,y:210},{x:131,y:192},{x:180,y:162},{x:223
 const clone=x=>structuredClone(x);
 const validPoint=p=>Number.isFinite(p?.x)&&Number.isFinite(p?.y);
 export function createSearch(){return {phase:'PREPARATION',searchTrackingState:'stopped',searchPausedAt:null,searchTotalPausedMs:0,searchPauseIntervals:[],seconds:0,distance:0,cursor:0,segments:[],segmentTrackingStates:[],gap:false,resumed:false,simulatedPhase:false,fixturePose:false,layingSegments:[]};}
-export {syncSession as syncSearch} from './coaching-session-flow.mjs';
+export {syncSession as syncSearch} from './coaching-phase-events.mjs';
 export function simulateSearch(s,patch){
  const next=clone(s);
  if(patch.phase!==undefined){if(!Object.hasOwn(searchPhases,patch.phase))throw Error('Phase mock inconnue');next.phase=patch.phase;next.simulatedPhase=true;}

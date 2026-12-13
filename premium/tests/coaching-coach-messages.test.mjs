@@ -1,3 +1,4 @@
+import {mountForms} from './coaching-app-fixture.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -52,16 +53,14 @@ test('Coach panel escapes text and preserves Double blind map masking',()=>{
  assert.doesNotMatch(CoachScreen({...s,phase:'ARCHIVED'},p,t,{messagesOpen:true}),/data-coach-reply/);
 });
 function application(){
- const app=readFileSync(new URL('../src/app.mjs',import.meta.url),'utf8'),start=app.indexOf('function handleCoachingCoachMessages(');
- assert.ok(start>=0,'Coach application handler missing');
  const p=fixture(),ctx=createContext({tracer,preparationState:p,searchState:createSearch(),tracerState:tracer.createTracer(),preparationUI:{},location:{pathname:'/coaching/session'},render(){}});
- runInContext(app.slice(start,app.indexOf('function confirmCoachingArchiveAction(',start)),ctx);return ctx;
+ mountForms(ctx);return ctx;
 }
 test('actual Coach handler requires open panel and matching session and author',()=>{
  const c=application(),control={dataset:{coachMessage:'open',sessionId:c.preparationState.session.id,authorId:c.preparationState.viewerId}};
- c.handleCoachingCoachMessages(control);assert.equal(c.preparationUI.messagesOpen,true);
- control.dataset.coachMessage='reply';c.handleCoachingCoachMessages(control,'Bien reçu');assert.equal(c.tracerState.messages.at(-1).role,'Coach');
- const before=c.tracerState;control.dataset.sessionId='stale';c.handleCoachingCoachMessages(control,'Hello');assert.equal(c.tracerState,before);
+ c.forms.clickCoach(control);assert.equal(c.preparationUI.messagesOpen,true);
+ control.dataset.coachMessage='reply';c.forms.submitSession({preventDefault(){},target:{...control,matches:s=>s==='[data-coach-reply]',elements:{reply:{value:'Bien reçu'}}}});assert.equal(c.tracerState.messages.at(-1).role,'Coach');
+ const before=c.tracerState;control.dataset.sessionId='stale';c.forms.submitSession({preventDefault(){},target:{...control,matches:s=>s==='[data-coach-reply]',elements:{reply:{value:'Hello'}}}});assert.equal(c.tracerState,before);
 });
 for(const reason of ['closed','role','phase','author','route'])test(`actual Coach handler rejects ${reason}`,()=>{
  const c=application(),control={dataset:{coachMessage:'reply',sessionId:c.preparationState.session.id,authorId:c.preparationState.viewerId}};c.preparationUI.messagesOpen=true;
@@ -70,7 +69,7 @@ for(const reason of ['closed','role','phase','author','route'])test(`actual Coac
  if(reason==='phase')c.searchState.phase='ARCHIVED';
  if(reason==='author')control.dataset.authorId='other';
  if(reason==='route')c.location.pathname='/sessions/old';
- const before=c.tracerState;c.handleCoachingCoachMessages(control,'Hello');assert.equal(c.tracerState,before);assert.ok(c.preparationUI.messageNotice);
+ const before=c.tracerState;c.forms.submitSession({preventDefault(){},target:{...control,matches:s=>s==='[data-coach-reply]',elements:{reply:{value:'Hello'}}}});assert.equal(c.tracerState,before);assert.ok(c.preparationUI.messageNotice);
 });
 test('actual click and submit listeners connect the Coach panel and message form',()=>{
  const app=readFileSync(new URL('../src/app.mjs',import.meta.url),'utf8'),c=application(),dataset={sessionId:c.preparationState.session.id,authorId:c.preparationState.viewerId};
@@ -80,8 +79,8 @@ test('actual click and submit listeners connect the Coach panel and message form
  runInContext('(function(){'+app.slice(start,app.indexOf(" const coachControl=",start))+'})()',c);
  assert.equal(c.preparationUI.messagesOpen,true);
  c.event={preventDefault(){},target:{matches(selector){return selector==='[data-coach-reply]';},dataset,elements:{reply:{value:'J’arrive'}}}};
- start=app.indexOf(" if(event.target.matches('[data-coach-reply]'))");assert.ok(start>=0);
- runInContext('(function(){'+app.slice(start,app.indexOf(" if(event.target.matches('[data-search-reply]'))",start))+'})()',c);
+ assert.ok(app.includes('if(coachingForms.submitSession(event))return;'));
+ runInContext('coachingForms.submitSession(event)',c);
  assert.equal(c.tracerState.messages.at(-1).text,'J’arrive');assert.equal(c.tracerState.messages.at(-1).participantId,dataset.authorId);
 });
 test('messages refuse a Coach whose session designation has changed',()=>{
