@@ -81,9 +81,10 @@ import {visibleGpsPoseForDriver,searchGpsActiveMs} from './coaching-driver-gps-m
 import {createTracerGpsController,canUseTracerGps,ownsTracerGps} from './coaching-gps-controller.mjs';
 import {mountGpsMaps,refreshGpsScreen,refreshLocalGpsBanner,centerGpsMap,GpsPoseReport} from './coaching-gps-screen.mjs';
 import {openCoachingHelp} from './coaching-help.mjs';
-import {sessionControlView,applySessionControl,isExitClosure,isCollectivelyClosed,canParticipate} from './coaching-session-control.mjs';
-import {persistSessionExit,resolveSessionExitActor,createExitConfirmation,confirmExitCommand} from './coaching-session-exit-controller.mjs';
-import {SessionExitMenu,ExitConfirmationMarkup} from './coaching-session-exit-screen.mjs';
+import {isExitClosure,isCollectivelyClosed,canParticipate} from './coaching-session-control.mjs';
+import {resolveSessionExitActor} from './coaching-session-exit-controller.mjs';
+import {createCoachingExitActions} from './coaching-exit-actions.mjs';
+import {mountCoachingPanelKeys} from './coaching-panel-keys.mjs';
 import {coachingClosureView} from './coaching-closure-view.mjs';
 import {CoachingClosureScreen} from './coaching-closure-screen.mjs';
 import { AppShell, Toast, ConfirmationDialog, SessionCard, EmptyState, escapeHTML } from './components.mjs';
@@ -782,11 +783,11 @@ function showCoachingPreparationWarning(){
  coachingPreparationShownNotice=coachingPreparationNotice;
 }
 
-let exitEpoch=0,exitRoute='',exitDialog=null,exitSavePending=false,normalCoachingBeforeQa=null;
+let exitRoute='',exitSavePending=false,normalCoachingBeforeQa=null;
 function exitSnapshot(){return {session:preparationState.session,draft:coachingDraft,preparationState,tracerState,searchState,referenceAssignment:coachingReferenceAssignment,terrainOpen,searchLocked:!!searchUI.locked};}
 function exitActor(){return qaInitialized?{participantId:preparationState?.viewerId}:resolveSessionExitActor(coachingDraft,currentUser);}
 function cleanupCoachingExit(){
- exitEpoch++;exitDialog?.close();exitDialog=null;
+ exitActions.invalidate();
  searchUnlockController?.cancel();searchUnlockController=null;searchUnlockPointerId=null;
  if(gpsChronoInterval)clearInterval(gpsChronoInterval);
  gpsChronoInterval=null;
@@ -794,35 +795,34 @@ function cleanupCoachingExit(){
  tracerUI={};searchUI={};preparationUI={simulatorOpen:false,feedback:''};
 }
 function applyExitSnapshot(n){preparationState=n.preparationState;tracerState=n.tracerState;searchState=n.searchState;if(!qaInitialized)coachingDraft=n.draft;}
-function submitSessionExit(action){
- if(!preparationState||!['/coaching/session','/qa/coaching'].includes(location.pathname)||searchUI.locked)return;
- if(action==='home'){cleanupCoachingExit();history.pushState({},'','/');render(true);return;}
- if(action==='retry'){
-  try{const snapshot=exitSnapshot(),entry=snapshot.session.control.actions.at(-1),{authorParticipantId,...command}=entry;
-   const result=persistSessionExit({snapshot,actor:exitActor(),command,ownerId:currentUser.user_id,sessionStore:coachingPreparationStorage,historyStorage:coachingHistoryStorage,records:sessionCatalog.list()});
-   exitSavePending=!result.ok;coachingPreparationNotice=result.ok?'':'Sauvegarde incomplète : les données restent conservées en mémoire. Réessayez sans recharger.';coachingHistoryNotice='';render();
-  }catch(error){Toast(error.message);}return;
- }
- const actor=exitActor();if(!actor)return;
- const snapshot=exitSnapshot(),view=sessionControlView(snapshot,actor);
- if(!view[{cancel:'canCancel',interrupt:'canInterrupt',leave:'canLeave'}[action]]){Toast('Cette sortie n’est pas autorisée.');return;}
- const request=createExitConfirmation(snapshot,actor,action,exitEpoch),dialog=document.createElement('dialog');exitDialog?.close();exitDialog=dialog;dialog.innerHTML=ExitConfirmationMarkup(action);document.body.append(dialog);
- dialog.querySelector('[data-exit-cancel]').onclick=()=>dialog.close();
- dialog.addEventListener('close',()=>{dialog.remove();if(exitDialog===dialog)exitDialog=null;});
- dialog.querySelector('[data-exit-confirm]').onclick=()=>{
-  try{
-   if(!['/coaching/session','/qa/coaching'].includes(location.pathname)||searchUI.locked)throw Error('Déverrouillez le même écran avant de confirmer.');
-   const snapshot=exitSnapshot(),actor=exitActor(),command=confirmExitCommand(request,snapshot,actor,exitEpoch,{actionId:crypto.randomUUID(),occurredAt:new Date().toISOString(),reason:dialog.querySelector('[data-exit-reason]').value.trim()});
-   const result=qaInitialized?{ok:true,snapshot:applySessionControl(snapshot,actor,command)}:persistSessionExit({snapshot,actor,command,ownerId:currentUser.user_id,sessionStore:coachingPreparationStorage,historyStorage:coachingHistoryStorage,records:sessionCatalog.list()});
-   if(result.reason==='conflict'&&!result.applied){Toast('Session modifiée dans un autre onglet. Arrêt refusé ; rechargez pour consulter le dernier état.');dialog.close();return;}
-   applyExitSnapshot(result.snapshot);cleanupCoachingExit();exitSavePending=!result.ok;
-   coachingPreparationNotice=result.ok?'':'Sauvegarde incomplète : les données restent en mémoire. Réessayez sans recharger.';coachingHistoryNotice='';
-   render(true);
-  }catch(error){dialog.close();Toast(error.message);}
- };
- dialog.showModal();
-}
-function renderSessionExitMenu(){return SessionExitMenu(sessionControlView(exitSnapshot(),exitActor()),{locked:!!searchUI.locked});}
+const exitActions = createCoachingExitActions({
+  document, route: () => location.pathname, ready: () => !!preparationState,
+  locked: () => searchUI.locked, snapshot: exitSnapshot, actor: exitActor,
+  isQa: () => qaInitialized, notify: Toast,
+  storage: () => ({
+    ownerId: currentUser.user_id, sessionStore: coachingPreparationStorage,
+    historyStorage: coachingHistoryStorage, records: sessionCatalog.list()
+  }),
+  home() {
+    cleanupCoachingExit();
+    history.pushState({}, '', '/');
+    render(true);
+  },
+  apply(next) {
+    applyExitSnapshot(next);
+    cleanupCoachingExit();
+  },
+  reportSave(ok, retry) {
+    exitSavePending = !ok;
+    coachingPreparationNotice = ok ? '' : retry
+      ? 'Sauvegarde incomplète : les données restent conservées en mémoire. Réessayez sans recharger.'
+      : 'Sauvegarde incomplète : les données restent en mémoire. Réessayez sans recharger.';
+    coachingHistoryNotice = '';
+    if (retry) render();
+    else render(true);
+  }
+});
+
 
 const newTrackUI=()=>({view:'list',selectedId:null,fileId:null,name:'',notice:'',error:''});
 let trackUI=newTrackUI();
@@ -1070,7 +1070,7 @@ function render(focus=false) {
  const consultation=resolveConsultationRoute(route);
  if(route!==scientificEntry)history.replaceState({},'',`${route}${location.search}${location.hash}`);
  currentUser=auth.getSession().user;
- if(exitRoute!==route){exitEpoch++;exitDialog?.close();exitDialog=null;searchUnlockController?.cancel();searchUnlockController=null;exitRoute=route;}
+ if(exitRoute!==route){exitActions.invalidate();searchUnlockController?.cancel();searchUnlockController=null;exitRoute=route;}
  if(qaInitialized&&route!=='/qa/coaching'&&normalCoachingBeforeQa){const n=normalCoachingBeforeQa;coachingDraft=n.draft;preparationState=n.preparationState;tracerState=n.tracerState;searchState=n.searchState;terrainOpen=n.terrainOpen;coachingReferenceAssignment=n.referenceAssignment;tracerUI=n.tracerUI;searchUI=n.searchUI;preparationUI=n.preparationUI;exitSavePending=n.exitSavePending;normalCoachingBeforeQa=null;qaInitialized=false;}
  restoreCoachingHistoryForUser();
  restoreCoachingPreparationForUser();
@@ -1454,7 +1454,7 @@ function opsOwnerControls(id,projection){
 function renderPreparation(){
  const content=renderPreparationContent();
  if(!preparationState)return content;
- return content.replace('</header>',renderSessionExitMenu()+'</header>');
+ return content.replace('</header>',exitActions.menu()+'</header>');
 }
 function renderPreparationContent(){
  if(!preparationState)return `<section class="coaching-flow prep-flow" data-coaching-no-current-session>${EmptyState('Aucune session en cours','La session courante n’est plus en mémoire. Vos sessions terminées et archivées sauvegardées sur cet appareil restent accessibles dans Sessions.','route')}<a class="button button-gold" href="/sessions">Voir mes sessions</a></section>`;
@@ -1706,7 +1706,7 @@ document.addEventListener('click',async event=>{
   if(action==='delete')ConfirmationDialog({title:'Supprimer ce tracé mock ?',description:'Le tracé préparé sera retiré de la bibliothèque de cette visite.',onConfirm:()=>{trackLibrary.remove(id);history.pushState({},'','/tracks');render(true);}});
   return;
  }
- const exitControl=event.target.closest('[data-session-exit]');if(exitControl){submitSessionExit(exitControl.dataset.sessionExit);return;}
+ const exitControl=event.target.closest('[data-session-exit]');if(exitControl){exitActions.submit(exitControl.dataset.sessionExit);return;}
  const qaReset=event.target.closest('[data-qa-reset]');
  if(qaReset){resetCoachingQa(qaMode,qaScenario);render(true);return;}
  const qaScenarioButton=event.target.closest('[data-qa-scenario]');
@@ -2306,13 +2306,8 @@ function showMockInvitation() {
  document.body.append(dialog);dialog.showModal();
 }
 
-document.addEventListener('keydown',event=>{if(!document.querySelector('.tracer-terrain'))return;if(event.key==='Escape'&&(tracerUI.messagesOpen||tracerUI.devOpen)){const wasDev=tracerUI.devOpen;tracerUI.messagesOpen=false;tracerUI.devOpen=false;render();document.querySelector(wasDev?'[data-tracer="dev"]':'[data-tracer="messages"]')?.focus();}if(event.key==='Tab'&&(tracerUI.messagesOpen||tracerUI.devOpen)){const panel=document.querySelector(tracerUI.messagesOpen?'.tracer-sheet':'.tracer-dev'),nodes=[...panel.querySelectorAll('button,input,select')],first=nodes[0],last=nodes.at(-1);if(!panel.contains(document.activeElement)){event.preventDefault();(event.shiftKey?last:first).focus();return;}if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}}});
-
-// Conducteur modal focus stays within its own cockpit, independently of Traceur UI.
-document.addEventListener('keydown',event=>{
- const panel=document.querySelector(searchUI.confirmFinish?'.search-confirm':searchUI.devOpen?'.search-dev':'.search-no-dialog');if(!panel)return;
- if(event.key==='Escape'){const finish=searchUI.confirmFinish;searchUI.confirmFinish=false;searchUI.devOpen=false;render();document.querySelector(finish?'[data-search="finish"]':'[data-search="dev"]')?.focus();}
- if(event.key==='Tab'){const ns=[...panel.querySelectorAll('button:not([disabled]),input,select')],first=ns[0],last=ns.at(-1);if(!panel.contains(document.activeElement)){event.preventDefault();(event.shiftKey?last:first)?.focus();}else if(event.shiftKey&&document.activeElement===first){event.preventDefault();last?.focus();}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus();}}
+mountCoachingPanelKeys({
+  document, getTracer: () => tracerUI, getSearch: () => searchUI, render
 });
 
 document.addEventListener('keydown',event=>{if(event.key!=='Escape')return;const panel=document.querySelector('[data-creator-panel][open]');if(panel){event.preventDefault();panel.open=false;panel.querySelector('summary')?.focus();}});
