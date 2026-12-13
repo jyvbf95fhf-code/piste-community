@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "revision": "08999176fff24df6",
+  "revision": "80ca527d6ff30d09",
   "files": [
     "/index.html",
     "/src/account-analysis-sources.mjs",
@@ -59,6 +59,7 @@
     "/src/coaching-corridor-review.mjs",
     "/src/coaching-corridor-weather.mjs",
     "/src/coaching-corridor.css",
+    "/src/coaching-debrief-actions.mjs",
     "/src/coaching-debrief-screen.mjs",
     "/src/coaching-driver-gps-controller.mjs",
     "/src/coaching-driver-gps-model.mjs",
@@ -109,6 +110,7 @@
     "/src/coaching-session-exit-controller.mjs",
     "/src/coaching-session-exit-screen.mjs",
     "/src/coaching-session-flow.mjs",
+    "/src/coaching-session-forms.mjs",
     "/src/coaching-session-screen.mjs",
     "/src/coaching-shared-cockpit.mjs",
     "/src/coaching-shared-debrief.mjs",
@@ -392,5 +394,5 @@
     "/src/vendor/supabase-client.mjs",
     "/src/web-push-client.mjs"
   ],
-  "bytes": 7196686
+  "bytes": 7199078
 }

@@ -108,10 +108,10 @@ import * as tracer from './coaching-tracer.mjs';
 import {TracerScreen} from './coaching-tracer-screen.mjs';
 import * as search from './coaching-search.mjs';
 import {SearchScreen} from './coaching-search-screen.mjs';
-import {syncSession,advanceSessionSearch,markExternalTraceurInPlace,returnSelfTraceToStart,trackAgeSeconds,formatTrackAge,archivePermissionView,setArchivePermission,saveDriverDebriefNote,saveCoachDebriefNote} from './coaching-session-flow.mjs';
+import {syncSession,advanceSessionSearch,markExternalTraceurInPlace,returnSelfTraceToStart,trackAgeSeconds,formatTrackAge} from './coaching-session-flow.mjs';
 import {CoachScreen,ObserverScreen,SessionNotice} from './coaching-session-screen.mjs';
 import {DebriefScreen} from './coaching-debrief-screen.mjs';
-import {archiveSession} from './coaching-session-flow.mjs';
+import {createCoachingSessionForms} from './coaching-session-forms.mjs';
 import {createCoachingQa,selectQaPerspective,nextQaAction,qaScenarioOptions} from './coaching-qa.mjs';
 import {CoachingQaPanel} from './coaching-qa-screen.mjs';
 import { createDogsStore, resolveDogsRoute } from './dogs.mjs';
@@ -538,38 +538,23 @@ function confirmCoachingTracerReference(form){
   render();
  }});
 }
-function saveCoachingDriverDebriefNote(form,role='driver'){
- try{
-  if(!['/coaching/session','/qa/coaching'].includes(location.pathname)||!preparationState||form.dataset.sessionId!==preparationState.session.id||form.dataset.authorId!==preparationState.viewerId)throw Error('Note refusée : ce formulaire ne correspond plus à la session active.');
-  searchState=(role==='coach'?saveCoachDebriefNote:saveDriverDebriefNote)(searchState,preparationState,{sessionId:form.dataset.sessionId,expectedRevision:Number(form.dataset.revision),text:form.elements.note.value});
-  debriefUI={...debriefUI,noteDraft:undefined,notice:'Note enregistrée pour cette visite.'};
- }catch(error){debriefUI={...debriefUI,noteDraft:{sessionId:form.dataset.sessionId,authorId:form.dataset.authorId,role,text:form.elements.note.value},notice:error.message};}
- render();
-}
-function replyCoachingSearchMessage(text){
- try{
-  if(searchUI.locked||!searchUI.messagesOpen||!preparationState)throw Error('Ouvrez les messages sur l’écran déverrouillé pour répondre.');
-  tracerState=tracer.replySearchMock(tracerState,preparationState,searchState,text);searchUI.notice='';
- }catch(error){searchUI.notice=error.message;}
- render();
-}
-function handleCoachingCoachMessages(control,text=''){
- try{
-  const request=control.dataset;
-  if(!['/coaching/session','/qa/coaching'].includes(location.pathname)||!preparationState||request.sessionId!==preparationState.session.id||request.authorId!==preparationState.viewerId||!tracer.canCoachMessage(preparationState,searchState))throw Error('Messagerie refusée : la session, la fonction ou la phase a changé.');
-  if(request.coachMessage==='open'){tracerState=tracer.readMessages(tracerState,preparationState);preparationUI={...preparationUI,messagesOpen:true,messageNotice:''};}
-  else if(request.coachMessage==='close')preparationUI={...preparationUI,messagesOpen:false,messageNotice:''};
-  else if(request.coachMessage==='reply'){if(!preparationUI.messagesOpen)throw Error('Ouvrez les messages pour répondre.');tracerState=tracer.replyCoachMock(tracerState,preparationState,searchState,text);preparationUI.messageNotice='';}
-  else throw Error('Commande de messagerie inconnue.');
- }catch(error){preparationUI.messageNotice=error.message;}
- render();
-}
-function confirmCoachingArchiveAction(control){
- const request={action:control.dataset.debrief,sessionId:control.dataset.sessionId,revision:Number(control.dataset.revision),beneficiaryParticipantId:control.dataset.beneficiaryId,viewerId:preparationState?.viewerId,viewerRole:preparationState?preparation.preparationView(preparationState).role:null};
- const compatible=()=>{if(!preparationState||preparationState.session.id!==request.sessionId||preparationState.viewerId!==request.viewerId||preparation.preparationView(preparationState).role!==request.viewerRole)return false;const v=archivePermissionView(searchState,preparationState);return v.revision===request.revision&&(request.action==='archive'?v.canArchive:['grant-archive','revoke-archive'].includes(request.action)&&v.canManageArchive&&v.beneficiaryParticipantId===request.beneficiaryParticipantId&&(request.action==='grant-archive'?v.status!=='active':v.status==='active'));};
- if(!compatible()){searchUI.notice='Confirmation refusée : les droits ou la session ont changé.';render();return;}
- ConfirmationDialog({title:request.action==='archive'?'Archiver cette session ?':request.action==='grant-archive'?'Autoriser le Coach à archiver ?':'Retirer cette autorisation ?',description:request.action==='archive'?'Le débrief sera clôturé et la session restera en lecture seule. Simulation locale uniquement.':'Cette autorisation concerne uniquement l’archivage de cette session après son débrief. Simulation locale uniquement.',onConfirm:()=>{try{if(!compatible())throw Error('Confirmation expirée : les droits ou la session ont changé.');searchState=request.action==='archive'?archiveSession(searchState,preparationState):setArchivePermission(searchState,preparationState,{type:request.action==='grant-archive'?'grant':'revoke',sessionId:request.sessionId,beneficiaryParticipantId:request.beneficiaryParticipantId,expectedRevision:request.revision,actionId:crypto.randomUUID(),occurredAt:new Date().toISOString()});searchUI.notice='';}catch(error){searchUI.notice=error.message;}render(true);}});
-}
+const coachingForms = createCoachingSessionForms({
+  read: () => ({
+    route: location.pathname, preparation: preparationState, search: searchState,
+    tracer: tracerState, preparationUI, searchUI, tracerUI, debriefUI
+  }),
+  setSearch: next => { searchState = next; },
+  setTracer: next => { tracerState = next; },
+  setDebriefUI: next => { debriefUI = next; },
+  setPreparationUI: next => { preparationUI = next; },
+  render, confirmDialog: ConfirmationDialog,
+  focus: selector => document.querySelector(selector)?.focus(),
+  references: {
+    response: confirmCoachingReferenceResponse, assignment: confirmCoachingReferenceAssignment,
+    delegation: confirmCoachingReferenceDelegation, tracer: confirmCoachingTracerReference
+  }
+});
+
 function initializeCoachingReferenceAssignment(){
  const session=coachingDraft.session,creation=coachingDraft.sessionCreation;
  const validId=value=>typeof value==='string'&&value.length>0&&value.trim()===value;
@@ -1719,9 +1704,9 @@ document.addEventListener('click',async event=>{
  if(debriefTab&&/^\/sessions\/[^/]+\/debrief$/.test(location.pathname)){const url=new URL(location.href);url.searchParams.set('tab',debriefTab.dataset.debriefTab);history.pushState({},'',url.pathname+url.search);render(true);return;}
  if(debriefTab&&preparationState){debriefUI={...debriefUI,tab:debriefTab.dataset.debriefTab};render();document.querySelector(`[data-debrief-tab="${debriefUI.tab}"]`)?.focus();return;}
  const debriefAction=event.target.closest('[data-debrief]');
- if(debriefAction&&preparationState){confirmCoachingArchiveAction(debriefAction);return;}
+ if(debriefAction&&preparationState){coachingForms.archive(debriefAction);return;}
  const coachMessage=event.target.closest('[data-coach-message]');
- if(coachMessage){handleCoachingCoachMessages(coachMessage,coachMessage.dataset.text||'');if(preparationUI.messagesOpen)document.querySelector('#coach-reply')?.focus();return;}
+ if(coachMessage){coachingForms.clickCoach(coachMessage);return;}
  const coachControl=event.target.closest('[data-coach-search]');
  if(coachControl&&preparationState){try{const action=coachControl.dataset.coachSearch;if(!['pause','resume'].includes(action))throw Error('Commande Coach inconnue.');searchState=advanceSessionSearch(searchState,preparationState,action);}catch(error){searchUI.notice=error.message;}render(true);return;}
  const searchControl=event.target.closest('[data-search]');
@@ -1742,7 +1727,7 @@ document.addEventListener('click',async event=>{
    else if(action==='lock-screen'){searchUI={...searchUI,locked:true,messagesOpen:false};}
    else if(action==='unlock'&&event.detail===0){searchUI={...searchUI,locked:false};}
    else if(action==='messages'){tracerState=tracer.readMessages(tracerState,preparationState);searchUI={...searchUI,messagesOpen:true};}
-   else if(action==='reply'){replyCoachingSearchMessage(searchControl.dataset.text);return;}
+   else if(action==='reply'){coachingForms.replySearch(searchControl.dataset.text);return;}
    else if(action==='close-messages')searchUI={...searchUI,messagesOpen:false};
    else if(action==='cancel-finish')searchUI.confirmFinish=false;
    else if(action==='confirm-finish'){if(!searchUI.confirmFinish)throw Error('Confirmation requise.');searchState=advanceSessionSearch(searchState,preparationState,'finish');searchUI.confirmFinish=false;}
@@ -2093,9 +2078,7 @@ document.addEventListener('submit',async event=>{
  if(event.target.matches('[data-ops-event-form]')){event.preventDefault();const c=operationalGpsContext();try{if(!ownsOperationalGps(c))throw Error('Repère réservé à votre mission GPS.');const fix=opsGps.view().lastFix;operationalStore.addGpsEvent(c.mission.id,{type:event.target.elements.type.value,note:event.target.elements.note.value,position:fix?{timestamp:fix.timestamp,coords:fix}:null});operationalUI={...operationalUI,notice:'Repère enregistré.'};}catch(error){operationalUI={...operationalUI,notice:error.message};}render();return;}
  if(event.target.matches('[data-ops-time-form]')){event.preventDefault();const c=operationalGpsContext();try{if(!ownsOperationalGps(c))throw Error('Mission GPS non autorisée.');const raw=event.target.elements.disappearanceAt.value,value=raw?new Date(raw).toISOString():null;operationalStore.updateDetails(c.mission.id,{disappearanceAt:value});render();}catch(error){Toast(error.message);}return;}
 
- if(event.target.matches('[data-reference-response]')){event.preventDefault();confirmCoachingReferenceResponse(event.target);return;}
- if(event.target.matches('[data-reference-assignment]')){event.preventDefault();confirmCoachingReferenceAssignment(event.target);return;}
- if(event.target.matches('[data-reference-delegation]')){event.preventDefault();confirmCoachingReferenceDelegation(event.target);return;}
+ if(coachingForms.submitReference(event))return;
  if(profileController.handleSubmit(event))return;
  if(dataExportController.handleSubmit(event))return;
  if(adminController.handleSubmit(event))return;
@@ -2104,12 +2087,7 @@ document.addEventListener('submit',async event=>{
  if(scientificController.handleSubmit(event))return;
  if(jumolfController.handleSubmit(event))return;
  if(communityController.handleSubmit(event))return;
- if(event.target.matches('[data-tracer-reference]')){event.preventDefault();confirmCoachingTracerReference(event.target);return;}
- if(event.target.matches('[data-coach-debrief-note]')){event.preventDefault();saveCoachingDriverDebriefNote(event.target,'coach');return;}
- if(event.target.matches('[data-driver-debrief-note]')){event.preventDefault();saveCoachingDriverDebriefNote(event.target);return;}
- if(event.target.matches('[data-coach-reply]')){event.preventDefault();handleCoachingCoachMessages({dataset:{...event.target.dataset,coachMessage:'reply'}},event.target.elements.reply.value);document.querySelector('#coach-reply')?.focus();return;}
- if(event.target.matches('[data-search-reply]')){event.preventDefault();replyCoachingSearchMessage(event.target.elements.reply.value);document.querySelector('#search-reply')?.focus();return;}
- if(event.target.matches('[data-tracer-reply]')){event.preventDefault();try{tracerState=tracer.replyMock(tracerState,event.target.elements.reply.value,preparationState);}catch(error){tracerUI.notice=error.message;}render();document.querySelector('#tracer-reply')?.focus();return;}
+ if(coachingForms.submitSession(event))return;
 
  const afterForm=event.target.closest('form[data-operational-after-form]');
  if(afterForm){
