@@ -38,3 +38,31 @@ test('consolidated screens preserve canonical source links and avoid a mock sess
 test('revoked session is removed without deleting its local dog association',()=>{const index=api.createSharedSessionIndex({ownerId:'a'});index.accept(p());index.linkDog('s',{id:'d'});index.forget('s');assert.equal(index.get('s'),null);assert.equal(index.dogId('s'),'d');});
 test('an earlier list response cannot restore a session revoked meanwhile',async()=>{const index=api.createSharedSessionIndex({ownerId:'a'});index.accept(p());let resolve;const pending=index.refresh(()=>new Promise(r=>resolve=r));index.forget('s');resolve([p()]);await pending;assert.equal(index.get('s'),null);});
 test('explicit restored dog association overrides a source-device dogRef',()=>{const index=api.createSharedSessionIndex({ownerId:'a'});index.accept(p({dogRef:{ownerId:'a',id:'old-device-dog'}}));assert.equal(index.dogId('s'),'old-device-dog');index.linkDog('s',{id:'restored-cloud-dog'});assert.equal(index.dogId('s'),'restored-cloud-dog');});
+
+const quotaOutcomeA={code:'oriented_not_found',context:'search',updatedAt:'2026-12-14T18:46:00.000Z'};
+const quotaOutcomeB={code:'positive',context:'search',updatedAt:'2026-12-14T18:47:00.000Z'};
+function quotaDisk(){const s=disk();s.setItem=()=>{throw Object.assign(Error('The quota has been exceeded.'),{name:'QuotaExceededError'});};return s;}
+function fallbackDisk(){const states=new Map();return {async update(key,mutate){const value=mutate(structuredClone(states.get(key)));states.set(key,structuredClone(value));return structuredClone(value);}};}
+test('quota fallback is durable, eligible for cloud sync and isolated by owner',async()=>{
+ const storage=quotaDisk(),db=fallbackDisk(),id='ops:test';
+ const make=ownerId=>api.createSharedSessionIndex({ownerId,storage,outcomeFallback:api.createOutcomeQuotaFallback(ownerId,db)});
+ const a=make('a');assert.equal(await a.saveOutcome(id,quotaOutcomeA),'indexeddb');assert.deepEqual(a.annotations(),[{sessionId:id,searchOutcome:quotaOutcomeA}]);a.dispose();
+ const reload=make('a');await reload.ready();assert.deepEqual(reload.outcome(id),quotaOutcomeA);
+ assert.equal(await reload.saveOutcome(id,quotaOutcomeB),'indexeddb');reload.dispose();
+ const again=make('a');await again.ready();assert.deepEqual(again.outcome(id),quotaOutcomeB);
+ const b=make('b');await b.ready();assert.equal(b.outcome(id),null);
+});
+test('quota fallback does not report success when IndexedDB fails',async()=>{
+ const a=api.createSharedSessionIndex({ownerId:'a',storage:quotaDisk(),outcomeFallback:{load:async()=>[],save:async()=>{throw Error('disk full');}}});
+ await assert.rejects(a.saveOutcome('ops:test',quotaOutcomeA),/Sauvegarde de secours/);assert.equal(a.outcome('ops:test'),null);
+});
+test('quota fallback preserves an external localStorage revision',async()=>{
+ const storage=disk(),db=fallbackDisk(),a=api.createSharedSessionIndex({ownerId:'a',storage,outcomeFallback:api.createOutcomeQuotaFallback('a',db)});
+ await a.ready();storage.setItem('piste-v2-session-dogs:a',JSON.stringify({version:1,ownerId:'a',links:{}}));
+ await assert.rejects(a.saveOutcome('ops:test',quotaOutcomeA),/autre onglet/);assert.equal(a.outcome('ops:test'),null);
+});
+test('quota fallback checks the persisted revision across two tabs',async()=>{
+ const storage=quotaDisk(),db=fallbackDisk(),make=()=>api.createSharedSessionIndex({ownerId:'a',storage,outcomeFallback:api.createOutcomeQuotaFallback('a',db)});
+ const a=make(),b=make();await Promise.all([a.ready(),b.ready()]);await a.saveOutcome('ops:test',quotaOutcomeA);
+ await assert.rejects(b.saveOutcome('ops:test',quotaOutcomeB),/autre onglet/);assert.equal(b.outcome('ops:test'),null);
+});

@@ -436,7 +436,7 @@ async function restorePersonalRecord(record,known,resolveDog,ownerId,beforeCommi
   if(r.kind==='track')return trackLibrary.restoreCloud(r,known||'track-cloud-'+r.id).id;
   if(r.kind==='ops'){if(r.payload.dog)r.payload.dog.id=r.payload.dogId;return operationalStore.restoreCloud(r).id;}
   if(r.kind==='profile'){profileStore.restoreCloud(r.payload);return 'self';}
-  if(r.kind==='session-dog-link'){const p=sharedIndex.get(r.payload.sessionId);if(!p&&(r.payload.dogId||r.payload.trainingMemory))throw Error('Ouvrez d’abord la session Coaching autorisée, puis restaurez son association.');if(r.payload.dogId)sharedIndex.linkDog(p.id,dogsStore.get(r.payload.dogId));if(r.payload.trainingMemory)sharedIndex.linkTraining(p.id,r.payload.trainingMemory);if(r.payload.searchOutcome)sharedIndex.restoreAnnotation(r.payload);return r.payload.sessionId;}
+  if(r.kind==='session-dog-link'){const p=sharedIndex.get(r.payload.sessionId);if(!p&&(r.payload.dogId||r.payload.trainingMemory))throw Error('Ouvrez d’abord la session Coaching autorisée, puis restaurez son association.');if(r.payload.dogId)sharedIndex.linkDog(p.id,dogsStore.get(r.payload.dogId));if(r.payload.trainingMemory)sharedIndex.linkTraining(p.id,r.payload.trainingMemory);if(r.payload.searchOutcome)await sharedIndex.saveOutcome(r.payload.sessionId,r.payload.searchOutcome);return r.payload.sessionId;}
 }
 function personalCloudForUser(){if(personalCloud?.ownerId===currentUser?.user_id)return personalCloud.controller;personalCloud?.controller.dispose();const ownerId=currentUser?.user_id;if(!ownerId)return null;
  const controller=createPersonalCloudController({ownerId,client:accountClient,render:()=>render(),getSources:personalSources,restoreRecord:(r,k,d)=>restorePersonalRecord(r,k,d,ownerId)});personalCloud={ownerId,controller};return controller;
@@ -2327,13 +2327,14 @@ mountSyncLifecycle({
 const markPersonalFormDirty=event=>{const form=event.target.closest?.('form[data-dog-form],form[data-profile-form],form[data-track-editor-form]');if(form)form.dataset.syncDirty='true';};
 document.addEventListener('input',markPersonalFormDirty);document.addEventListener('change',markPersonalFormDirty);
 
-document.addEventListener('submit',event=>{
+document.addEventListener('submit',async event=>{
  const form=event.target.closest('[data-search-outcome-form]');if(!form)return;event.preventDefault();
- const c=outcomeContext(form.dataset.domain,form.dataset.sessionId);
- try{if(!c?.editable)throw Error('Cette recherche n’est plus modifiable pour ce compte.');const data=new FormData(form),value=normalizeSearchOutcome({code:data.get('code'),context:data.get('context'),updatedAt:new Date().toISOString()});sharedIndex.setOutcome(c.key,value);if(form.dataset.domain==='ops'&&data.has('shareLiveOutcome')){
+ if(form.dataset.outcomeBusy)return;form.dataset.outcomeBusy='true';
+ const c=outcomeContext(form.dataset.domain,form.dataset.sessionId),index=sharedIndex,owner=currentUser?.user_id;
+ try{if(!c?.editable)throw Error('Cette recherche n’est plus modifiable pour ce compte.');const data=new FormData(form),value=normalizeSearchOutcome({code:data.get('code'),context:data.get('context'),updatedAt:new Date().toISOString()});await index.saveOutcome(c.key,value);if(index!==sharedIndex||owner!==currentUser?.user_id)throw Error('Compte changé.');if(form.dataset.domain==='ops'&&data.has('shareLiveOutcome')){
  const outcome=value.context==='search'?value.code:value.context;
  if(outcome!=='unreported')void opsLiveRemote?.publishOutcome(c.key.slice(4),outcome).then(()=>Toast('Résultat affiché dans le Live OPS.')).catch(()=>Toast('Résultat personnel enregistré. Le partage Live a échoué.'));
- }const panel=form.closest('[data-outcome-panel]');if(panel)panel.outerHTML=outcomePanel(form.dataset.domain,form.dataset.sessionId);const badge=document.querySelector('.session-dossier>.sessions-heading [data-search-outcome]');if(badge)badge.outerHTML=OutcomeBadge(value);const reportBadge=document.querySelector('.dossier-report [data-search-outcome]');if(reportBadge)reportBadge.outerHTML=OutcomeBadge(value);accountAuto?.schedule({changed:true});Toast('Résultat enregistré · synchronisation avec votre compte.');}catch(error){Toast(error.message);}
+ }const panel=form.closest('[data-outcome-panel]');if(panel)panel.outerHTML=outcomePanel(form.dataset.domain,form.dataset.sessionId);const badge=document.querySelector('.session-dossier>.sessions-heading [data-search-outcome]');if(badge)badge.outerHTML=OutcomeBadge(value);const reportBadge=document.querySelector('.dossier-report [data-search-outcome]');if(reportBadge)reportBadge.outerHTML=OutcomeBadge(value);accountAuto?.schedule({changed:true});Toast('Résultat enregistré · synchronisation avec votre compte.');}catch(error){Toast(error.message);}finally{delete form.dataset.outcomeBusy;}
 });
 
 document.addEventListener('change',event=>{const form=event.target.closest('[data-search-outcome-form]');if(form)form.dataset.syncDirty='true';});
