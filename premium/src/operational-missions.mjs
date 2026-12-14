@@ -361,6 +361,21 @@ export function createOperationalMissionStore({
       records.delete(id);return {ok:true};
     },
 
+    // The server archive is authoritative; keep the same local route identity.
+    // On quota failure the old disk envelope remains untouched and the archive
+    // remains visible in memory, so it can be recovered again on the next sync.
+    restoreArchivedLocal(record,id){
+      requireLocalStorageIntegrity();
+      const r=unpackOpsRecord(validatePersistenceRecord(record)),previous=records.get(id);
+      if(!ownerId||!previous||previous.ownerUserId!==ownerId||previous.cloudReadOnly||r.kind!=='ops'||r.deletedAt||r.payload.kind!=='operational'||r.payload.status!=='Archivée'||r.payload.trackingState!=='stopped')throw Error('Archive OPS incompatible.');
+      const sourceId=r.payload.originalId||r.payload.id;
+      if(sourceId!==(previous.originalId||previous.id)||previous.cloudId&&previous.cloudId!==r.id)throw Error('Identité OPS incompatible.');
+      if(r.payload.gpsTrack&&(r.payload.gpsOwnerId!==ownerId||!validGpsPose(r.payload.gpsTrack,'ops:'+sourceId,ownerId)||r.payload.gpsTrack.phase!=='finished'))throw Error('Tracé GPS incompatible.');
+      const mission=normalizeOperationalMission({...r.payload,id,originalId:sourceId,ownerUserId:ownerId,cloudReadOnly:false,cloudId:r.id,cloudRevision:r.revision,gpsNeedsResume:false});
+      records.set(id,mission);
+      persist();
+      return readSnapshot(mission);
+    },
     restoreCloud(record){
       requireLocalStorageIntegrity();
       const r=unpackOpsRecord(validatePersistenceRecord(record));if(r.kind!=='ops'||r.deletedAt||!ownerId)throw Error('Dossier distant indisponible.');if(cloudBlocked)throw Error(persistenceError);

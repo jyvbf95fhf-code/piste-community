@@ -434,7 +434,7 @@ async function restorePersonalRecord(record,known,resolveDog,ownerId,beforeCommi
   beforeCommit();
   if(r.kind==='dog')return dogsStore.restoreCloud(r,known||r.id).id;
   if(r.kind==='track')return trackLibrary.restoreCloud(r,known||'track-cloud-'+r.id).id;
-  if(r.kind==='ops'){if(r.payload.dog)r.payload.dog.id=r.payload.dogId;return operationalStore.restoreCloud(r).id;}
+  if(r.kind==='ops'){if(r.payload.dog)r.payload.dog.id=r.payload.dogId;const local=known&&operationalStore.get(known);if(local&&!local.cloudReadOnly&&r.payload.status==='Archivée'&&r.payload.trackingState==='stopped'){const restored=operationalStore.restoreArchivedLocal(r,known);opsGps.reconcile();return restored.id;}return operationalStore.restoreCloud(r).id;}
   if(r.kind==='profile'){profileStore.restoreCloud(r.payload);return 'self';}
   if(r.kind==='session-dog-link'){const p=sharedIndex.get(r.payload.sessionId);if(!p&&(r.payload.dogId||r.payload.trainingMemory))throw Error('Ouvrez d’abord la session Coaching autorisée, puis restaurez son association.');if(r.payload.dogId)sharedIndex.linkDog(p.id,dogsStore.get(r.payload.dogId));if(r.payload.trainingMemory)sharedIndex.linkTraining(p.id,r.payload.trainingMemory);if(r.payload.searchOutcome)await sharedIndex.saveOutcome(r.payload.sessionId,r.payload.searchOutcome);return r.payload.sessionId;}
 }
@@ -443,7 +443,9 @@ function personalCloudForUser(){if(personalCloud?.ownerId===currentUser?.user_id
 }
 function personalHasLocal(kind,id){if(kind==='profile')return true;if(kind==='dog')return !!dogsStore.get(id);if(kind==='track')return trackLibrary.list().some(t=>t.id===id);if(kind==='ops')return !!operationalStore.get(id);return !!sharedIndex?.get(id)||!!sharedIndex?.outcome(id);}
 function personalCanRestore(record,localId){
- if(document.querySelector('[data-sync-dirty="true"],[data-gps-live]')||location.pathname==='/track-builder'&&trackEditor.draft?.dirty)return false;
+ if(document.querySelector('[data-sync-dirty="true"]')||location.pathname==='/track-builder'&&trackEditor.draft?.dirty)return false;
+ const local=record.kind==='ops'&&localId&&operationalStore.get(localId);if(local&&!local.cloudReadOnly&&record.payload.status==='Archivée'&&record.payload.trackingState==='stopped'&&(local.originalId||local.id)===(record.payload.originalId||record.payload.id))return true;
+ if(document.querySelector('[data-gps-live]'))return false;
  if(record.kind==='session-dog-link'&&(record.payload.dogId||record.payload.trainingMemory)&&!sharedIndex?.get(record.payload.sessionId))return false;
  if(record.kind==='ops'&&localId&&operationalStore.get(localId)&&!operationalStore.get(localId).cloudReadOnly)return false;
  return true;

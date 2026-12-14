@@ -9,6 +9,26 @@ const key=c=>JSON.stringify([c.kind,c.localId]);
 const identity=r=>r.kind+':'+r.id;
 const demonstration=(kind,id,value={})=>value.isDemonstration===true||value.synthetic===true||value.demo===true||value.dataOrigin==='demo'||kind==='dog'&&isProtectedDog({...value,id})||['ops','session-dog-link'].includes(kind)&&isProtectedSessionId(value.sessionId||value.cloudId||id);
 const defaults=fingerprint(createProfileStore().snapshot());
+const archivedOps=r=>r?.kind==='ops'&&!r.deletedAt&&r.payload?.status==='Archivée'&&r.payload.trackingState==='stopped';
+const omit=(o,keys)=>Object.fromEntries(Object.entries(o||{}).filter(([k])=>!keys.includes(k)));
+const same=(a,b)=>fingerprint(a)===fingerprint(b);
+// Only recover automatically when the server archive already contains every local
+// user edit and GPS fix. Divergent copies remain explicit conflicts.
+export function archiveCoversOps(remote,local){
+ if(!remote||!local||remote.kind!=='operational'||remote.status!=='Archivée'||remote.trackingState!=='stopped'||local.kind!=='operational'||remote.id!==local.id)return false;
+ const derived=['status','trackingState','trackingElapsedMs','trackingStoppedAt','archivedAt','completedAt','fieldClosedAt','requiresExplicitResume','consultationOnly','time','journal','gpsTrack','trace','provenance'];
+ if(!same(omit(remote,derived),omit(local,derived)))return false;
+ const derivedTime=['trackingStoppedAt','trackingActiveDurationMs','pauseDurationMs','totalMissionDurationMs','trackAgeAtStop'];
+ if(!same(omit(remote.time,derivedTime),omit(local.time,derivedTime))||!same(omit(remote.provenance,['time.trackAgeAtStop']),omit(local.provenance,['time.trackAgeAtStop'])))return false;
+ if(!Array.isArray(remote.journal)||!Array.isArray(local.journal)||local.journal.length>remote.journal.length||!local.journal.every((j,i)=>same(j,remote.journal[i])))return false;
+ const trace=x=>(x||[]).map(p=>omit(p,['isTrackingEnd']));
+ if(!same(trace(remote.trace),trace(local.trace)))return false;
+ const a=remote.gpsTrack,b=local.gpsTrack;
+ if(!a||!b)return !a&&!b;
+ if(!same(omit(a,['phase','endedAt','elapsedMs','distanceM','gap','segments']),omit(b,['phase','endedAt','elapsedMs','distanceM','gap','segments'])))return false;
+ if(!Array.isArray(a.segments)||!Array.isArray(b.segments)||b.segments.length>a.segments.length)return false;
+ return b.segments.every((segment,i)=>Array.isArray(segment)&&Array.isArray(a.segments[i])&&segment.length<=a.segments[i].length&&(i===b.segments.length-1||segment.length===a.segments[i].length)&&segment.every((p,j)=>same(p,a.segments[i][j])));
+}
 // Account-scoped reconciliation. Local absence never means remote deletion.
 export function createAccountAutoSync({ownerId,getOwnerId,journal,repository,getSources,restoreRecord,removeRecord=async()=>{},hasLocal,findLocal=()=>null,canRestore=()=>true,online=()=>globalThis.navigator?.onLine!==false,clock=Date.now,onChange=()=>{},onHydrated=()=>{}}){
  let disposed=false,inflight=null,hydrated=false,lastPull=-Infinity,timer=null,state='pending',pending=0,conflicts=[],errors=[],deferred=0,lastSavedAt=null;
@@ -56,6 +76,21 @@ export function createAccountAutoSync({ownerId,getOwnerId,journal,repository,get
     try{
      let snapshot=await journal.snapshot();if(snapshot.hidden.includes(identity(r))){pullErrors.delete(identity(r));deferredRecords.delete(identity(r));continue;}
      const entry=Object.entries(snapshot.records).find(([,v])=>v.kind===r.kind&&v.id===r.id);
+     if(archivedOps(r)&&entry){
+      const localId=JSON.parse(entry[0])[1],local=candidates().find(c=>c.kind==='ops'&&c.localId===localId);
+      const queued=snapshot.commands.filter(c=>c.kind===r.kind&&c.id===r.id);
+      if(local&&local.value.status!=='Archivée'){
+       const covered=()=>{const current=candidates().find(c=>c.kind==='ops'&&c.localId===localId);return !!current&&archiveCoversOps(r.payload,mappedPersistencePayload('ops',prepared(current).payload,snapshot.records,ownerId));};
+       if(canRestore(r,localId)&&covered()&&queued.every(c=>c.operation==='put'&&archiveCoversOps(r.payload,c.payload))){
+        await journal.resolveRemote({record:r,restore:async known=>{
+         if(!active()||!covered())throw Error('Modification locale conservée.');
+         const resolveDog=async id=>{const localDog=await journal.localId({kind:'dog',id});if(!localDog||!active())throw Error('Chien associé indisponible.');return localDog;};
+         return restoreRecord(r,known,resolveDog,()=>{if(!active()||!covered())throw Error('Modification locale conservée.');});
+        }});
+        pullErrors.delete(identity(r));deferredRecords.delete(identity(r));waitingOps.delete(key(local));restored++;continue;
+       }
+      }
+     }
      if(snapshot.commands.some(c=>c.kind===r.kind&&c.id===r.id))continue;
      if(entry&&entry[1].revision===r.revision){pullErrors.delete(identity(r));deferredRecords.delete(identity(r));continue;}
      if(!canRestore(r,entry?JSON.parse(entry[0])[1]:null)){deferredRecords.add(identity(r));continue;}
@@ -94,7 +129,7 @@ export function createAccountAutoSync({ownerId,getOwnerId,journal,repository,get
    try{await capture();if(!active())return;
     if(online()){
      state='syncing';emit();await sync.flush();if(!active())return;
-     if(forcePull||clock()-lastPull>=60000)await pull();if(!active())return;
+     if(forcePull||clock()-lastPull>=60000||(await journal.conflicts()).some(c=>c.kind==='ops'))await pull();if(!active())return;
      if(hydrated){await capture();if(active())await sync.flush();}
     }
    }catch(e){if(active())errors.push(e.message);}
@@ -108,6 +143,7 @@ export function createAccountAutoSync({ownerId,getOwnerId,journal,repository,get
    if(!active()||resolving)return;resolving=true;try{if(inflight)await inflight;state='syncing';emit();const record=await repository.read({kind,id});if(!active())return;if(!record)throw Error('Version en ligne indisponible.');
    const s=await journal.snapshot(),entry=Object.entries(s.records).find(([,v])=>v.kind===kind&&v.id===id);if(!entry)throw Error('Conflit indisponible.');const localId=JSON.parse(entry[0])[1];
    if(choice==='local'){
+    if(archivedOps(record))throw Error('Cette OPS est définitivement archivée. Utilisez la version en ligne ; les commandes locales restent conservées.');
     const local=candidates().find(c=>c.kind===kind&&c.localId===localId),command=s.commands.filter(c=>c.kind===kind&&c.id===id).at(-1);
     const payload=local?await journal.mapPayload(prepared(local)):command?.payload;if(!payload)throw Error('Version locale indisponible.');
     await journal.resolveLocal({record,kind,localId,payload,operation:command?.operation||'put'});

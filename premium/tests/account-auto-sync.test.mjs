@@ -59,3 +59,29 @@ test('automatic hydration cannot restore protected LOBO demonstrations',async()=
  for(const [kind,id,payload] of [['dog',PROTECTED_DOG_ID,{name:'LOBO',status:'active'}],['ops',LOBO_DEMO_MANIFEST.opsIds[0],{kind:'operational',status:'Archivée',trackingState:'stopped'}]])await repo.put({kind,id,payload,commandId:crypto.randomUUID(),expectedRevision:0});
  const a=device(server);a.online(true);await a.engine.cycle();assert.equal(a.source.dogs.length,0);assert.equal(a.source.missions.length,0);assert.equal(a.engine.view().state,'online');
 });
+
+
+test('an acknowledged OPS archive cannot be replaced by its stale active local snapshot',async()=>{
+ const {createOperationalMissionStore}=await import('../src/operational-missions.mjs');
+ const {archiveCoversOps}=await import('../src/account-auto-sync.mjs');
+ const server=createMemoryPersistenceServer(),client=server.client.bind(server);
+ server.client=owner=>{const repo=client(owner);return {...repo,put:async c=>{const old=await repo.read({kind:c.kind,id:c.id});if(c.kind==='ops'&&old?.payload.status==='Archivée'&&(c.payload.status!=='Archivée'||c.payload.trackingState!=='stopped'))throw Object.assign(Error('Archived OPS cannot be reopened'),{status:409});return repo.put(c);}};};
+ const a=device(server),store=createOperationalMissionStore({ownerId:'a'});
+ a.source.dogs.push({id:'d',name:'Nox',breed:'Malinois',status:'active'});
+ const id=store.createDraft({dog:{id:'d',name:'Nox'},handler:{id:'a',name:'A'}}).id;store.startTracking(id);const stale=store.get(id);
+ a.source.missions=[stale];a.online(true);await a.engine.cycle();
+ store.stopTracking(id);store.complete(id);store.archive(id);a.source.missions=[store.get(id)];await a.engine.cycle();
+ const repo=client('a'),archive=(await repo.list({kind:'ops'})).records[0];assert.equal(archive.payload.status,'Archivée');
+ a.source.missions=[stale];a.tick();await a.engine.cycle({forcePull:true});
+ assert.equal((await repo.read({kind:'ops',id:archive.id})).payload.status,'Archivée');
+ assert.equal(a.source.missions[0].status,'Archivée');assert.equal((await a.journal.conflicts()).length,0);
+ assert.ok((await a.journal.snapshot()).recovery.length);
+ assert.equal(archiveCoversOps(archive.payload,{...archive.payload,status:'En cours',trackingState:'active',details:{notes:'unique unsynced edit'}}),false);
+});
+test('archive recovery requires all prior GPS points and never discards a divergent fix',async()=>{
+ const {archiveCoversOps}=await import('../src/account-auto-sync.mjs');
+ const base={kind:'operational',id:'mission',status:'Archivée',trackingState:'stopped',journal:[{kind:'start'},{kind:'stop'}],trace:[],gpsTrack:{sessionId:'ops:mission',actorId:'a',phase:'finished',segments:[[{timestamp:1,latitude:48},{timestamp:2,latitude:49}]]}};
+ const stale={...base,status:'En cours',trackingState:'active',journal:[{kind:'start'}],gpsTrack:{...base.gpsTrack,phase:'active',segments:[[{timestamp:1,latitude:48}]]}};
+ assert.equal(archiveCoversOps(base,stale),true);
+ assert.equal(archiveCoversOps(base,{...stale,gpsTrack:{...stale.gpsTrack,segments:[[{timestamp:1,latitude:47}]]}}),false);
+});
