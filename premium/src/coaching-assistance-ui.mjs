@@ -4,10 +4,10 @@ export const advice='Une oreillette est recommandée pour éviter que le chien a
 export const testButton='<button type="button" class="button button-dark" data-assist-test>Tester l’alerte</button>';
 export function assistPanel(input,ready=true){
  const c=settings(input||defaults);
- const toggle=(key,label,on)=>`<label style="display:flex;align-items:center;gap:12px;padding:12px 0"><input type="checkbox" role="switch" data-assist="${key}" style="width:22px;height:22px;accent-color:#b78a37" ${on?'checked':''}>${label}</label>`;
+ const toggle=(key,label,on)=>`<label style="display:flex;align-items:center;gap:12px;padding:12px 0"><input type="checkbox" role="switch" data-assist="${key}" style="appearance:auto;display:inline-block;opacity:1;position:static;flex:0 0 24px;width:24px;height:24px;accent-color:#d6a649" ${on?'checked':''}>${label}</label>`;
  const slider=(key,label,min,max,unit)=>`<label style="display:block;margin:16px 0">${label} <strong style="float:right"><output>${c[key]}</output> ${unit}</strong><input style="display:block;width:100%;height:34px;accent-color:#b78a37" type="range" min="${min}" max="${max}" step="1" value="${c[key]}" data-assist="${key}"></label>`;
- return `<section class="card" data-assist-panel style="margin:14px 0;padding:16px">
- ${toggle('enabled','<strong>Double aveugle assisté</strong>',!!input)}
+ return `<section class="card" data-assist-panel style="display:block;position:relative;margin:14px 0;padding:14px;border:2px solid #e6b960;border-radius:18px;background:#10292e;color:#f8faf8;scroll-margin-top:94px">
+ ${toggle('enabled','<strong style="color:#ffda90;font-size:17px">Double aveugle assisté</strong>',!!input)}
  <p>Une alerte signale un écart au tracé GPS du traceur, sans indiquer la direction.</p>
  <div data-assist-body ${input?'':'hidden'}>
  ${ready?'':'<p role="status">Aperçu des réglages. La création assistée sera disponible après activation du serveur Coaching.</p>'}

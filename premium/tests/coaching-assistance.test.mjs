@@ -90,3 +90,24 @@ test('Lecture refusée signalée et nouvelle tentative possible',async()=>{
   blocked=false;audio.play(defaults,'out',feedback);await Promise.resolve();assert.match(feedback.textContent,/lancée/);
  }finally{audio.close();delete globalThis.Audio;}
 });
+test('Assistance visible dès le choix du mode, puis chien, équipe et récapitulatif',()=>{
+ const w=createSharedCoachingWizard({profile:{id:'u',name:'Test'},dogs:[{id:'d',name:'Max'},{id:'a',name:'Ada'}]});
+ const panel=()=>assert.equal(w.render().split('data-assist-panel').length,2);
+ assert.match(w.render(),/Option · Double aveugle assisté/);
+ w.dispatch({field:'mode',value:'full_blind'});panel();
+ assert.ok(w.render().indexOf('data-assist-panel')<w.render().indexOf('Qui réalise la pose'));
+ w.setAssistance({...defaults,radius:36});
+ w.dispatch({action:'next'});panel();
+ w.dispatch({field:'dogId',value:'d'});w.dispatch({action:'next'});panel();
+ assert.match(w.render(),/value="36" data-assist="radius"/);
+ w.dispatch({action:'next'});panel();
+ w.dispatch({action:'edit',step:'mode'});w.dispatch({field:'mode',value:'normal'});
+ assert.doesNotMatch(w.render(),/data-assist-panel/);assert.ok(!w.snapshot().draft.assistance);
+});
+test('Traceur externe : aide visible sans activer les alertes',()=>{
+ const w=createSharedCoachingWizard({profile:{id:'u',name:'Test'},dogs:[]});
+ w.dispatch({field:'mode',value:'full_blind'});
+ w.dispatch({field:'trackingScenario',value:'external_traceur'});
+ assert.match(w.render(),/data-assist-requires-tracer/);
+ assert.doesNotMatch(w.render(),/data-assist-panel/);
+});
