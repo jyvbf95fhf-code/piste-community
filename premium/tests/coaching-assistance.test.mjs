@@ -71,3 +71,22 @@ test('Assistance absente dans les autres modes et serveur non compatible',()=>{
   else assert.doesNotMatch(w.render(),/data-assist-panel/);
  }
 });
+test('Clips WAV mono : deux bips de sortie, un de retour',async()=>{
+ const {alertClip}=await import('../src/coaching-assistance-ui.mjs');
+ for(const back of [false,true]){
+  const clip=alertClip(back),buf=await clip.arrayBuffer(),v=new DataView(buf);
+  assert.equal(clip.type,'audio/wav');assert.equal(v.getUint32(40,true),buf.byteLength-44);
+  const samples=new Int16Array(buf,44);
+  const loud=(start,end)=>samples.slice(start*22050,end*22050).some(x=>Math.abs(x)>10000);
+  assert.ok(loud(.05,.3));assert.ok(!loud(.38,.5));assert.equal(loud(.54,.8),!back);
+ }
+});
+test('Lecture refusée signalée et nouvelle tentative possible',async()=>{
+ let blocked=true;
+ globalThis.Audio=class {pause(){} async play(){if(blocked)throw Error('blocked')}};
+ const audio=createAssistAudio(),feedback={};
+ try{
+  audio.play(defaults,'out',feedback);await Promise.resolve();assert.match(feedback.textContent,/bloquée/);
+  blocked=false;audio.play(defaults,'out',feedback);await Promise.resolve();assert.match(feedback.textContent,/lancée/);
+ }finally{audio.close();delete globalThis.Audio;}
+});

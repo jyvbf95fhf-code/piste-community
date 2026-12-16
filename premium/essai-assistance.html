@@ -31,7 +31,7 @@ function reset(){
 main.oninput=e=>{
  const config=editAssist(e.target);reset();a={config};article.hidden=!config;
 };
-main.onclick=e=>{if(e.target.closest('[data-assist-test]'))audio.play(a.config,'out',main.querySelector('[data-assist-feedback]'));};
+main.onclick=e=>{if(e.target.closest('[data-assist-test]'))audio.play(a.config,e.target.closest('[data-assist-test]').dataset.assistTest||'out',main.querySelector('[data-assist-feedback]'));};
 article.onclick=e=>{
  if(!e.target.matches('button'))return;
  audio.arm();mode=+e.target.dataset.m;start=Date.now();

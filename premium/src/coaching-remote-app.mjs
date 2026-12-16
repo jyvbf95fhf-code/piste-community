@@ -274,7 +274,7 @@ listen(root,'click',event=>{
  if(test){
   event.preventDefault();event.stopPropagation();
   const config=state.projection?.assistance||wizard?.snapshot().draft.assistance;
-  if(config)audioAssist.play(config,'out',test.parentElement.querySelector('[data-assist-feedback]'));
+  if(config)audioAssist.play(config,test.dataset.assistTest||'out',(test.closest('[data-assist-panel]')||test.parentElement).querySelector('[data-assist-feedback]'));
   return;
  }
  if(state.projection?.assistance&&event.target.closest('[data-remote="start-search"],[data-remote="resume-gps"]'))audioAssist.arm();
