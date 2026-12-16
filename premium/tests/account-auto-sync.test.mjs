@@ -160,3 +160,13 @@ test('a queued result reuses a legacy id and keeps a divergent edit for explicit
  assert.equal(a.engine.view().state,'conflict');assert.equal(a.engine.view().conflicts[0].id,old.id);
  assert.equal(a.stats().writes,0);assert.deepEqual(a.source.associations,[outcome()]);
 });
+test('legacy divergent results are reported without choosing or uploading a replacement',async()=>{
+ const server=createMemoryPersistenceServer(),a=linkDevice(server);
+ await seedLink(server,outcome());
+ const other=outcome('12:06');other.searchOutcome.code='negative';
+ await seedLink(server,other);
+ a.online(true);await a.engine.cycle();
+ assert.equal(a.engine.view().state,'error');assert.match(a.engine.view().errors.join(),/divergents/);
+ assert.equal(a.stats().restores,0);assert.equal(a.stats().writes,0);
+ assert.equal((await server.client('a').list({kind:linkKind})).records.length,2);
+});
