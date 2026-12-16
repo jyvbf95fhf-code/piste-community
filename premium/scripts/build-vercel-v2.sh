@@ -2,6 +2,7 @@
 set -eu
 node scripts/check-retry-safety.mjs
 node --test \
+  tests/coaching-assistance.test.mjs \
   tests/ops-live-retry-protection.test.mjs \
   tests/retry-safety-gate.test.mjs \
   tests/business-conflicts.test.mjs \

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PISTE · Essai double aveugle</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:24px 16px 70px;max-width:510px;background:#0b1c21;color:#f6faf8;font:16px/1.45 system-ui}
+header{color:#eabe73;font-size:12px;letter-spacing:2px;font-weight:700}h1{font-size:26px;margin:12px 0}
+.card,article{background:#153036;border:1px solid #335259;border-radius:20px;padding:16px;margin:16px 0}
+p,small{color:#c3d6d5;font-size:14px}button,select{background:#24444a;color:white;font:inherit;border:1px solid #456369;border-radius:12px;padding:12px}
+button{font-weight:600;cursor:pointer}strong,output{color:#ffd492}button[aria-pressed=true],.button{background:#f4c77c;color:#162727}
+button:disabled{opacity:.5}#controls{display:grid;grid-template-columns:1fr 1fr;gap:8px}#status{display:block;margin:12px 0;color:#ffe0a6}
+</style>
+<header>PISTE COMMUNITY  /  COACHING</header>
+<h1>Essai du double aveugle</h1>
+<p>Simulation locale avec un traceur fictif. Aucun compte, aucune position réelle. Active l’assistance puis simule une sortie. Pour un essai rapide, règle le délai à 2 secondes.</p>
+<main></main>
+<article hidden><strong>Simuler la recherche</strong>
+<p>Choisis la position du conducteur. Le temps s’écoule normalement. Toute modification des réglages relance l’essai.</p>
+<div id="controls"><button data-m="0">Dans la zone</button><button data-m="1">Hors zone</button><button data-m="2">GPS imprécis</button><button data-m="3">Arrêter</button></div>
+<output id="status" role="status">Prêt</output>
+</article>
+<script type="module">
+import {assistPanel,editAssist,createAssistAudio} from './src/coaching-assistance-ui.mjs';
+import {sampleAssist,assistProjection} from './src/coaching-assistance.mjs';
+const main=document.querySelector('main'),article=document.querySelector('article'),status=document.querySelector('#status'),audio=createAssistAudio();
+main.innerHTML=assistPanel(null);
+let a,mode=3,start,last,session=0;
+function reset(){
+ mode=3;status.textContent='Prêt';session++;last=null;
+ for(const btn of article.querySelectorAll('button'))btn.setAttribute('aria-pressed','false');
+}
+main.oninput=e=>{
+ const config=editAssist(e.target);reset();a={config};article.hidden=!config;
+};
+main.onclick=e=>{if(e.target.closest('[data-assist-test]'))audio.play(a.config,'out',main.querySelector('[data-assist-feedback]'));};
+article.onclick=e=>{
+ if(!e.target.matches('button'))return;
+ audio.arm();mode=+e.target.dataset.m;start=Date.now();
+ if(mode===3){reset();a={config:a.config};return;}
+ for(const btn of article.querySelectorAll('button'))btn.setAttribute('aria-pressed',String(btn===e.target));
+ tick();
+};
+function tick(){
+ if(mode===3)return;
+ const time=Date.now(),base={latitude:48,longitude:7,accuracy:2};
+ sampleAssist(a,[[base,{...base,longitude:7.001}]],{...base,latitude:48+(mode?120:0)/111195,accuracy:mode===2?150:2,timestamp:time});
+ audio.update({role:'driver',id:session,phase:'SEARCH_RUNNING',trackingState:'active',...assistProjection(a,'driver',false,'SEARCH_RUNNING')});
+ if(a.signal)last=a.signal;
+ status.textContent=a.uncertain?'Alertes suspendues · GPS imprécis':(mode?'Hors zone':'Dans la zone')+' · '+Math.floor((time-start)/1000)+' s'+(last?' · '+(last.type==='out'?'Sortie':'Retour')+' à '+new Date(last.time).toLocaleTimeString('fr-FR'):'');
+}
+setInterval(tick,250);
+</script></html>
