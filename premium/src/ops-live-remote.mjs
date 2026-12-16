@@ -1,11 +1,15 @@
+import {breaks,decodeAttempt,liveSegmentId} from './ops-departures.mjs';
 import {liveActivity} from './live-activity.mjs';
 import {projectOpsGpsLive,opsLiveFreshness} from './ops-live-contract.mjs';
 import {createOpsLiveQueue} from './ops-live-sync.mjs';
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(x);
 export function opsLiveProjection(r){
- const segments=[];let segment=null;
- for(const p of r.points||[]){if(segment!==p.segmentId){segments.push([]);segment=p.segmentId;}segments.at(-1).push({latitude:p.latitude,longitude:p.longitude,accuracy:p.accuracy,timestamp:Date.parse(p.capturedAt),receivedAt:Date.parse(p.capturedAt)});}
- const m=r.metadata||{};return {sessionId:r.id,sessionType:'ops',role:'ops_trace_observer',roleLabel:'Observateur de trace OPS',readOnly:true,canAct:false,ended:r.closed===true||m.state==='Fin de piste',status:r.closed===true||m.state==='Fin de piste'?'ended':'active',state:m.state,missionFinished:r.missionFinished===true,outcome:r.outcome??null,dogName:m.dogName??null,handlerName:m.handlerName??null,events:m.events||[],trackAge:m.trackAge??null,trackingSeconds:m.trackingSeconds??null,distance:r.distanceM,corridor:null,lastPositionAt:Date.parse(r.lastPositionAt),gpsTrack:{provenance:'device-geolocation',phase:r.closed?'finished':'recording',segments,distanceM:r.distanceM},trace:[]};
+ const segments=[],departures=[];let segment=null,attempt=1;
+ for(const p of r.points||[]){if(segment!==p.segmentId){
+  const next=decodeAttempt(p.segmentId);
+  if(segments.length&&next!==attempt)departures.push({index:segments.length});
+  attempt=next;segments.push([]);segment=p.segmentId;}segments.at(-1).push({latitude:p.latitude,longitude:p.longitude,accuracy:p.accuracy,timestamp:Date.parse(p.capturedAt),receivedAt:Date.parse(p.capturedAt)});}
+ const m=r.metadata||{};return {sessionId:r.id,sessionType:'ops',role:'ops_trace_observer',roleLabel:'Observateur de trace OPS',readOnly:true,canAct:false,ended:r.closed===true||m.state==='Fin de piste',status:r.closed===true||m.state==='Fin de piste'?'ended':'active',state:m.state,missionFinished:r.missionFinished===true,outcome:r.outcome??null,dogName:m.dogName??null,handlerName:m.handlerName??null,events:m.events||[],trackAge:m.trackAge??null,trackingSeconds:m.trackingSeconds??null,distance:r.distanceM,corridor:null,lastPositionAt:Date.parse(r.lastPositionAt),gpsTrack:{...(departures.length?{departures}:{}),provenance:'device-geolocation',phase:r.closed?'finished':'recording',segments,distanceM:r.distanceM},trace:[]};
 }
 export function createOpsLiveRemote({ownerId,storage,call,locks=globalThis.navigator?.locks,online=()=>globalThis.navigator?.onLine!==false,clock=Date.now,onChange=()=>{}}={}){
  if(!uuid(ownerId)||!storage||typeof call!=='function')throw Error('Identité et stockage OPS requis.');
@@ -116,7 +120,7 @@ export function createOpsLiveRemote({ownerId,storage,call,locks=globalThis.navig
   if(state.latest!==encoded){queue.append({generation:state.generation,sequence:(state.localSequence||0)+1,frame:{...frame,sessionId:state.wireMissionId||mission.id}});state.localSequence=(state.localSequence||0)+1;state.latest=encoded;save();}
   for(const item of queue.list()){
    if(item.generation!==state.generation)continue;
-   const segments=item.frame.gpsTrack?.segments||[];
+   const segments=item.frame.gpsTrack?.segments||[],starts=breaks(item.frame.gpsTrack);
    const total=segments.reduce((n,segment)=>n+segment.length,0);
    const cached=rawRows.get(state.id);
    let optimistic=connection==='connected'&&cached?.id===state.id&&cached.closed===false&&
@@ -128,7 +132,7 @@ export function createOpsLiveRemote({ownerId,storage,call,locks=globalThis.navig
     if(current.generation!=null&&current.generation!==state.generation)throw Error('Diffusion OPS remplacée.');
     state.version=current.version;
     const points=[];let sequence=0;
-    for(const [i,segment] of segments.entries())for(const point of segment){sequence++;if(sequence>current.lastSequence)points.push({sequence,segmentId:String(i),latitude:point.latitude,longitude:point.longitude,accuracy:point.accuracy,capturedAt:new Date(point.timestamp).toISOString()});}
+    for(const [i,segment] of segments.entries())for(const point of segment){sequence++;if(sequence>current.lastSequence)points.push({sequence,segmentId:liveSegmentId(i,starts),latitude:point.latitude,longitude:point.longitude,accuracy:point.accuracy,capturedAt:new Date(point.timestamp).toISOString()});}
     let retry=null;
     for(let i=0;i<points.length;i+=60){
      const result=await command(state,'gps-batch',{generation:state.generation,points:points.slice(i,i+60)},state.version,optimistic);

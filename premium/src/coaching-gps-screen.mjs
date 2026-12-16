@@ -1,3 +1,4 @@
+import {ranges,breaks,drawAttempts} from './ops-departures.mjs';
 import {gpsJournal,trackGpsAlert} from './gps-continuity.mjs';
 import {drawOpsSpeed} from './ops-track-speed.mjs';
 import {mountTrackTerrainDetails} from './track-terrain-details.mjs';
@@ -93,6 +94,7 @@ function openMapFullscreen(root,button){
  resize();
 }
 function drawPrimaryTrack(row,pose){
+ const parts=ranges(pose),hidden=row.hiddenAttempts||new Set();
  const toggle=row.root?.querySelector?.('[data-gps-speed]');
  if(toggle){
   row.speedLayers??=row.L.layerGroup().addTo(row.map);
@@ -101,11 +103,13 @@ function drawPrimaryTrack(row,pose){
   toggle.setAttribute('aria-pressed',String(enabled));
   row.root.querySelector('[data-gps-speed-legend]').hidden=!enabled;
   if(enabled){
-   drawOpsSpeed(row.L,row.speedLayers,pose,JSON.parse(toggle.dataset.gpsSpeed));
+   const track=parts.length&&hidden.size?{...pose,segments:parts.flatMap((part,i)=>hidden.has(i)?[]:pose.segments.slice(part.first,part.limit))}:pose;
+   drawOpsSpeed(row.L,row.speedLayers,track,JSON.parse(toggle.dataset.gpsSpeed));
    return;
   }
  }
  const layer=row.speedLayers||row.layers;
+ if(parts.length){drawAttempts(row,pose,layer,parts,hidden);return;}
  for(const segment of pose.segments){let group=segment.length?[segment[0]]:[],state=segment[1]?.trackingState||'active';const draw=()=>{if(group.length>1)row.L.polyline(group.map(x=>[x.latitude,x.longitude]),{color:state==='paused'?'#a5adb5':['search','ops'].includes(row.root?.dataset.gpsKind)?'#62c6e5':row.root?.dataset.gpsKind==='pose'?'#ff405d':'#63ff70',weight:4,...(state==='paused'?{dashArray:'5 7'}:{})}).addTo(layer);};for(let i=1;i<segment.length;i++){const next=segment[i].trackingState||'active';if(next!==state){draw();group=[segment[i-1]];state=next;}group.push(segment[i]);}draw();}
 }
 function bindMapControls(root){if(!root||boundControls.has(root))return;boundControls.add(root);syncBaseControls(root,preferredBase);
@@ -114,6 +118,17 @@ function bindMapControls(root){if(!root||boundControls.has(root))return;boundCon
  const guard=panel?createGpsTouchGuard({onLock:()=>{inert=[...root.children].filter(el=>el!==panel).map(el=>[el,el.inert]);for(const [el] of inert)el.inert=true;panel.hidden=false;unlockButton.focus();},onUnlock:()=>{cancelHold();panel.hidden=true;for(const [el,value] of inert)el.inert=value;root.querySelector('[data-gps="touch-lock"]')?.focus();root.dispatchEvent?.(new Event('gps-touch-unlocked',{bubbles:true}));}}):null;
  if(guard){touchGuards.set(root,guard);cancelHold=bindGpsTouchUnlock(unlockButton,guard);keyboard.addEventListener('click',event=>{if(event.detail===0)guard.unlock();});}
  root.addEventListener?.('click',event=>{
+  const attemptChoice=event.target.closest?.('[data-attempt-toggle]');
+  if(attemptChoice){
+   const row=mounted.find(item=>item.root===root&&item.pose);
+   if(row){
+    row.hiddenAttempts??=new Set();
+    const i=Number(attemptChoice.dataset.attemptToggle);
+    if(attemptChoice.checked)row.hiddenAttempts.delete(i);else row.hiddenAttempts.add(i);
+    drawPrimaryTrack(row,row.pose);
+   }
+   return;
+  }
   if(event.target.closest?.('[data-gps-speed]')){
    const row=mounted.find(item=>item.root===root&&item.pose?.sessionId);
    if(row){
@@ -157,7 +172,7 @@ for(const [root,guard] of touchGuards)if(!containers.some(el=>el.closest('[data-
   }).bindPopup(`Photo du traceur · ${time} · précision GPS ± ${Math.round(event.point.accuracy)} m`).addTo(row.layers);
  }else L.circleMarker([event.point.latitude,event.point.longitude],{radius:5,color:'#efbf65',fillColor:'#efbf65',fillOpacity:.95}).addTo(row.layers);
  }
- if(position){L.circleMarker([position.latitude,position.longitude],{radius:7,color:['search','ops'].includes(root?.dataset.gpsKind)?'#62c6e5':root?.dataset.gpsKind==='pose'?'#ff405d':'#63ff70',fillOpacity:.9}).addTo(row.layers);L.circle([position.latitude,position.longitude],{radius:position.accuracy,color:'#62c6c7',weight:1,fillOpacity:.08}).addTo(row.layers);}drawRouteEndpointMarkers(L,row.layers,reference);drawRouteEndpointMarkers(L,row.layers,p);if((root?.dataset.observerConductorMarker==='true'||['ops','search'].includes(root?.dataset.gpsKind))&&points.length&&L.marker&&L.divIcon){const current=points.at(-1);L.marker([current.latitude,current.longitude],{icon:L.divIcon({className:'gps-conductor-marker',html:'<span class="gps-conductor-badge" aria-label="Dernière position du conducteur">C</span>',iconSize:[36,36],iconAnchor:[18,18]}),title:'Conducteur · dernière position GPS reçue',zIndexOffset:1200,keyboard:true}).addTo(row.layers);}const tracerMarker=root?.dataset.gpsTracerMarker;
+ if(position){L.circleMarker([position.latitude,position.longitude],{radius:7,color:['search','ops'].includes(root?.dataset.gpsKind)?'#62c6e5':root?.dataset.gpsKind==='pose'?'#ff405d':'#63ff70',fillOpacity:.9}).addTo(row.layers);L.circle([position.latitude,position.longitude],{radius:position.accuracy,color:'#62c6c7',weight:1,fillOpacity:.08}).addTo(row.layers);}drawRouteEndpointMarkers(L,row.layers,reference);drawRouteEndpointMarkers(L,row.layers,breaks(p).length?{...p,showStart:false}:p);if((root?.dataset.observerConductorMarker==='true'||['ops','search'].includes(root?.dataset.gpsKind))&&points.length&&L.marker&&L.divIcon){const current=points.at(-1);L.marker([current.latitude,current.longitude],{icon:L.divIcon({className:'gps-conductor-marker',html:'<span class="gps-conductor-badge" aria-label="Dernière position du conducteur">C</span>',iconSize:[36,36],iconAnchor:[18,18]}),title:'Conducteur · dernière position GPS reçue',zIndexOffset:1200,keyboard:true}).addTo(row.layers);}const tracerMarker=root?.dataset.gpsTracerMarker;
  if(tracerMarker&&L.marker&&L.divIcon){
   const last=(tracerMarker==='primary'?p:reference)?.segments.flat().at(-1);
   if(last)L.marker([last.latitude,last.longitude],{

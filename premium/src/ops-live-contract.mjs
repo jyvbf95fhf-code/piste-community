@@ -1,10 +1,11 @@
+import {breaks} from './ops-departures.mjs';
 import {validGpsPose} from './coaching-gps-model.mjs';
 const eventTypes=new Set(['Départ','Rupture','Reprise','Indice','Objet trouvé','Zone particulière','Changement notable','Fin de piste']);
 const text=value=>typeof value==='string'?value.slice(0,160):null;
 const nonnegative=value=>Number.isFinite(value)&&value>=0?value:null;
 const point=p=>p&&(!p.space||p.space==='wgs84')&&Number.isFinite(p.latitude)&&Math.abs(p.latitude)<=90&&Number.isFinite(p.longitude)&&Math.abs(p.longitude)<=180?{latitude:p.latitude,longitude:p.longitude,space:'wgs84'}:null;
 const safeEvents=events=>Array.isArray(events)?events.filter(e=>eventTypes.has(e?.type)).map(e=>({id:text(e.id),type:e.type,...(nonnegative(e.elapsedMs)!==null?{elapsedMs:e.elapsedMs}:{}),...(point(e.point)?{point:point(e.point)}:{})})):[];
-const safeTrack=t=>t?{version:1,provenance:'device-geolocation',phase:t.phase,startedAt:t.startedAt,endedAt:t.endedAt,elapsedMs:t.elapsedMs,distanceM:t.distanceM,gap:t.gap,segments:t.segments.map(s=>s.map(p=>({latitude:p.latitude,longitude:p.longitude,accuracy:p.accuracy,timestamp:p.timestamp,receivedAt:p.receivedAt})))}:null;
+const safeTrack=t=>t?{...(breaks(t).length?{departures:breaks(t).map(({index})=>({index}))}:{}),version:1,provenance:'device-geolocation',phase:t.phase,startedAt:t.startedAt,endedAt:t.endedAt,elapsedMs:t.elapsedMs,distanceM:t.distanceM,gap:t.gap,segments:t.segments.map(s=>s.map(p=>({latitude:p.latitude,longitude:p.longitude,accuracy:p.accuracy,timestamp:p.timestamp,receivedAt:p.receivedAt})))}:null;
 export function projectOpsGpsLive(mission,policy={}, {now=Date.now()}={}){
  if(!mission||mission.kind!=='operational'||!mission.id||policy.share_live!==true)return null;
  const t=mission.gpsTrack||null;

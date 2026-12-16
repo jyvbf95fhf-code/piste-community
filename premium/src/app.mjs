@@ -1,3 +1,4 @@
+import {currentAttempt} from './ops-departures.mjs';
 import {mountOpsTeamChat,OpsTeamChatSlot} from './ops-team-chat.mjs';
 import {createCoachingGuestDemoControls} from './coaching-guest-demo-controls.mjs';
 import {mountFieldMedia} from './field-media.mjs';
@@ -819,6 +820,8 @@ function operationalGpsFeedback(){
  if(!live&&operationalUI.showDetails)return;
  if(live&&live.dataset.gpsRunning===String(status.running)&&live.dataset.opsRetry===String(status.retryAvailable)){
   const distance=live.querySelector('[data-gps-distance]'),clock=live.querySelector('[data-operational-chrono]'),text=live.querySelector('[data-ops-gps-status]');
+  const attempt=live.querySelector('[data-ops-attempt]');
+  if(attempt)attempt.textContent=currentAttempt(c.mission.gpsTrack);
   if(distance)distance.textContent=(c.mission.gpsTrack.distanceM/1000).toFixed(2).replace('.',',')+' km';
   if(clock)clock.textContent=formatOperationalGpsClock(operationalStore.trackingElapsedMs(c.mission.id));
   if(text)text.textContent=opsFieldStatus(status);
@@ -1671,7 +1674,7 @@ function handleOperationalClick(event){
  if(operationalAction){
   const missionId=operationalAction.closest('[data-operational-status]')?.dataset.operationalMissionId||resolveOperationalRoute(location.pathname)?.missionId;
   const action=operationalAction.dataset.operationalAction;
-  const startAction=['gps-enable','gps-resume','start','resume'].includes(action);
+  const startAction=['gps-enable','gps-resume','start','resume','restart-track'].includes(action);
   const ownerId=currentUser?.user_id;
   const startScope=JSON.stringify([ownerId,missionId,new Date().toDateString()]);
   const run=()=>{
@@ -1684,6 +1687,20 @@ function handleOperationalClick(event){
     else if(action==='start'){operationalStore.startTracking(missionId);if(operationalStore.get(missionId)?.gpsTrack){opsGps.seed();operationalUI={...operationalUI,showDetails:false};}const mission=operationalStore.get(missionId);communityLiveStore.notifySessionStarted('ops',missionId,{dogName:mission?.dog?.name||null});}
     else if(action==='pause'){operationalStore.pauseTracking(missionId);operationalUI={...operationalUI,mode:''};}
     else if(action==='resume')operationalStore.resumeTracking(missionId);
+    else if(action==='restart-track'){
+     if(!target?.gpsTrack||target.trackingState!=='paused')return;
+     const pausedAt=target.trackingPausedAt;
+     ConfirmationDialog({
+      title:'Nouveau départ ici ?',
+      description:'Revenez au départ ou placez-vous au nouveau point choisi. Le prochain point GPS ouvrira une autre couleur. La distance totale est conservée, hors pause.',
+      cancelLabel:'Rester en pause',confirmLabel:'Démarrer D'+((target.gpsTrack.departures?.length||0)+2),
+      onConfirm:()=>{
+       if(location.pathname!==missionPath||currentUser?.user_id!==ownerId||operationalStore.get(missionId)?.trackingPausedAt!==pausedAt)return;
+       try{operationalStore.newDeparture(missionId);render();}catch(error){Toast(error.message);}
+      }
+     });
+     return;
+    }
     else if(action==='stop'){operationalStore.stopTracking(missionId);void opsLiveRemote?.endBroadcast(missionId,{completedMission:operationalStore.get(missionId)}).then(()=>opsLiveRemote?.refresh()).catch(()=>Toast('Fin du Live en attente de reconnexion.'));opsGps.reconcile();operationalUI={...operationalUI,mode:'',terrainMissionId:null};}
     else if(action==='lock-screen'){operationalUI={...operationalUI,terrainMissionId:missionId};}
     else if(action==='complete')operationalStore.complete(missionId);

@@ -1,3 +1,4 @@
+import {splitAttempt} from './ops-departures.mjs';
 import {packOps,unpackOps,unpackOpsRecord} from './ops-gps-storage.mjs';
 import {normalizeRetrospective,retrospectiveMetrics} from './operational-retrospective.mjs';
 import {personalChanged} from './personal-change.mjs';
@@ -303,12 +304,16 @@ export function createOperationalMissionStore({
     return snapshot(mission);
   }
 
-  function resumeTracking(id) {
+  function resumeTracking(id, newAttempt=false) {
     const mission = requireMission(records, id);
     requireStatus(mission, 'En cours', 'Reprendre le pistage');
     if (mission.trackingState !== 'paused' || mission.trackingPausedAt === null) throw new Error('Seul un suivi en pause peut être repris.');
     const resumedAt = clock();
     const elapsedMs = trackingElapsedMs(mission, resumedAt);
+    if(newAttempt===true){
+      if(!mission.gpsTrack||mission.gpsOwnerId!==ownerId)throw Error('Départ GPS non autorisé.');
+      splitAttempt(mission.gpsTrack,resumedAt,elapsedMs,mission.trackingPausedAt);
+    }
     mission.trackingPausedMs += Math.max(0, resumedAt - mission.trackingPausedAt);
     mission.time.pauseDurationMs = mission.trackingPausedMs;
     closeManualPause(mission, resumedAt);
@@ -324,6 +329,16 @@ export function createOperationalMissionStore({
     requireStatus(mission, 'En cours', 'Arrêter le pistage');
     if (!['active', 'paused'].includes(mission.trackingState)) throw new Error('Le suivi est déjà arrêté.');
     const elapsedMs = trackingElapsedMs(mission, trackingStoppedAt);
+    const track=mission.gpsTrack;
+    if(track?.departures?.at(-1)?.index===track?.segments.length&&track?.departures?.length){
+      const empty=track.departures.pop();
+      if(!track.departures.length)delete track.departures;
+      track.workEndedAt=empty.end;
+    }
+    if(track?.departures?.length){
+      mission.gpsTrack.activeMs=elapsedMs;
+      mission.gpsTrack.workEndedAt??=mission.trackingPausedAt??trackingStoppedAt;
+    }
     if (mission.trackingState === 'paused' && mission.trackingPausedAt !== null) {
       mission.trackingPausedMs += Math.max(0, trackingStoppedAt - mission.trackingPausedAt);
       closeManualPause(mission, trackingStoppedAt);
@@ -620,6 +635,8 @@ export function createOperationalMissionStore({
       if(!mission.gpsTrack||mission.gpsOwnerId!==ownerId)throw Error('Enregistrement GPS non autorisé.');
       if(mission.trackingState==='paused')return snapshot(mission);
       if(mission.trackingState!=='active')throw Error('Enregistrement GPS arrêté.');
+      const since=mission.pauseObservations.findLast(item=>item.classification==='manual_pause'&&Number.isFinite(item.endedAt))?.endedAt;
+      if(since!=null&&position?.timestamp<since)return snapshot(mission);
       mission.gpsTrack=appendGpsFix(mission.gpsTrack,position,clock());return snapshot(mission);
     },
     gapGpsTrack(id){
@@ -648,6 +665,7 @@ export function createOperationalMissionStore({
     startTracking,
     pauseTracking,
     resumeTracking,
+    newDeparture(id){return resumeTracking(id,true);},
     stopTracking: id => stopTracking(id),
 
     trackingElapsedMs(id, at = clock()) {
