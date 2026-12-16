@@ -103,11 +103,17 @@ export function createOperationalMissionStore({
   idFactory = () => `operational-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
   clock = () => Date.now(),
   storage = null,
+  rescue = null,
+  onRescueChange = () => {},
+  onDiagnostic = null,
   ownerId = null
 } = {}) {
+  if(!ownerId||rescue?.ownerId!==ownerId)rescue=null;
+  function diagnose(code){try{onDiagnostic?.(code);}catch{/* Diagnostics must never block the mission. */}}
+  let rescueAttempt=0,recovered=false;
   const records = new Map();
   const persistenceKey=ownerId?'piste-v2-ops-gps:'+ownerId:null;
-  let retryNeeded=false,localBlocked=false,lastSaved=null,persistenceError='',cloudBlocked=false;
+  let retryNeeded=false,localBlocked=false,lastSaved=null,unconfirmedWrite=null,persistenceError='',cloudBlocked=false;
   const cloudKey=ownerId?'piste-v2-ops-cloud:'+ownerId:null;
   function readCloudCopies(){
     if(!storage)throw Error('Stockage local indisponible.');
@@ -129,12 +135,10 @@ export function createOperationalMissionStore({
     for(const row of readCloudCopies())records.set(row.id,normalizeOperationalMission(row));
   }catch{cloudBlocked=true;persistenceError='Sauvegardes OPS distantes illisibles. Originaux conservés.';}
 
-  if(persistenceKey&&storage)try{
-    const raw=storage.getItem(persistenceKey);
-    lastSaved=raw??null;
+  function readLocal(raw){
     const saved=raw==null?null:JSON.parse(raw);
     if(raw!=null&&(saved?.version!==1||saved.ownerId!==ownerId||!Array.isArray(saved.missions)))throw Error();
-    const seen=new Set();
+    const seen=new Set(),rows=[];
     if(saved?.version===1&&saved.ownerId===ownerId&&Array.isArray(saved.missions))for(const row of saved.missions.map(unpackOps)){
       if(!row||row.kind!=='operational'||row.ownerUserId!==ownerId||!OPERATIONAL_MISSION_STATUSES.includes(row.status)||!Number.isFinite(row.trackingPausedMs)||row.trackingPausedMs<0)continue;if(row.gpsTrack&&(row.gpsOwnerId!==ownerId||!validGpsPose(row.gpsTrack,'ops:'+(row.originalId||row.id),ownerId)))continue;
       const phases={ready:'before',active:'active',paused:'active',stopped:'finished'};
@@ -143,33 +147,96 @@ export function createOperationalMissionStore({
       seen.add(row.id);
       const restored=normalizeOperationalMission(row);
       if(['active','paused','ready'].includes(restored.trackingState)){if(restored.gpsTrack)restored.gpsTrack=gapGpsPose(restored.gpsTrack);restored.gpsNeedsResume=true;}
-      records.set(restored.id,restored);
+      rows.push(restored);
     }
     if(saved&&seen.size!==saved.missions.length)throw Error();
+    return rows;
+  }
+  if(persistenceKey&&storage)try{
+    lastSaved=storage.getItem(persistenceKey)??null;
+    let rows=readLocal(lastSaved);
+    const copy=rescue?.take();
+    if(copy){
+      try{
+        if(copy.version!==1||copy.ownerId!==ownerId||typeof copy.json!=='string'||!copy.revision)throw Error();
+        if(copy.json===lastSaved)void rescue.clear();
+        else if(copy.base===lastSaved||lastSaved===null){
+          // localStorage can lose its whole recent write batch after a process kill.
+          // Normal deletion writes an explicit envelope (even when empty), never null.
+          if(copy.base!==null&&typeof copy.base!=='string')throw Error();
+          const prior=lastSaved===null?readLocal(copy.base):rows;
+          const backup=readLocal(copy.json);
+          if(!backup.length||backup.some(row=>row.cloudReadOnly||records.has(row.id))||
+             prior.some(row=>!backup.some(candidate=>candidate.id===row.id)))throw Error();
+          rows=backup;recovered=true;retryNeeded=true;
+          persistenceError='Copie de secours OPS récupérée. Reprenez le GPS si nécessaire.';
+        }else throw Error();
+      }catch{
+        persistenceError='Copie de secours OPS incompatible. Sauvegarde principale conservée.';
+        rescue=null;
+      }
+    }
+    for(const row of rows)records.set(row.id,row);
   }catch{localBlocked=true;persistenceError='Sauvegarde OPS locale illisible. Écriture suspendue pour préserver les données. Ne videz pas le stockage.';}
   function requireLocalStorageIntegrity(){if(localBlocked)throw Error(persistenceError);}
-  function persist(){
+  let writeFailed=false;
+  function persist(allowRescue=true){
     if(!persistenceKey||localBlocked)return;
+    const attempt=++rescueAttempt;
+    let json;
     retryNeeded=false;
     const missions=[...records.values()].filter(m=>!m.cloudReadOnly&&m.ownerUserId===ownerId);
 
     try{
       if(!storage)throw Error('Stockage indisponible');
-      const json=JSON.stringify({version:1,ownerId,missions:missions.map(packOps)});
+      json=JSON.stringify({version:1,ownerId,missions:missions.map(packOps)});
+      // A setItem can succeed while the following verification read fails.
+      // Only our exact pending envelope can advance the last confirmed snapshot.
+      if(unconfirmedWrite!==null){
+        const current=storage.getItem(persistenceKey)??null;
+        if(current===unconfirmedWrite){
+          lastSaved=current;
+          unconfirmedWrite=null;
+          personalChanged(ownerId);
+        }else if(current===lastSaved){
+          unconfirmedWrite=null;
+        }else{
+          diagnose('conflict');
+          persistenceError='Sauvegarde OPS modifiée dans un autre onglet. Modifications en mémoire uniquement. Gardez cette page ouverte.';
+          return;
+        }
+      }
       if(json!==lastSaved){
         // A second tab may have changed the envelope since we last read it.
         if((storage.getItem(persistenceKey)??null)!==lastSaved){
+          diagnose('conflict');
           persistenceError='Sauvegarde OPS modifiée dans un autre onglet. Modifications en mémoire uniquement. Gardez cette page ouverte.';
           return;
         }
         storage.setItem(persistenceKey,json);
+        unconfirmedWrite=json;
         if(storage.getItem(persistenceKey)!==json)throw Error('Écriture GPS non confirmée.');
         lastSaved=json;
+        unconfirmedWrite=null;
         personalChanged(ownerId);
       }
+      if(writeFailed){writeFailed=false;diagnose('write_ok');}
       persistenceError='';
+      void rescue?.clear();
+    }catch{
+      retryNeeded=true;
+      if(!writeFailed){writeFailed=true;diagnose('write_failed');}
+      persistenceError='Sauvegarde locale indisponible · gardez cette page ouverte.';
+      if(allowRescue&&rescue&&json){
+        rescue.save(lastSaved,json).then(ok=>{
+          if(attempt!==rescueAttempt||!retryNeeded)return;
+          persistenceError=ok?'Copie de secours OPS enregistrée sur cet appareil. Libérez de l’espace.':
+            'Sauvegardes OPS indisponibles. Gardez cette page ouverte et libérez de l’espace.';
+          if(ok)personalChanged(ownerId);
+          onRescueChange(persistenceError,ok);
+        }).catch(()=>{});
+      }
     }
-    catch{retryNeeded=true;persistenceError='Sauvegarde locale indisponible · gardez cette page ouverte.';}
   }
 
   const isoNow = () => new Date(clock()).toISOString();
@@ -182,6 +249,7 @@ export function createOperationalMissionStore({
   }
 
   function appendJournal(mission, kind, { elapsedMs = trackingElapsedMs(mission), pointSequence = null, eventId = null } = {}) {
+    if(mission.gpsTrack&&['tracking_started','tracking_paused','tracking_resumed','tracking_stopped'].includes(kind))diagnose(kind);
     const sequence = mission.journal.length + 1;
     mission.journal.push({
       id: `${mission.id}-journal-${sequence}`,
@@ -338,6 +406,7 @@ export function createOperationalMissionStore({
       if(!mission)return {ok:false,reason:'not-found'};
       const policy=sessionRemovalPolicy(mission,{ownerId:actorId,currentSessionId});
       if(actorId!==ownerId||!policy.canRemoveLocal)return {ok:false,reason:policy.localReason||'owner'};
+      if(!mission.cloudReadOnly&&retryNeeded)return {ok:false,reason:'storage'};
       if(mission.cloudReadOnly?cloudBlocked:localBlocked)return {ok:false,reason:'invalid'};
       const key=mission.cloudReadOnly?cloudKey:persistenceKey;
       if(key){
@@ -450,7 +519,8 @@ export function createOperationalMissionStore({
           const otherCopies = copies.filter(row => row.id!==id);
           storage.setItem(cloudKey, JSON.stringify({version: 1, ownerId, missions: otherCopies.map(packOps)}));
         }
-        const reopened = snapshot(mission);
+        persist(false);
+        const reopened = readSnapshot(mission);
         if (persistenceError) throw Error(persistenceError);
         return reopened;
       } catch (error) {
@@ -569,7 +639,9 @@ export function createOperationalMissionStore({
       const event={id:mission.id+'-event-'+sequence,sequence,type,note:optionalText(note),point:fix?{...fix,space:'wgs84',provenance:'phone_gps'}:null,elapsedMs:trackingElapsedMs(mission),timeLabel:new Date(at).toISOString(),occurredAt:at,trackAge:reference?{...calculateTrackAge(reference.at,at,reference.source),provenance:'calculated'}:null};
       mission.events.push(event);appendJournal(mission,'terrain_event',{eventId:event.id});return snapshot(mission);
     },
+    recoveredFromRescue(){return recovered;},
     retryLocalSave(){if(retryNeeded)persist();},
+    savedCharacters(){return lastSaved?.length||0;},
     persistenceWarning(){return persistenceError;},
 
     start: startTracking,

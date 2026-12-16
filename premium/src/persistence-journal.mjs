@@ -65,7 +65,7 @@ export function createPersistenceJournal({ownerId,indexedDB=globalThis.indexedDB
  const active=()=>{if(disposed)throw Error('Journal fermé.');};
  const change=async fn=>{active();const state=await storage.update(key,s=>{active();s??={records:{},commands:[],identities:{ownerId,installationId:crypto.randomUUID()}};if(s.identities?.ownerId!==ownerId||!s.records||typeof s.records!=='object'||!Array.isArray(s.commands))throw Error('Journal incompatible : données conservées.');fn(s);return s;});active();return state;};
  async function stage({kind,localId,payload,operation='put'},changedOnly=false){return locked(async()=>{if(!PERSISTENCE_KINDS.includes(kind)||typeof localId!=='string'||!localId||!['put','remove'].includes(operation)||!payload||typeof payload!=='object'||Array.isArray(payload))throw Error('Commande de sauvegarde invalide.');
-   const canonicalId=kind==='profile'?await profileIdentity(ownerId):null;let command=null;await change(s=>{payload=structuredClone(payload);
+   const canonicalId=kind==='profile'?await profileIdentity(ownerId):kind==='session-dog-link'?await profileIdentity(JSON.stringify(['session-dog-link',ownerId,localId])):null;let command=null;await change(s=>{payload=structuredClone(payload);
     payload=mappedPersistencePayload(kind,payload,s.records,ownerId);
     const key=JSON.stringify([kind,localId]),old=s.records[key];if(changedOnly&&(old?.deletedAt||s.commands.some(c=>c.kind===kind&&c.id===old?.id&&c.conflict)||old&&!old.deletedAt&&persistenceFingerprint(old.payload)===persistenceFingerprint(payload)))return;const row={...old,kind,id:old?.id||canonicalId||crypto.randomUUID(),revision:old?.revision||0,payload:structuredClone(payload)};s.records[key]=row;command={kind,id:row.id,expectedRevision:row.revision,commandId:crypto.randomUUID(),payload:row.payload,operation};
     if(kind==='ops')stageOpsCheckpoint(s.commands,row,command,changedOnly,ownerId);
@@ -89,6 +89,22 @@ export function createPersistenceJournal({ownerId,indexedDB=globalThis.indexedDB
   async adopt({localId,record}){const r=validatePersistenceRecord(record);await change(s=>{if(s.commands.some(c=>c.kind===r.kind&&c.id===r.id))throw Error('Modification locale en attente : restauration refusée.');if(!r.deletedAt)s.identities.hidden=(s.identities.hidden||[]).filter(k=>k!==r.kind+':'+r.id);s.records[JSON.stringify([r.kind,localId])]={kind:r.kind,id:r.id,revision:r.revision,payload:r.payload,deletedAt:r.deletedAt};});},
   async pending(){const s=await change(()=>{}),blocked=new Set(s.commands.filter(c=>c.conflict).map(c=>c.kind+':'+c.id));return s.commands.filter(c=>!blocked.has(c.kind+':'+c.id));},
   async conflicts(){return (await change(()=>{})).commands.filter(c=>c.conflict);},
+  // Reuse pre-existing random IDs without losing later edits queued offline.
+  async reconcileLink(command,record){
+   const r=validatePersistenceRecord(record),kind='session-dog-link';
+   if(r.kind!==kind||r.deletedAt||r.payload.sessionId!==command.payload.sessionId)throw Error('Association incompatible.');
+   await change(s=>{
+    const row=s.records[JSON.stringify([kind,r.payload.sessionId])];
+    const pending=s.commands.filter(c=>c.kind===kind&&c.id===command.id);
+    if(!pending.some(c=>c.commandId===command.commandId))return;
+    if(!row||row.id!==command.id||row.revision!==0)throw Error('Association modifiée pendant la synchronisation.');
+    row.id=r.id;row.revision=r.revision;
+    for(const c of pending){c.id=r.id;c.expectedRevision=r.revision;}
+    if(persistenceFingerprint(command.payload)===persistenceFingerprint(r.payload)){
+     s.commands=s.commands.filter(c=>c.commandId!==command.commandId);
+    }else pending.find(c=>c.commandId===command.commandId).conflict=true;
+   });
+  },
   async markConflict(command){await change(s=>{const found=s.commands.find(c=>c.commandId===command.commandId);if(found)found.conflict=true;});},
   async acknowledge({commandId,record}){const checked=validatePersistenceRecord(record);await change(s=>{const command=s.commands.find(c=>c.commandId===commandId);if(!command)return;if(checked.id!==command.id||checked.kind!==command.kind||checked.revision<=command.expectedRevision)throw Error('Accusé incompatible.');s.commands=s.commands.filter(c=>c.commandId!==commandId);for(const c of s.commands)if(c.kind===checked.kind&&c.id===checked.id)c.expectedRevision=checked.revision;for(const row of Object.values(s.records))if(row.id===checked.id&&row.kind===checked.kind){if(row.gpsDraftId===commandId)delete row.gpsDraftId;row.revision=checked.revision;row.deletedAt=checked.deletedAt;}});},
   dispose(){disposed=true;storage.close?.();}

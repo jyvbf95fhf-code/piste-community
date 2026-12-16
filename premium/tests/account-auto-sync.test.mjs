@@ -10,7 +10,7 @@ function device(server,{disk=storage(),ownerId='a',source={profile:createProfile
  const repo=server.client(ownerId),journal=createPersistenceJournal({ownerId,storage:disk,locks:{request:async(n,...args)=>args.at(-1)()}});
  const groups={dog:'dogs',track:'tracks',ops:'missions','session-dog-link':'associations'};
  const local=(kind,id)=>kind==='profile'?source.profile:source[groups[kind]].find(v=>(kind==='session-dog-link'?v.sessionId:v.id)===id);
- const engine=createAccountAutoSync({ownerId,getOwnerId:()=>active,journal,repository:{...repo,put:async c=>{writes++;return repo.put(c);},list:async a=>{lists++;return repo.list(a);}},getSources:()=>source,online:()=>online,clock:()=>now,hasLocal:(kind,id)=>!!local(kind,id),restoreRecord:async(r,known,resolveDog)=>{restores++;const p=structuredClone(r.payload);if(p.dogId)p.dogId=await resolveDog(p.dogId);if(r.kind==='profile'){source.profile=p;return 'self';}const id=known||r.id;source[groups[r.kind]]=source[groups[r.kind]].filter(v=>(r.kind==='session-dog-link'?v.sessionId:v.id)!==id);source[groups[r.kind]].push({...p,id,...(r.kind==='track'?{ownerId:'self'}:{})});return id;}});
+ const engine=createAccountAutoSync({ownerId,getOwnerId:()=>active,journal,repository:{...repo,put:async c=>{writes++;return repo.put(c);},list:async a=>{lists++;return repo.list(a);}},getSources:()=>source,online:()=>online,clock:()=>now,hasLocal:(kind,id)=>!!local(kind,id),restoreRecord:async(r,known,resolveDog)=>{restores++;const p=structuredClone(r.payload);if(p.dogId)p.dogId=await resolveDog(p.dogId);if(r.kind==='profile'){source.profile=p;return 'self';}const id=known||(r.kind==='session-dog-link'?p.sessionId:r.id);source[groups[r.kind]]=source[groups[r.kind]].filter(v=>(r.kind==='session-dog-link'?v.sessionId:v.id)!==id);source[groups[r.kind]].push({...p,id,...(r.kind==='track'?{ownerId:'self'}:{})});return id;}});
  return {engine,journal,source,disk,ownerId,online:v=>online=v,tick:()=>now+=61000,changeOwner:v=>active=v,stats:()=>({restores,writes,lists})};
 }
 test('offline save survives engine reload, uploads automatically, and another device retrieves it without extra writes',async()=>{
@@ -60,6 +60,49 @@ test('automatic hydration cannot restore protected LOBO demonstrations',async()=
  const a=device(server);a.online(true);await a.engine.cycle();assert.equal(a.source.dogs.length,0);assert.equal(a.source.missions.length,0);assert.equal(a.engine.view().state,'online');
 });
 
+test('closed OPS is read back once, reports divergence, and recovers without replaying the write',async()=>{
+ const {createOperationalMissionStore}=await import('../src/operational-missions.mjs');
+ const server=createMemoryPersistenceServer(),repo=server.client('a');
+ let reads=0,broken=true;
+ const a=device({client:()=>({...repo,async read(args){
+  reads++;const row=await repo.read(args);
+  if(broken)row.payload.trackingElapsedMs+=1000;
+  return row;
+ }})});
+ a.source.dogs.push({id:'d',name:'Nox',breed:'Malinois',status:'active'});
+ a.online(true);await a.engine.cycle();
+ const store=createOperationalMissionStore({ownerId:'a'});
+ const {id}=store.createDraft({dog:{id:'d',name:'Nox'},handler:{id:'a',name:'A'}});
+ store.startTracking(id);a.source.missions=[store.get(id)];await a.engine.cycle();
+ assert.equal(reads,0);
+ store.stopTracking(id);a.source.missions=[store.get(id)];await a.engine.cycle();
+ assert.equal(reads,1);assert.match(a.engine.view().errors.join(),/diffère/);
+ const saved=a.stats().writes;
+ await a.engine.cycle();assert.equal(reads,1);assert.equal(a.engine.view().state,'error');
+ broken=false;a.tick();await a.engine.cycle();
+ assert.deepEqual(a.engine.view().errors,[]);assert.equal(a.stats().writes,saved);
+ assert.equal(a.source.missions[0].trackingElapsedMs,store.get(id).trackingElapsedMs);
+});
+
+test('missing closed OPS in catalogue and unavailable read never report account up to date',async()=>{
+ const {createOperationalMissionStore}=await import('../src/operational-missions.mjs');
+ const repo=createMemoryPersistenceServer().client('a');
+ let missing=true;
+ const a=device({client:()=>({...repo,
+  list:args=>args.kind==='ops'&&missing?{records:[],cursor:null}:repo.list(args),
+  read:async()=>{throw Error('offline');}
+ })});
+ a.source.dogs.push({id:'d',name:'Nox',breed:'Malinois',status:'active'});
+ const store=createOperationalMissionStore({ownerId:'a'});
+ const {id}=store.createDraft({dog:{id:'d',name:'Nox'},handler:{id:'a',name:'A'}});
+ store.startTracking(id);store.stopTracking(id);a.source.missions=[store.get(id)];
+ a.online(true);await a.engine.cycle();
+ assert.match(a.engine.view().errors.join(),/vérification en ligne en attente/);
+ const saved=a.stats().writes;
+ a.tick();await a.engine.cycle();assert.equal(a.engine.view().state,'error');
+ missing=false;a.tick();await a.engine.cycle();assert.equal(a.engine.view().state,'online');
+ assert.equal(a.stats().writes,saved);
+}); 
 
 test('an acknowledged OPS archive cannot be replaced by its stale active local snapshot',async()=>{
  const {createOperationalMissionStore}=await import('../src/operational-missions.mjs');
@@ -84,4 +127,36 @@ test('archive recovery requires all prior GPS points and never discards a diverg
  const stale={...base,status:'En cours',trackingState:'active',journal:[{kind:'start'}],gpsTrack:{...base.gpsTrack,phase:'active',segments:[[{timestamp:1,latitude:48}]]}};
  assert.equal(archiveCoversOps(base,stale),true);
  assert.equal(archiveCoversOps(base,{...stale,gpsTrack:{...stale.gpsTrack,segments:[[{timestamp:1,latitude:47}]]}}),false);
+});
+
+const linkDevice=(server,options={})=>device(server,{...options,source:{dogs:[],tracks:[],missions:[],associations:[]}});
+const linkKind='session-dog-link';
+const outcome=(time='12:00')=>({sessionId:'ops:operational-test-817',searchOutcome:{code:'oriented_not_found',context:'search',updatedAt:'2026-12-14T'+time+':00.000Z'}});
+test('offline devices converge on one result, isolated by account and session',async()=>{
+ const server=createMemoryPersistenceServer(),a=linkDevice(server),b=linkDevice(server),other=linkDevice(server,{ownerId:'b'});
+ for(const d of [a,b,other]){d.source.associations=[outcome()];await d.engine.cycle();}
+ const id=async d=>(await d.journal.pending()).find(c=>c.kind===linkKind).id;
+ assert.equal(await id(a),await id(b));assert.notEqual(await id(a),await id(other));
+ for(const d of [a,b])d.online(true);
+ await Promise.all([a.engine.cycle(),b.engine.cycle()]);
+ for(const d of [a,b])assert.equal(d.engine.view().state,'online');
+ a.source.associations.push({...outcome(),sessionId:'ops:operational-test-818'});await a.engine.cycle();
+ assert.equal((await server.client('a').list({kind:linkKind})).records.length,2);
+});
+async function seedLink(server,payload){
+ return server.client('a').put({kind:linkKind,id:crypto.randomUUID(),commandId:crypto.randomUUID(),expectedRevision:0,payload});
+}
+test('legacy outcome duplicates differing only by time restore once without remote deletion',async()=>{
+ const server=createMemoryPersistenceServer(),a=linkDevice(server);
+ await seedLink(server,outcome());await seedLink(server,outcome('12:06'));
+ a.online(true);await a.engine.cycle();a.tick();await a.engine.cycle();
+ assert.equal(a.stats().restores,1);assert.equal(a.stats().writes,0);assert.equal(a.source.associations[0].searchOutcome.updatedAt,outcome('12:06').searchOutcome.updatedAt);
+ assert.equal((await server.client('a').list({kind:linkKind})).records.length,2);
+});
+test('a queued result reuses a legacy id and keeps a divergent edit for explicit resolution',async()=>{
+ const server=createMemoryPersistenceServer(),a=linkDevice(server);
+ const old=await seedLink(server,{...outcome(),dogId:crypto.randomUUID()});
+ a.source.associations=[outcome()];await a.engine.cycle();a.online(true);await a.engine.cycle();
+ assert.equal(a.engine.view().state,'conflict');assert.equal(a.engine.view().conflicts[0].id,old.id);
+ assert.equal(a.stats().writes,0);assert.deepEqual(a.source.associations,[outcome()]);
 });

@@ -61,10 +61,15 @@ export function createOpsLiveRemote({ownerId,storage,call,locks=globalThis.navig
    }
    state.version=latest.version;state.pending.expectedVersion=latest.version;save();}
  }
- async function flushObserverFinish(state){
+ async function flushObserverFinish(state,{explicit=false}={}){
   if(!state.observerFinishPending||!state.closed||state.stopped)return;
+  if(state.observerFinishPending.refused&&!explicit)return;
   try{await send({operation:'finish-observer',id:state.id,seconds:state.observerFinishPending.seconds});}
-  catch(error){if(![400,403,404].includes(error.status))throw error;}
+  catch(error){
+   // A rejected duration is not an acknowledgement. Avoid automatic replay storms.
+   if(error.status===400){state.observerFinishPending.refused=true;save();throw error;}
+   if(![403,404].includes(error.status))throw error;
+  }
   state.observerFinishPending=null;save();
  }
  async function finishBroadcast(missionId,{cleanupOnly=false,completedMission=null}={}){
@@ -85,7 +90,7 @@ export function createOpsLiveRemote({ownerId,storage,call,locks=globalThis.navig
    if(!latest.closed)await command(state,'close',{});
    state.closed=true;state.ending=false;save();
   }
-  if(!cleanupOnly)await flushObserverFinish(state);
+  if(!cleanupOnly)await flushObserverFinish(state,{explicit:true});
  }
 
  async function sync(mission,policy){

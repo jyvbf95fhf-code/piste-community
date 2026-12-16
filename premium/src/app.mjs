@@ -124,6 +124,10 @@ import {sessionListView,sessionDetailView,sessionReplayView,trackListView,trackD
 import {SessionListScreen,SessionListResults,SessionListResume,SessionDetailScreen} from './sessions-screen.mjs';
 import {SessionReplayScreen} from './session-replay-screen.mjs';
 import {pisteSessionRows,pistePreparedRows,pisteVisibleRows,normalizePisteOptions,TrackListScreen,TrackDetailScreen} from './tracks-screen.mjs';
+import {verifyOpsEntry,createOpsRefreshGate} from './ops-connectivity.mjs';
+import {createOpsDiagnostics,openOpsDiagnostics} from './ops-diagnostics.mjs';
+import {createCapacityMonitor} from './ops-capacity.mjs';
+import {openOpsRescue} from './ops-rescue.mjs';
 import { createOperationalMissionStore } from './operational-missions.mjs';
 import { operationalMissionView, operationalReplayView, resolveOperationalRoute, previousOperationalDraft } from './operational-views.mjs';
 import { OperationalScreen, OperationalSessionDetailScreen, OperationalTerrainScreen } from './operational-screen.mjs';
@@ -181,8 +185,21 @@ const pisteSelection=createPisteSelection();
 const pisteHistory=createPisteHistoryClient({client:accountClient,getOwnerId:()=>auth.getSession().user?.user_id});
 let authNotice='';
 const auth=createPisteAccount({client:accountClient,storage,loadProfile:()=>accountApi.call({operation:'profile'}),onInvalidated:()=>{for(const dialog of document.querySelectorAll('dialog[data-piste-owner]')){dialog.close();dialog.remove();}void reconcileWebPushOwner('__signed-out__').finally(()=>{if(!location.pathname.startsWith('/auth'))location.replace('/auth/login');});}});
-try{await auth.initialize();if(auth.getSession().access==='pending')authNotice='Votre compte est connecté. L’accès au Coaching V2 attend une autorisation.';}catch(error){authNotice=error.message;}
+try{
+ if(resolveOperationalRoute(location.pathname)?.type==='mission')await verifyOpsEntry(auth,document.querySelector('#app'));
+ else await auth.initialize();
+ if(auth.getSession().access==='pending')authNotice='Votre compte est connecté. L’accès au Coaching V2 attend une autorisation.';}catch(error){authNotice=error.message;}
 let currentUser=auth.getSession().user;
+async function prepareOpsRescue(ownerId){
+ if(!ownerId||!storage)return null;
+ try{
+  const copy=await openOpsRescue(ownerId,window.indexedDB);
+  if(auth.getSession().user?.user_id===ownerId)return copy;
+  copy?.close();
+ }catch{}
+ return null;
+}
+let opsRescue=await prepareOpsRescue(currentUser?.user_id);
 const startPlaces=createStartPlaceResolver({storage,getOwnerId:()=>auth.getSession().user?.user_id});
 const newCoachingDraft=()=>coaching.createDraft(currentUser,[{id:'nox',...mock.dog}]);
 let coachingDraft=newCoachingDraft();
@@ -265,8 +282,54 @@ function showCoachingHistoryWarning(){
 }
 
 let operationalStore=createOperationalMissionStore();
-let operationalGpsOwnerId=null;
-function restoreOperationalGpsForUser(){const ownerId=currentUser?.user_id||null;if(ownerId===operationalGpsOwnerId)return;opsGps.pause();operationalGpsOwnerId=ownerId;operationalStore=createOperationalMissionStore({storage,ownerId});operationalUI={mode:'',eventType:'Départ',note:''};}
+let operationalGpsOwnerId=null,opsDiagnostics=null;
+function noteOpsLifecycle(code){
+ if(!opsDiagnostics||auth.getSession().user?.user_id!==operationalGpsOwnerId)return;
+ const c=operationalGpsContext();
+ if(ownsOperationalGps(c)&&c.mission.status==='En cours')opsDiagnostics.record(code);
+}
+window.addEventListener('offline',()=>noteOpsLifecycle('offline'));
+window.addEventListener('online',()=>noteOpsLifecycle('online'));
+document.addEventListener('visibilitychange',()=>noteOpsLifecycle(document.visibilityState==='visible'?'foreground':'background'));
+window.addEventListener('pagehide',()=>noteOpsLifecycle('pagehide'));
+window.addEventListener('pageshow',e=>{if(e.persisted)noteOpsLifecycle('pageshow');});
+function makeOpsStore(ownerId){
+ const rescue=opsRescue?.ownerId===ownerId?opsRescue:null;
+ let previous='';
+ const log=opsDiagnostics=ownerId?createOpsDiagnostics({storage,ownerId}):null;
+ let rescueStatus=null;
+ const store=createOperationalMissionStore({storage,ownerId,rescue,onDiagnostic(code){
+  if(!log||opsDiagnostics!==log||auth.getSession().user?.user_id!==ownerId)return;
+  log.record(code);
+  if(code==='tracking_started'&&navigator.onLine===false)log.record('offline');
+  if(code==='write_ok')rescueStatus=null;
+ },onRescueChange(message,ok){
+  if(store!==operationalStore||auth.getSession().user?.user_id!==ownerId)return;
+  if(ok!==rescueStatus){log?.record(ok?'rescue_ok':'rescue_failed');rescueStatus=ok;}
+  const warning=document.querySelector('[data-ops-storage-warning]');
+  if(warning){warning.textContent=message;warning.hidden=false;}
+  if(message!==previous)Toast(message);
+  previous=message;
+ }});
+ if(store.recoveredFromRescue()){
+  log?.record('restored');
+  store.retryLocalSave();
+  setTimeout(()=>{
+   if(store===operationalStore&&auth.getSession().user?.user_id===ownerId)
+    Toast('Sauvegarde de secours OPS récupérée. Vérifiez la mission avant de reprendre le GPS.');
+  },0);
+ }
+ return store;
+}
+function restoreOperationalGpsForUser(){
+ const ownerId=currentUser?.user_id||null;
+ if(ownerId===operationalGpsOwnerId)return;
+ opsGps.pause();
+ if(opsRescue&&opsRescue.ownerId!==ownerId){opsRescue.close();opsRescue=null;}
+ operationalGpsOwnerId=ownerId;
+ operationalStore=makeOpsStore(ownerId);
+ operationalUI={mode:'',eventType:'Départ',note:''};
+}
 const adminStore=auth.assurance==='supabase-auth'?createRemoteAdminStore({actor:()=>currentUser,call:body=>accountApi.call(body),onChange:()=>render(),loadRoutingQuotas:async()=>{const {data,error}=await accountClient.auth.getSession();if(error||!data?.session?.access_token)throw Error('Connexion requise');const response=await fetch('/api/routing-quotas',{headers:{Authorization:'Bearer '+data.session.access_token},cache:'no-store'});if(!response.ok)throw Error('Quotas indisponibles');return response.json();}}):createAdminStore();
 function accountJumolfStore(){const record=auth.assurance==='supabase-auth'?currentUser?.jumolf_entitlement:null;return createJumolfStore({entitlement:record?.entitlement||'none',entitlementRecord:record,accessCodeCatalog:auth.assurance==='supabase-auth'?null:adminStore.codeCatalog(),currentUserId:currentUser?.user_id||null,storage:auth.assurance==='supabase-auth'?(storage||{getItem(){throw Error('Stockage indisponible');},setItem(){throw Error('Stockage indisponible');}}):null});}
 let jumolfStore=accountJumolfStore();
@@ -319,7 +382,35 @@ function tickFriendshipNotifications(force=false){
 setInterval(()=>{void tickFriendshipNotifications()?.catch(()=>{});},15000);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){void tickFriendshipNotifications(true)?.catch(()=>{});if(location.pathname.startsWith('/community'))void persistentFeed?.refresh(resolveCommunityRoute(location.pathname)?.type==='post'?{postId:resolveCommunityRoute(location.pathname).id}:{}).catch(()=>{});}});
 window.addEventListener('online',()=>{void tickFriendshipNotifications(true)?.catch(()=>{});});
-let opsLiveRemote=null,opsLiveBindings=null,opsLiveRemoteOwner=null,opsLiveTickPending=false,opsLiveAttempt=0;
+let opsLiveRemote=null,opsLiveBindings=null,opsLiveRemoteOwner=null,opsLiveAttempt=0;
+const opsRefreshGate=createOpsRefreshGate();
+const checkOpsCapacity=createCapacityMonitor({estimate:()=>navigator.storage?.estimate?.()});
+let capacityTimer=null,capacityWarning=false;
+function monitorOpsCapacity(mission){
+ clearInterval(capacityTimer);
+ capacityWarning=false;
+ const panel=document.querySelector('[data-operational-mission-id][data-operational-status]');
+ if(!panel||!mission||mission.cloudReadOnly||!['Brouillon','En cours'].includes(mission.status))return;
+ const store=operationalStore;
+ const refresh=async()=>{
+  const low=await checkOpsCapacity(store.savedCharacters());
+  if(!panel.isConnected||operationalStore!==store)return;
+  capacityWarning=low;
+  const notice=panel.querySelector('[data-ops-capacity]');
+  if(notice)notice.hidden=!low;
+  showOpsConnectivity();
+ };
+ void refresh();
+ capacityTimer=setInterval(refresh,60000);
+}
+function opsFieldStatus(status){
+ return operationalGpsStatusText(status)+(navigator.onLine===false?' · Hors réseau · Live indisponible':'')+(capacityWarning?' · Stockage à surveiller':'');
+}
+function showOpsConnectivity(){
+ const node=document.querySelector('[data-ops-gps-status]');
+ if(node)node.textContent=opsFieldStatus(opsGps.view());
+}
+window.addEventListener('offline',showOpsConnectivity);
 let friendLive=null,friendLiveOwner=null;
 function reconcileFriendLive(){const owner=auth.assurance==='supabase-auth'&&hasLivePremium(jumolfAccess())&&persistentCommunity?.store.getSocialVersion?.()===1?currentUser?.user_id:null;if(owner===friendLiveOwner)return;friendLive?.dispose();friendLive=null;friendLiveOwner=owner;if(owner)friendLive=createFriendLiveClient({ownerId:owner,storage,call:body=>accountApi.call(body),onChange:()=>{if(friendLiveOwner!==owner||auth.getSession().user?.user_id!==owner)return;updateNotificationBadge();if(['/','/notifications','/live'].includes(location.pathname)||location.pathname.startsWith('/live/coaching/'))renderCoachingUpdates();if(location.pathname.startsWith('/live'))render();}});}
 async function tickFriendLive(force=false){if(document.visibilityState==='hidden')return;reconcileFriendLive();await friendLive?.refresh(force);}
@@ -370,13 +461,17 @@ function reconcileOpsLive(){
  if(owner&&storage)try{opsLiveBindings=createOpsLiveBindings({ownerId:owner,storage});for(const binding of opsLiveBindings.list())communityStore.setContactPermission(binding.alias,'live_access_authorized',binding.enabled);opsLiveRemote=createOpsLiveRemote({ownerId:owner,storage,call:createOpsLiveTransport({client:accountClient,ownerId:owner}),onChange:()=>{updateLiveBadge();if(location.pathname==='/')renderCoachingUpdates();if(location.pathname.startsWith('/live')||location.pathname.startsWith('/community/profile/')||location.pathname==='/notifications')render();else refreshOpsVideoControl();}});notificationReadSync=createNotificationReadSync({ownerId:owner,getOwnerId:()=>auth.getSession().user?.user_id,receipts:notificationReceipts,remote:opsLiveRemote});for(const m of operationalStore.list())if(m.ownerUserId===owner){const patch=opsLiveRemote.storedPolicy(m.id);if(patch)communityLiveStore.setSessionPolicy({sessionType:'ops',sessionId:m.id,patch});}}catch(error){Toast(error.message);}
 }
 async function tickOpsLive(force=false){
- if(document.visibilityState==='hidden'||opsLiveTickPending)return;
+ if(document.visibilityState==='hidden'||navigator.onLine===false||!opsRefreshGate.enter(force))return;
+ try{await refreshOpsLive(force);}
+ finally{if(opsRefreshGate.leave())void tickOpsLive(true);}
+}
+async function refreshOpsLive(force){
  const liveOwner=auth.assurance==='supabase-auth'?currentUser?.user_id:null;
  const liveActive=opsLiveRemoteOwner===liveOwner&&opsLiveRemote?.hasActiveBroadcast(operationalStore.list(),opsLivePolicy);
  const watchingOps=/^\/live\/ops\//.test(location.pathname);
  const interval=liveActive||watchingOps?5000:30000;
  if(!force&&Date.now()-opsLiveAttempt<interval)return;
- void flushCoachingLiveEnds({client:accountClient,ownerId:auth.getSession().user?.user_id,storage,force}).catch(()=>{});void tickFriendLive(force);reconcileOpsLive();if(!opsLiveRemote)return;opsLiveAttempt=Date.now();opsLiveTickPending=true;const remote=opsLiveRemote,premium=hasLivePremium(jumolfAccess());
+ void flushCoachingLiveEnds({client:accountClient,ownerId:auth.getSession().user?.user_id,storage,force}).catch(()=>{});void tickFriendLive(force);reconcileOpsLive();if(!opsLiveRemote)return;opsLiveAttempt=Date.now();const remote=opsLiveRemote,premium=hasLivePremium(jumolfAccess());
  try{
   if(!premium){await remote.cleanupAfterAccessLoss();return;}
   if(!persistentCommunity?.store.getSocialVersion?.()){
@@ -388,11 +483,14 @@ async function tickOpsLive(force=false){
   }
   for(const mission of operationalStore.list())if(mission.ownerUserId===opsLiveRemoteOwner)await remote.syncMission(mission,opsLivePolicy(mission.id));
  }catch{/* Durable GPS and commands stay local; observers see the next verified refresh only. */}
- finally{try{if(premium){await remote.refresh({auxiliaryInterval:force?0:30000});await notificationReadSync?.flush();}}finally{opsLiveTickPending=false;}}
+ finally{if(premium&&remote===opsLiveRemote&&navigator.onLine!==false){
+  await remote.refresh({auxiliaryInterval:force?0:30000});
+  if(remote===opsLiveRemote)await notificationReadSync?.flush();
+ }}
 }
 setInterval(()=>{void tickOpsLive();},5000);
-window.addEventListener('online',()=>{void tickOpsLive(true);});
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')void tickOpsLive(true);});
+window.addEventListener('online',()=>{showOpsConnectivity();void tickOpsLive(true);});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){showOpsConnectivity();void tickOpsLive(true);}});
 function notificationGroups(){
  const prefs=communityStore.getNotificationStore().getPreferences(communityStore.viewerId);
  return [
@@ -716,13 +814,14 @@ function operationalGpsContext(){const route=resolveOperationalRoute(location.pa
 function operationalGpsFeedback(){
  const c=operationalGpsContext();if(!ownsOperationalGps(c))return;
  const live=document.querySelector('[data-gps-kind="ops"]'),status=opsGps.view();
+ if(operationalGpsOwnerId===c.user.user_id)opsDiagnostics?.gps(status.status);
  if(status.warning&&operationalUI.storageWarning!==status.warning)Toast(status.warning);operationalUI={...operationalUI,storageWarning:status.warning};
  if(!live&&operationalUI.showDetails)return;
- if(live&&live.dataset.gpsRunning===String(status.running)){
+ if(live&&live.dataset.gpsRunning===String(status.running)&&live.dataset.opsRetry===String(status.retryAvailable)){
   const distance=live.querySelector('[data-gps-distance]'),clock=live.querySelector('[data-operational-chrono]'),text=live.querySelector('[data-ops-gps-status]');
   if(distance)distance.textContent=(c.mission.gpsTrack.distanceM/1000).toFixed(2).replace('.',',')+' km';
   if(clock)clock.textContent=formatOperationalGpsClock(operationalStore.trackingElapsedMs(c.mission.id));
-  if(text)text.textContent=operationalGpsStatusText(status);
+  if(text)text.textContent=opsFieldStatus(status);
   const warning=live.querySelector('[data-ops-storage-warning]');if(warning){warning.textContent=status.warning;warning.hidden=!status.warning;}
   trackSmart.reconcile();
  mountGpsMaps({livePose:c.mission.gpsTrack,lastFix:status.lastFix});
@@ -731,6 +830,10 @@ function operationalGpsFeedback(){
 const opsGps=createOperationalGpsController({getContext:operationalGpsContext,getStore:()=>operationalStore,render:operationalGpsFeedback});
 const opsWeather=createOperationalWeatherController({getContext:operationalGpsContext,storage,onError:message=>Toast(message)});
 
+// A restored history page still contains the old cockpit, but pagehide stopped its watch.
+window.addEventListener('pageshow',event=>{
+ if(event.persisted&&document.querySelector('[data-gps-kind="ops"]'))operationalGpsFeedback();
+});
 window.addEventListener('pagehide',()=>{opsGps.pause();tracerGps.pause();driverGps.pause();captureCoachingPreparation();});
 
 let qaMode='normal';
@@ -991,7 +1094,7 @@ function prepareJumolfTraining(preparation){
 }
 function trainingMemoryFor(p){const memory=sharedIndex?.training(p?.id),dogId=sharedIndex?.dogId(p?.id);if(!memory||!localDog(dogId)||!jumolfAccess().entitlement_valid||jumolfAccess().entitlement!=='premium')return null;return trainingMemoryView(memory,p,{ownerId:currentUser?.user_id,dogId,consents:jumolfStore.snapshot().consents});}
 const loboAccount=createLoboAccountController({getViewer:()=>auth.assurance==='supabase-auth'?currentUser:null,verifyUser:async()=>{const r=await accountClient.auth.getUser();if(r.error)throw r.error;return r.data?.user;},repository:ownerId=>createPersonalCloudRepository({client:accountClient,ownerId}),call:body=>accountApi.call(body),storage,indexedDB:window.indexedDB,onChange:()=>{if(document.querySelector('form[data-dog-form],form[data-profile-form],form[data-community-form="post-create"]'))return;render();},beforeReset:()=>{accountAuto?.dispose();accountAuto=null;accountAutoOwner=null;personalCloud?.controller.dispose();personalCloud=null;},afterReset:async bundle=>{
- const ownerId=currentUser.user_id;dogsStore=createDogsStore({dogs:[],ownerId,storage});trackLibrary=createTrackLibrary({ownerId,storage,includeDemo:auth.assurance!=='supabase-auth'});operationalStore=createOperationalMissionStore({ownerId,storage});sessionCatalog.clear();coachingDraft=newCoachingDraft();sharedIndex?.dispose();sharedIndex=createSharedSessionIndex({ownerId,storage});await sharedIndex.refresh(async()=>bundle.coachingProjections);if(currentUser?.user_id!==ownerId)throw Error('Compte modifié.');const controller=personalCloudForUser();await controller.load();if(currentUser?.user_id!==ownerId)throw Error('Compte modifié.');await controller.restore(bundle.personalRecords.map(r=>r.kind+':'+r.id));
+ const ownerId=currentUser.user_id;dogsStore=createDogsStore({dogs:[],ownerId,storage});trackLibrary=createTrackLibrary({ownerId,storage,includeDemo:auth.assurance!=='supabase-auth'});operationalStore=makeOpsStore(ownerId);sessionCatalog.clear();coachingDraft=newCoachingDraft();sharedIndex?.dispose();sharedIndex=createSharedSessionIndex({ownerId,storage});await sharedIndex.refresh(async()=>bundle.coachingProjections);if(currentUser?.user_id!==ownerId)throw Error('Compte modifié.');const controller=personalCloudForUser();await controller.load();if(currentUser?.user_id!==ownerId)throw Error('Compte modifié.');await controller.restore(bundle.personalRecords.map(r=>r.kind+':'+r.id));
 }});
 function makeJumolfController(){return createJumolfController({getAccountDemo:()=>loboAccount.snapshot(),deviceResetScreen:()=>loboAccount.screen(),store:jumolfStore,getPrimaryDogId:()=>defaultTrackingDog()?.id||'',getTrainingMemories:()=>sharedIndex?.list().map(trainingMemoryFor).filter(Boolean)||[],getViewer:()=>({id:currentUser?.user_id,name:currentUser?.name,role:currentUser?.role}),canPrepareTrainingDog:id=>!!resolveDogId(trackingDogs(),id),prepareRealTraining:auth.assurance==='supabase-auth'?prepareJumolfTraining:null,getRawSources:jumolfRawSources,demoMode:()=>auth.assurance!=='supabase-auth',getVerifiedEntitlement:auth.assurance==='supabase-auth'?()=>auth.getSession().user?.jumolf_entitlement||{entitlement:'none'}:null,redeemRealCode:auth.assurance==='supabase-auth'?async code=>{const id=auth.getSession().user?.user_id;const result=await accountApi.call({operation:'premium-code-redeem',code});if(auth.getSession().user?.user_id!==id)throw Error('Compte modifié.');await auth.initialize();if(auth.getSession().user?.user_id!==id)throw Error('Compte modifié.');currentUser=auth.getSession().user;syncJumolfVerifiedEntitlement();return result;}:null,navigate:path=>{history.pushState({},'',path);render(true);},render:()=>render(),toast:Toast});}
 let jumolfController=makeJumolfController();
@@ -1157,6 +1260,7 @@ function render(focus=false) {
  const appRoot=document.querySelector('#app');
  const videoOwner=auth.assurance==='supabase-auth'?currentUser?.user_id:null;
  if(!retainLiveScreen(appRoot,shellMarkup,videoOwner))appRoot.innerHTML=shellMarkup;
+ showOpsConnectivity();
  reconcileOpsTeamChat(videoOwner);
  syncPushDeviceStatus();
  const newCommunity=document.querySelector('[data-community-route]');if(newCommunity){newCommunity.dataset.communityPath=location.pathname;newCommunity.dataset.communityOwner=communityOwnerId||'demo';for(const old of oldMaps){const next=[...newCommunity.querySelectorAll('[data-community-map]')].find(el=>el.dataset.communityMap===old.dataset.communityMap);if(next)next.replaceWith(old);}for(const row of oldForms){const next=[...newCommunity.querySelectorAll('[data-community-form]')].find(f=>f.dataset.communityForm===row.kind&&f.dataset.postId===row.postId);if(!next)continue;if(row.kind==='post-create'&&(row.sourceType!==next.dataset.sourceType||row.sourceId!==next.dataset.sourceId))communityController.dispatch('cancel-post');for(const field of next.elements){if(field.name==='shareFields'&&(row.sourceType!==next.dataset.sourceType||row.sourceId!==next.dataset.sourceId))continue;const value=row.values.find(v=>v.name===field.name&&(!['checkbox','radio'].includes(field.type)||v.value===field.value));if(value){field.value=value.value;if(['checkbox','radio'].includes(field.type))field.checked=value.checked;}}const oldDialog=row.form.querySelector('dialog[open]');if(oldDialog&&row.sourceType===next.dataset.sourceType&&row.sourceId===next.dataset.sourceId){const nextDialog=next.querySelector('dialog');oldDialog.close();nextDialog?.replaceWith(oldDialog);oldDialog.showModal();}}}mountCommunityMaps();
@@ -1205,6 +1309,7 @@ function render(focus=false) {
  if(smartPanelWasOpen){openSmartTrackPanel({focus:false});const sheet=document.querySelector('[data-smart-panel] .creator-menu-sheet');if(sheet)sheet.scrollTop=smartPanelScroll;if(smartWasBusy&&!trackSmart.view().busy)document.querySelector('[data-smart-panel] .smart-feedback')?.scrollIntoView({block:'start'});}
  restoreSmartTrackEntry();
  const trackWarning=trackLibrary.persistenceWarning?.();if(trackWarning&&trackWarning!==trackLibraryWarningShown){trackLibraryWarningShown=trackWarning;Toast(trackWarning);}
+ monitorOpsCapacity(operationalMission);
  showCoachingHistoryWarning();
  showCoachingPreparationWarning();
  if(operationalChronoInterval)clearInterval(operationalChronoInterval);
@@ -1566,7 +1671,7 @@ function handleOperationalClick(event){
  if(operationalAction){
   const missionId=operationalAction.closest('[data-operational-status]')?.dataset.operationalMissionId||resolveOperationalRoute(location.pathname)?.missionId;
   const action=operationalAction.dataset.operationalAction;
-  const startAction=['gps-enable','gps-resume','start'].includes(action);
+  const startAction=['gps-enable','gps-resume','start','resume'].includes(action);
   const ownerId=currentUser?.user_id;
   const startScope=JSON.stringify([ownerId,missionId,new Date().toDateString()]);
   const run=()=>{
@@ -1589,12 +1694,15 @@ function handleOperationalClick(event){
   };
   const missionPath=location.pathname;
   const oldDraft=startAction&&previousOperationalDraft(operationalStore.get(missionId));
-  if(oldDraft&&approvedOpsDraftStart!==startScope){
+  const recentConsent=oldDraft?.resume&&approvedOpsDraftStart?.scope===startScope&&
+   approvedOpsDraftStart.last===oldDraft.last&&approvedOpsDraftStart.until>Date.now()&&approvedOpsDraftStart.action!==action;
+  if(recentConsent)approvedOpsDraftStart=null;
+  if(oldDraft&&!recentConsent&&(oldDraft.resume||approvedOpsDraftStart!==startScope)){
    ConfirmationDialog({
-    title:'Démarrer sur cette ancienne fiche ?',
-    description:`Fiche du ${oldDraft.date} · ${oldDraft.place}`,
+    title:oldDraft.resume?'Reprendre cette intervention ?':'Démarrer sur cette ancienne fiche ?',
+    description:`${oldDraft.resume?'Dernier repère de suivi le':'Fiche du'} ${oldDraft.date} · ${oldDraft.place}`,
     cancelLabel:'Nouvelle intervention',
-    confirmLabel:'Reprendre ce brouillon',
+    confirmLabel:oldDraft.resume?'Reprendre cette intervention':'Reprendre ce brouillon',
     onCancel:()=>{
      if(location.pathname!==missionPath||currentUser?.user_id!==ownerId)return;
      approvedOpsDraftStart=null;
@@ -1603,7 +1711,8 @@ function handleOperationalClick(event){
     },
     onConfirm:()=>{
      if(location.pathname!==missionPath||currentUser?.user_id!==ownerId)return;
-     approvedOpsDraftStart=startScope;
+     if(oldDraft.resume&&previousOperationalDraft(operationalStore.get(missionId))?.last!==oldDraft.last)return;
+     approvedOpsDraftStart=oldDraft.resume?{scope:startScope,last:oldDraft.last,until:Date.now()+120000,action}:startScope;
      run();
     }
    });
@@ -2005,6 +2114,11 @@ function handleDogForm(event){
 }
 
 document.addEventListener('click',async event=>{
+ if(event.target.closest('[data-ops-diagnostics]')){
+  const owner=operationalGpsOwnerId,log=opsDiagnostics;
+  openOpsDiagnostics(log,owner,()=>opsDiagnostics===log&&owner===auth.getSession().user?.user_id&&location.pathname.replace(/\/+$/,'')==='/operational');
+  return;
+ }
  if(event.target.closest('[data-web-push]')){const button=event.target.closest('[data-web-push]'),target=document.querySelector('[data-web-push-status]');button.disabled=true;void configureWebPush({call:body=>accountApi.call(body),enable:button.dataset.webPush==='enable',ownerId:currentUser?.user_id,getOwnerId:()=>auth.getSession().user?.user_id}).then(message=>{if(target?.isConnected){target.textContent='';void syncPushDeviceStatus();}}).catch(error=>{if(target)target.textContent=error.message;}).finally(()=>{button.disabled=false;});return;}
  if(event.target.closest('[data-dossier-edit]')){const dossier=event.target.closest('[data-session-dossier]');openReportEditor({article:dossier?.querySelector('.dossier-report'),ownerId:currentUser?.user_id,sessionId:dossier?.dataset.sessionDossier,getOwnerId:()=>auth.getSession().user?.user_id,storage});return;}
  if(event.target.closest('[data-dossier-print]')){const button=event.target.closest('[data-dossier-print]'),ownerId=currentUser?.user_id;button.disabled=true;try{await printPersonalReport({article:button.closest('[data-session-dossier]')?.querySelector('.dossier-report'),ownerId,getOwnerId:()=>auth.getSession().user?.user_id});}catch(error){Toast(error.message);}finally{button.disabled=false;}return;}
@@ -2286,6 +2400,10 @@ document.addEventListener('submit',async event=>{
   if(signup){const result=await auth.signUp(Object.fromEntries(new FormData(form)));form.reset();feedback.textContent=result.message;return;}
   await auth.signIn({email:form.elements.email.value,password:form.elements.password.value});
   if(!auth.getSession().authenticated){authNotice='Votre compte est connecté. L’accès au Coaching V2 attend une autorisation.';feedback.textContent=authNotice;form.elements.password.value='';return;}
+  const verifiedOwner=auth.getSession().user?.user_id;
+  const copy=await prepareOpsRescue(verifiedOwner);
+  if(!verifiedOwner||auth.getSession().user?.user_id!==verifiedOwner){copy?.close();return;}
+  opsRescue?.close();opsRescue=copy;
   form.reset();currentUser=auth.getSession().user;
   jumolfStore=accountJumolfStore();jumolfController=makeJumolfController();coachingDraft=newCoachingDraft();trackLibraryOwnerId=null;trackLibrary=createTrackLibrary();trackUI=newTrackUI();
   history.pushState({},'','/');render(true);Toast('Connecté à votre compte PISTE V2.');
