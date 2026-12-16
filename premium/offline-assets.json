@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "revision": "b832aa696436bfc6",
+  "revision": "550ae20ca4d532d5",
   "files": [
     "/index.html",
     "/src/account-analysis-sources.mjs",
@@ -272,6 +272,7 @@
     "/src/operational-weather.mjs",
     "/src/ops-capacity.mjs",
     "/src/ops-connectivity.mjs",
+    "/src/ops-departures.mjs",
     "/src/ops-diagnostics.mjs",
     "/src/ops-gps-storage.mjs",
     "/src/ops-guest-demo-access.mjs",
@@ -406,5 +407,5 @@
     "/src/vendor/supabase-client.mjs",
     "/src/web-push-client.mjs"
   ],
-  "bytes": 7263780
+  "bytes": 7272016
 }
