@@ -15,10 +15,9 @@ export function currentAttempt(track){
  const list=breaks(track),last=list.at(-1);
  return last?'D'+(list.length+1)+' · '+Math.round(Math.max(0,track.distanceM-last.distance))+' m · total ci-dessus':'';
 }
-export function attemptHud(track,paused){
- const list=breaks(track),canStart=track.segments.length>(list.at(-1)?.index||0);
- return (list.length?'<span style="display:block;width:fit-content;padding:4px 9px;border-radius:10px;background:#081929ed;font-size:13px;color:white;border-left:5px solid '+departureColor(list.length)+'" data-ops-attempt>'+currentAttempt(track)+'</span>':'')+
- (paused?'<button type="button" data-operational-action="restart-track" style="pointer-events:auto;display:block;margin-top:8px;min-height:44px;background:#ffda90;color:#122030;border:0;border-radius:14px;padding:8px 14px;font-weight:700" '+(canStart?'':'disabled')+'>'+(canStart?'Nouveau départ · D'+(list.length+2):'Position GPS nécessaire')+'</button>':'');
+export function attemptHud(track){
+ const list=breaks(track);
+ return (list.length?'<span style="display:block;width:fit-content;padding:4px 9px;border-radius:10px;background:#081929ed;font-size:13px;color:white;border-left:5px solid '+departureColor(list.length)+'" data-ops-attempt>'+currentAttempt(track)+'</span>':'');
 }
 export function ranges(track){
  const list=breaks(track);

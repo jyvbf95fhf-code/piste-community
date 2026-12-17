@@ -101,3 +101,21 @@ test('Commande réelle Nouveau départ : confirmation unique et contrôle du com
  assert.equal(get().trackingState,'paused');context.currentUser.user_id='u';click();dialog.onConfirm();dialog.onConfirm();
  assert.equal(get().trackingState,'active');assert.equal(get().gpsTrack.departures.length,1);
 });
+test('Barre OPS : nouveau départ en pause uniquement, repères dans Options terrain',()=>{
+ const {store,get,advance,fix}=setup();
+ const screen=()=>OperationalGpsScreen(operationalMissionView(get()),{running:true});
+ const check=paused=>{
+  const html=screen(),[hud,rest]=html.split('<div class="gps-actions">');
+  const [actions,tools]=rest.split('<details class="gps-tools">');
+  assert.doesNotMatch(hud,/restart-track/);
+  assert.doesNotMatch(actions,/data-ops="events"/);
+  assert.match(tools,/Options terrain<\/summary><div><button[^>]+data-ops="events">Repères/);
+  assert.equal((html.match(/data-ops="events"/g)||[]).length,1);
+  assert.equal(actions.includes('restart-track'),paused);
+  if(paused)assert.match(actions,/data-operational-action="stop".*gps-action-restart-track.*<svg.*Nouveau départ/);
+ };
+ fix(0);check(false);advance(2000);store.pauseTracking('m');check(true);
+ store.newDeparture('m');check(false);store.pauseTracking('m');
+ assert.match(screen(),/data-operational-action="restart-track"[^>]+disabled/);
+ assert.match(OperationalGpsScreen(operationalMissionView(get()),{},{eventsOpen:true}),/data-ops-event-form/);
+});
