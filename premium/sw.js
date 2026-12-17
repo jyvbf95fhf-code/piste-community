@@ -1,5 +1,5 @@
 /* Static shell only. Never cache account API responses, GPS, reports or tokens. */
-const CACHE='piste-v2-static-4f665a333d8edbbb';
+const CACHE='piste-v2-static-7e6315df0dd19f28';
 const RELEASE={id:'v2-fiabilite-20261213',items:[
  'OPS et Coaching : meilleure reprise des sauvegardes après une coupure réseau.',
  'Les longues pistes OPS prennent moins de place sans réduire la précision des points GPS.',
