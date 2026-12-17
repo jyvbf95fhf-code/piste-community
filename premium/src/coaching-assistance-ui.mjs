@@ -1,9 +1,10 @@
+import {voiceClips} from './coaching-voice-clips.mjs';
 import {defaults,settings} from './coaching-assistance.mjs';
 
 export const advice='Utilise une oreillette pour éviter que le chien associe le son à une sortie de piste.';
 export const testButton='<button type="button" class="button button-dark" data-assist-test>Tester l’alerte</button>';
 export function assistPanel(input,ready=true){
- const c=settings(input||defaults);
+ const c=settings(input||{...defaults,sound:'voice'});
  const toggle=(key,label,on)=>`<label class="da-switch"><span>${label}</span><input type="checkbox" role="switch" data-assist="${key}" ${on?'checked':''}></label>`;
  const slider=(key,label,min,max,unit)=>`<label class="da-range"><span>${label}</span><strong><output>${c[key]}</output> ${unit}</strong><input type="range" min="${min}" max="${max}" step="1" value="${c[key]}" data-assist="${key}" aria-label="${label} (${unit})"></label>`;
  const sound=(value,label)=>`<label><input type="radio" name="assist-sound" value="${value}" data-assist="sound" ${value===c.sound?'checked':''}><span>${label}</span></label>`;
@@ -66,73 +67,57 @@ export function alertClip(back=false){
  return new Blob([bytes],{type:'audio/wav'});
 }
 export function createAssistAudio(){
- let latest='',voice,player,serial=0,watchdog,previousSession;
- const urls=new Map(),synth=globalThis.speechSynthesis;
- function frenchVoice(){
-  const voices=(synth?.getVoices?.()||[]).filter(v=>/^fr([-_]|$)/i.test(v.lang));
-  return voices.sort((a,b)=>score(b)-score(a))[0];
+ let latest='',player,serial=0,watchdog,previousSession;
+ const urls=new Map();
+ function source(voice,back){
+  const key=(voice?'voice':'chime')+(back?'back':'out');
+  if(!urls.has(key)){
+   const clip=voice?new Blob([Uint8Array.from(atob(voiceClips[back?'back':'out']),c=>c.charCodeAt(0))],{type:'audio/mpeg'}):alertClip(back);
+   urls.set(key,URL.createObjectURL(clip));
+  }
+  return urls.get(key);
  }
- function score(v){return (v.localService?4:0)+(/^fr[-_]FR$/i.test(v.lang)?2:0)+(v.default?1:0);}
  function arm(){
   try{
    const session=globalThis.navigator?.audioSession;
    if(session&&session.type==='auto'){previousSession=session.type;session.type='playback';}
   }catch{}
-  try{frenchVoice();}catch{}
  }
- try{synth?.getVoices?.();}catch{}
  function stop(){
   ++serial;clearTimeout(watchdog);
-  if(voice){voice=null;synth?.cancel?.();}
   player?.pause();
  }
  function play(c,type='out',feedback){
   stop();
-  const id=serial,back=type==='back';
-  const report=msg=>{if(feedback&&serial===id)feedback.textContent=msg;};
-  const failed=()=>report('Lecture bloquée. Ouvre la page dans Safari et relance le test.');
   arm();
-  function chime(){
-   if(id!==serial)return;
-   clearTimeout(watchdog);
+  const back=type==='back';
+  function start(voice){
+   const id=++serial;
+   function fail(error){
+    if(id!==serial)return;
+    clearTimeout(watchdog);
+    player?.pause();
+    if(voice&&error?.name!=='NotAllowedError'){start(false);return;}
+    ++serial;
+    if(feedback)feedback.textContent='Lecture bloquée. Ouvre la page dans Safari et relance le test.';
+   }
    try{
     if(!player){player=new Audio();player.preload='auto';}
-    if(!urls.has(back))urls.set(back,URL.createObjectURL(alertClip(back)));
-    if(player.src!==urls.get(back))player.src=urls.get(back);
-    player.currentTime=0;
-    watchdog=setTimeout(()=>{if(serial===id){player.pause();failed();}},3000);
+    const url=source(voice,back);
+    if(player.src!==url)player.src=url;
+    else player.currentTime=0;
+    watchdog=setTimeout(fail,4000);
+    // Keep play() in the original tap, without waiting for a fetch or a voice service.
     Promise.resolve(player.play()).then(()=>{
      if(id!==serial)return;
      clearTimeout(watchdog);
-     report(c.sound==='voice'?'Voix indisponible sur cet appareil. Carillon de secours.':'Lecture lancée · '+(back?'Retour':'Sortie'));
-    },()=>{if(serial===id){clearTimeout(watchdog);failed();}});
-   }catch{clearTimeout(watchdog);failed();}
+     if(feedback)feedback.textContent=voice?'Lecture lancée · '+(back?'« Retour dans la zone »':'« Hors zone »'):
+      c.sound==='voice'?'Voix indisponible. Carillon de secours.':'Lecture lancée · '+(back?'Retour':'Sortie');
+    },fail);
+   }catch(error){fail(error);}
   }
-  report('Préparation du son…');
-  if(c.sound!=='voice'||!synth||!globalThis.SpeechSynthesisUtterance){chime();return;}
-  // Keep the speech request synchronous with the tap. Opening a second audio
-  // context here can interrupt the selected output on mobile.
-  try{
-   if(synth.paused)synth.resume();
-   const msg=new SpeechSynthesisUtterance(back?'Retour dans la zone':'Hors zone');
-   const selected=frenchVoice();
-   if(selected)msg.voice=selected;
-   msg.lang=selected?.lang||'fr-FR';msg.rate=.93;msg.volume=1;msg.pitch=1;voice=msg;
-   const fallback=()=>{
-    if(voice!==msg||serial!==id)return;
-    voice=null;clearTimeout(watchdog);synth.cancel?.();chime();
-   };
-   msg.onstart=()=>{if(voice===msg){clearTimeout(watchdog);report('Voix · « '+msg.text+' »');}};
-   msg.onend=ev=>{
-    if(voice!==msg)return;
-    if(ev?.elapsedTime===0&&!ev.charIndex){fallback();return;}
-    clearTimeout(watchdog);voice=null;
-    report('Si tu n’entends rien, vérifie le mode silencieux, le volume et la sortie audio.');
-   };
-   msg.onerror=fallback;
-   if(typeof synth.cancel==='function')watchdog=setTimeout(fallback,4000);
-   synth.speak(msg);
-  }catch{voice=null;chime();}
+  if(feedback)feedback.textContent='Préparation du son…';
+  start(c.sound==='voice');
  }
  function update(p){
   const s=p?.assistSignal;

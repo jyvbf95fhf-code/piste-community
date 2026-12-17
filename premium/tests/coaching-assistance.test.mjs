@@ -34,10 +34,10 @@ test('Limites et validation des réglages',()=>{
  for(const bad of [{radius:4},{radius:101},{delay:61},{delay:-1},{repeat:1},{sound:'test'},{interval:4},{interval:121},{delay:1.2}])assert.throws(()=>settings({...defaults,...bad}));
 });
 test('Pas de relecture des anciennes alertes ni de doublon',()=>{
- const heard=[];globalThis.speechSynthesis={speak:m=>heard.push(m.text)};globalThis.SpeechSynthesisUtterance=class{constructor(t){this.text=t;}};
+ const heard=[];globalThis.Audio=class {pause(){} play(){heard.push(this.src)}};
  const audio=createAssistAudio(),p={id:'a',phase:'SEARCH_RUNNING',role:'driver',trackingState:'active',assistance:{...defaults,sound:'voice'},assistSignal:{time:Date.now()-40000,type:'out'}};
- audio.update(p);p.assistSignal.time+=40000;audio.update(p);audio.update(p);assert.deepEqual(heard,['Hors zone']);
- delete globalThis.speechSynthesis;delete globalThis.SpeechSynthesisUtterance;
+ try{audio.update(p);p.assistSignal.time+=40000;audio.update(p);audio.update(p);assert.equal(heard.length,1);}
+ finally{audio.close();delete globalThis.Audio;}
 });
 import {createRemoteSession,joinRemoteSession,reduceRemoteSession,projectRemoteSession} from '../src/server/coaching-service.mjs';
 
@@ -113,16 +113,32 @@ test('Traceur externe : aide visible sans activer les alertes',()=>{
  assert.match(w.render(),/data-assist-requires-tracer/);
  assert.doesNotMatch(w.render(),/data-assist-panel/);
 });
-test('Voix française locale, reprise et sortie puis retour sans concurrence audio',()=>{
- const spoken=[];let resumed=false;
- globalThis.SpeechSynthesisUtterance=class{constructor(t){this.text=t;}};
- globalThis.speechSynthesis={paused:true,resume(){resumed=true;},getVoices:()=>[{lang:'en-US',default:true},{lang:'fr-FR',localService:true}],speak(m){spoken.push(m);m.onstart();m.onend({elapsedTime:1});}};
+test('Deux annonces MP3 intégrées, même lecteur et retour prioritaire',async()=>{
+ const urls=[],feedback={};let count=0;
+ globalThis.Audio=class {constructor(){count++}pause(){}play(){urls.push(this.src)}};
  const audio=createAssistAudio();
  try{
-  for(const type of ['out','back'])audio.play({...defaults,sound:'voice'},type);
-  assert.ok(resumed);assert.deepEqual(spoken.map(s=>s.text),['Hors zone','Retour dans la zone']);
-  assert.ok(spoken.every(s=>s.voice.lang==='fr-FR'&&s.volume===1));
- }finally{audio.close();delete globalThis.speechSynthesis;delete globalThis.SpeechSynthesisUtterance;}
+  for(const type of ['out','back','back'])audio.play({...defaults,sound:'voice'},type,feedback);
+  await Promise.resolve();
+  assert.match(feedback.textContent,/Retour dans la zone/);
+  assert.equal(count,1);assert.equal(urls[1],urls[2]);
+  const clips=await Promise.all(urls.slice(0,2).map(async url=>{
+   const clip=await (await fetch(url)).blob();
+   assert.equal(clip.type,'audio/mpeg');assert.ok(clip.size>9000);
+   return Buffer.from(await clip.arrayBuffer());
+  }));
+  assert.ok(clips.every(b=>b.toString('ascii',0,3)==='ID3'));
+  assert.notDeepEqual(...clips);
+ }finally{audio.close();delete globalThis.Audio;}
+});
+test('Carillon de secours en cas de format vocal refusé',async()=>{
+ let calls=0;
+ globalThis.Audio=class {pause(){}play(){if(++calls===1)throw Error('decode')}};
+ const audio=createAssistAudio(),feedback={};
+ try{
+  audio.play({sound:'voice'},'out',feedback);await Promise.resolve();
+  assert.equal(calls,2);assert.match(feedback.textContent,/Carillon de secours/);
+ }finally{audio.close();delete globalThis.Audio;}
 });
 test('Réglages sans styles intégrés, sélection vocale et carillon',async()=>{
  const {assistPanel}=await import('../src/coaching-assistance-ui.mjs');
