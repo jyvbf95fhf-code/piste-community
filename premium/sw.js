@@ -1,5 +1,5 @@
 /* Static shell only. Never cache account API responses, GPS, reports or tokens. */
-const CACHE='piste-v2-static-7e6315df0dd19f28';
+const CACHE='piste-v2-static-28d124fd036f9010';
 const RELEASE={id:'v2-terrain-20261217',items:[
  'NOUVEAU EN OPS — Plusieurs départs dans la même mission, avec un tracé par couleur et la distance cumulée.',
  'Coaching — Testez les sons du double aveugle assisté dès l’étape 1. Alertes en séance partagée en attente d’activation.',

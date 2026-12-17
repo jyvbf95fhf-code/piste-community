@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "revision": "7e6315df0dd19f28",
+  "revision": "28d124fd036f9010",
   "files": [
     "/index.html",
     "/src/account-analysis-sources.mjs",
@@ -310,6 +310,8 @@
     "/src/profile-screen.mjs",
     "/src/profile-store.mjs",
     "/src/read-only-real-map.mjs",
+    "/src/release-notice.css",
+    "/src/release-notice.mjs",
     "/src/report-draft.mjs",
     "/src/report-editor.mjs",
     "/src/route-endpoint-markers.mjs",
@@ -409,5 +411,5 @@
     "/src/vendor/supabase-client.mjs",
     "/src/web-push-client.mjs"
   ],
-  "bytes": 7313598
+  "bytes": 7316268
 }
