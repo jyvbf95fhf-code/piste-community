@@ -36,7 +36,30 @@ let disposed=false,pointerActive=false,deferredRender=false;const cleanups=[];co
 function listen(target,type,fn){target.addEventListener(type,fn);cleanups.push(()=>target.removeEventListener(type,fn));}
 const tracks=(allSources=false)=>profile?(getTracks?getTracks(profile.id):createTrackLibrary({storage:localStorage,ownerId:profile.id}).list()).filter(t=>t.ownerId==='self'&&t.geometry?.points?.every(p=>p.space==='wgs84')&&(allSources||state.projection?.traceType!=='gpx'||t.source==='gpx')):[];
 const roleLabel={traceur:'Traceur',driver:'Conducteur',coach:'Coach',observer:'Observateur'},phaseLabel={PREPARATION:'Session créée · participants attendus',LAYING:'Pose en cours',TRACK_FINISHED:'Pose terminée',SEARCH_READY:'Recherche prête',SEARCH_RUNNING:'Recherche en cours',DEBRIEF:'Débrief partagé',LAYING_WAIT:'Retour au départ attendu',ARCHIVED:'Session archivée',CANCELLED:'Session annulée',INTERRUPTED:'Session interrompue',LEFT:'Participation arrêtée'};
-const audioAssist=createAssistAudio();
+const audioAssist=createAssistAudio(syncAssistStatus);
+let assistTimer;
+function syncAssistStatus(){
+ clearTimeout(assistTimer);
+ const p=state.projection;
+ const host=root.querySelector('.shared-terrain')||root.querySelector('[data-remote-session-id]');
+ if(!host)return;
+ let box=host.querySelector('[data-assist-live]');
+ const info=audioAssist.status();
+ if(!info||!p?.assistance||p.role!=='driver'||sharedSheet){box?.remove();return;}
+ if(!box){
+  box=document.createElement('aside');box.dataset.assistLive='';
+  box.innerHTML='<span role="alert"></span><button type="button" data-assist-retry hidden></button>';
+  host.append(box);
+ }
+ const message=box.firstElementChild,button=box.lastElementChild;
+ if(message.textContent!==info.message)message.textContent=info.message;
+ button.hidden=!info.button;
+ if(info.button){
+  button.textContent=info.button;
+  if(p.assistSignal&&Math.abs(Date.now()-p.assistSignal.time)<=10000)
+   assistTimer=setTimeout(syncAssistStatus,Math.max(1,p.assistSignal.time+10001-Date.now()));
+ }
+}
 let wizard=null,teamCatalogue=null,teamRefresh=null,sharedSheet=null,sharedDebriefTab=initialTab;
 let opening=(sessionId||(resumeStoredSession&&!preferList&&sessionStorage.getItem('piste.remote.session')))?{id:sessionId||sessionStorage.getItem('piste.remote.session'),error:''}:null;
 let initializing=true;
@@ -126,6 +149,7 @@ const guestDemo=createCoachingGuestDemoControls({getAccessToken:videoAccessToken
 function render(){
  if(disposed)return;
  renderCockpit();
+ syncAssistStatus();
  if(embedded&&root.isConnected)guestDemo.mount(root.querySelector('.shared-session-sheet[data-panel="session"]:not([hidden])'),profile,state.projection);
  if(embedded&&root.isConnected){
   syncCoachingVideo(root,{ownerId:profile?.id,getAccessToken:videoAccessToken});
@@ -270,6 +294,9 @@ listen(root,'input',event=>{
  if(wizard&&!state.projection&&event.target.matches('[data-assist]'))wizard.setAssistance(editAssist(event.target));
 });
 listen(root,'click',event=>{
+ if(event.target.closest('[data-assist-retry]')){
+  event.preventDefault();event.stopPropagation();audioAssist.retry();return;
+ }
  const test=event.target.closest('[data-assist-test]');
  if(test){
   event.preventDefault();event.stopPropagation();
@@ -277,7 +304,7 @@ listen(root,'click',event=>{
   if(config)audioAssist.play(config,test.dataset.assistTest||'out',(test.closest('[data-assist-panel]')||test.parentElement).querySelector('[data-assist-feedback]'));
   return;
  }
- if(state.projection?.assistance&&event.target.closest('[data-remote="start-search"],[data-remote="resume-gps"]'))audioAssist.arm();
+ if(state.projection?.assistance&&event.target.closest('[data-remote="start-search"],[data-remote="resume-gps"]'))audioAssist.prepare();
  const tab=event.target.closest('[data-shared-debrief-tab]');if(tab){event.preventDefault();event.stopPropagation();sharedDebriefTab=tab.dataset.sharedDebriefTab;render();return;}
  if(embedded&&profile&&!state.projection){const choice=event.target.closest('[data-coaching-choice]'),action=event.target.closest('[data-coaching]');if(choice||action){event.preventDefault();event.stopPropagation();try{const result=wizard.dispatch(choice?{field:choice.dataset.coachingChoice,value:choice.dataset.value}:{action:action.dataset.coaching,value:action.dataset.role,step:action.dataset.step});notice='';if(result.type==='create'){
  void run(async()=>{const p=await controller.createSession(result.payload,{onCreated:async p=>{opening={id:p.id,error:''};wizard=null;sessionStorage.setItem('piste.remote.session',p.id);try{await onCreated(p,result.dogId,result.trainingMemory);}finally{onWizardChange(null);}}});opening=null;if(result.reference)await controller.command(p.role===p.poseRecorder?(p.traceType==='gpx'?'set-gpx-reference':'set-prepared-reference'):'propose-reference',{reference:result.reference});onWizardChange(null);
@@ -299,13 +326,15 @@ listen(root,'click',event=>{
  if(action==='close-session'&&closingMessages)root.querySelector('[data-remote="open-messages"]')?.focus({preventScroll:true});
  return;}void run(async()=>{if(action==='logout'){controller.destroy();await auth.signOut();profile=null;state.projection=null;sessionStorage.removeItem('piste.remote.session');location.reload();}else if(action==='choose-direct'){await controller.command('choose-direct-trace');sharedSheet=null;controller.start('pose');}else if(action==='start-pose'||action==='start-search')controller.start(action==='start-pose'?'pose':'search');else if(action==='resume-gps')controller.resumeGps();else if(action==='start-live'){await flushCoachingLiveEnds({client,ownerId:profile.id,force:true});await controller.command('start-live');notice='Diffusion Live reprise pour vos contacts autorisés.';}else if(['in-place','return-later'].includes(action)){const p=state.projection;if(await performPoseHandoff(action,{projection:p,command:(...args)=>controller.command(...args),flush:()=>controller.flush()})){notice=action==='return-later'?'Tracé enregistré et retour différé confirmé. Vous pouvez fermer l’application. Retrouvez cette session dans Mes sessions, puis appuyez sur « Je suis en place ».':p.scenario==='self_trace'?'Mise en place confirmée. Revenez au départ pour démarrer la recherche.':'Présence confirmée. Le conducteur peut démarrer la recherche.';}}else if(action==='external-ready'){await controller.command(action);notice='Mise en place confirmée. Le Conducteur peut démarrer la recherche.';}else if(action==='refresh')await controller.flush();else if(action==='refresh-team'){await refreshTeam();}else if(action==='refresh-list')sessions=await controller.listSessions();else if(action==='home'){const p=state.projection;if(p?.ownerId===profile?.id&&['LAYING','TRACK_FINISHED','LAYING_WAIT','SEARCH_READY','SEARCH_RUNNING'].includes(p.phase))await requestCoachingLiveEnd({client,ownerId:profile.id,sessionId:p.id});controller.destroy();sessionStorage.removeItem('piste.remote.session');location.assign('/sessions');}else{if(['cancel','interrupt','leave','archive'].includes(action)&&!confirm('Confirmer cette action sur la session ?'))return;if(['finish-pose','finish-search'].includes(action)&&!confirm('Terminer cet enregistrement ? Les points seront synchronisés avant la fin.'))return;await controller.command(action);}});});
 const authSubscription=client.auth.onAuthStateChange((event,session)=>{if(remoteIdentityInvalidated(event,profile?.id,session)){controller.destroy();profile=null;state.projection=null;render();if(event==='SIGNED_IN')location.reload();}});
+listen(window,'offline',()=>{audioAssist.update(state.projection);syncAssistStatus();});
 listen(window,'online',()=>{
+ syncAssistStatus();
  attemptedVersion=null;
  void controller.flush().then(()=>{if(!disposed&&state.projection)watchMessages(state.projection,{restoreScroll:false});}).catch(()=>{});
  void refreshTeam();
 });
 listen(document,'visibilitychange',()=>{
- if(document.visibilityState==='visible'){void refreshTeam();watchMessages(state.projection,{restoreScroll:false});}
+ if(document.visibilityState==='visible'){syncAssistStatus();void refreshTeam();watchMessages(state.projection,{restoreScroll:false});}
 });
 listen(root,'keydown',event=>{
  if(event.key==='Escape'&&sharedSheet==='messages'){
@@ -331,6 +360,6 @@ listen(root,'input',event=>{const type=event.target.closest('[data-remote-form]'
 cleanups.push(bindRemotePageLifecycle({window,controller}));
 render();
 const ready=(async()=>{try{if(await auth.getUser()){if(disposed)return;profile=await controller.profile();if(disposed)return;if(opening){await enter(opening.id);}else{if(profile.coaching_team_version===1){await refreshTeam();if(disposed)return;}sessions=await controller.listSessions();if(disposed)return;onSessions(sessions);}}}catch(error){notice=error.message;if(opening)opening.error=error.message;}finally{initializing=false;if(!disposed)render();}
-})();return {ready,endBroadcast(){const p=state.projection;if(!p||p.ownerId!==profile?.id||!['LAYING','TRACK_FINISHED','LAYING_WAIT','SEARCH_READY','SEARCH_RUNNING'].includes(p.phase))return Promise.resolve();return requestCoachingLiveEnd({client,ownerId:profile.id,sessionId:p.id});},refreshReferences(){if(disposed||state.projection||busy||initializing||opening)return;if(pointerActive)deferredRender=true;else render();},destroy(){disposed=true;audioAssist.close();controller.destroy();for(const cleanup of cleanups)cleanup();authSubscription.data.subscription.unsubscribe();auth.destroy();destroyGpsMaps();}};
+})();return {ready,endBroadcast(){const p=state.projection;if(!p||p.ownerId!==profile?.id||!['LAYING','TRACK_FINISHED','LAYING_WAIT','SEARCH_READY','SEARCH_RUNNING'].includes(p.phase))return Promise.resolve();return requestCoachingLiveEnd({client,ownerId:profile.id,sessionId:p.id});},refreshReferences(){if(disposed||state.projection||busy||initializing||opening)return;if(pointerActive)deferredRender=true;else render();},destroy(){disposed=true;clearTimeout(assistTimer);audioAssist.close();controller.destroy();for(const cleanup of cleanups)cleanup();authSubscription.data.subscription.unsubscribe();auth.destroy();destroyGpsMaps();}};
 }
 const standaloneRoot=document.querySelector('#remote-app');if(standaloneRoot)mountRemoteCoaching({root:standaloneRoot});

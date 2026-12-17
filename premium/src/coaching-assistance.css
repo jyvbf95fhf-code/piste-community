@@ -71,3 +71,8 @@ section.da-panel .da-advice{border-top:1px solid #bfd5de36;padding-top:12px;marg
 }
 .app-shell[data-module-theme="coaching"] .coaching-flow[data-wizard-step][data-visual-mode="full_blind"] .coaching-progress progress::-webkit-progress-value{background:var(--coaching-mode-double)}
 .app-shell[data-module-theme="coaching"] .coaching-flow[data-wizard-step][data-visual-mode="full_blind"] .coaching-progress progress::-moz-progress-bar{background:var(--coaching-mode-double)}
+
+aside[data-assist-live]{position:fixed;z-index:850;left:max(12px,env(safe-area-inset-left));top:34%;max-width:min(310px,calc(100vw - 94px));display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:10px 12px;border:1px solid #efc875;border-radius:16px;background:#102839;color:white;font:650 14px/1.35 system-ui;box-shadow:0 4px 18px #0005}
+aside[data-assist-live] button[data-assist-retry]{display:block;background:#f4d493;color:#14242c;font:700 14px system-ui;min-height:44px;border:0;border-radius:11px;padding:8px 13px;width:100%}
+aside[data-assist-live] button[hidden],.shared-terrain:has(.gps-touch-lock-panel:not([hidden])) aside[data-assist-live] button{display:none!important}
+@media(max-height:500px){aside[data-assist-live]{top:22%;left:25%;max-width:45vw}}

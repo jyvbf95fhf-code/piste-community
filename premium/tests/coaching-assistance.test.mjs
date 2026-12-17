@@ -166,3 +166,52 @@ test('Réglages sans styles intégrés, sélection vocale et carillon',async()=>
  assert.match(html,/value="voice" data-assist="sound" checked/);
  assert.match(html,/Carillon/);
 });
+
+function driverSignal(){
+ return {id:'assist-demo',phase:'SEARCH_RUNNING',role:'driver',trackingState:'active',assistance:{...defaults,sound:'voice'},assistSignal:{time:Date.now(),type:'out'}};
+}
+test('Refus audio en piste, reprise explicite et absence de doublon',async()=>{
+ const p=driverSignal(),heard=[];
+ globalThis.Audio=class {pause(){} async play(){heard.push(this.src);if(heard.length===1)throw new DOMException('refus','NotAllowedError')}};
+ const a=createAssistAudio();
+ try{
+  a.update(p);await Promise.resolve();
+  assert.match(a.status().message,/Son bloqué · Hors zone/);
+  a.update(p);assert.equal(heard.length,1);
+  a.retry();a.update(p);await Promise.resolve();
+  assert.equal(heard.length,2);assert.equal(heard[0],heard[1]);assert.equal(a.status(),null);
+  a.update(p);assert.equal(heard.length,2);
+ }finally{a.close();delete globalThis.Audio;}
+});
+test('Une annonce expirée est remplacée par un test neutre, même sans répétition',async()=>{
+ const p=driverSignal();p.assistance.repeat=false;
+ const urls=[];globalThis.Audio=class{pause(){}async play(){urls.push(this.src);if(urls.length===1)throw new DOMException('refus','NotAllowedError')}};
+ const a=createAssistAudio();
+ try{
+  a.update(p);await Promise.resolve();p.assistSignal.time-=11000;a.update(p);
+  assert.equal(a.status().button,'Tester et réactiver');assert.doesNotMatch(a.status().message,/Hors zone/);
+  a.retry();await Promise.resolve();assert.equal(a.status(),null);
+  assert.equal((await fetch(urls[1])).headers.get('content-type'),'audio/wav');
+  assert.equal(urls.length,2);
+ }finally{a.close();delete globalThis.Audio;}
+});
+test('Le conducteur seul voit la suspension, le changement de séance annule la lecture',async()=>{
+ const p=driverSignal();let reject;
+ globalThis.Audio=class{pause(){}play(){return new Promise((_,no)=>{reject=no})}};
+ const a=createAssistAudio();
+ try{
+  a.update({...p,assistUncertain:true});assert.match(a.status().message,/GPS imprécis/);
+  a.update(p);a.update({...p,role:'coach'});reject(new Error('late'));await Promise.resolve();
+  assert.equal(a.status(),null);a.retry();
+ }finally{a.close();delete globalThis.Audio;}
+});
+test('Préparation silencieuse avant le départ, même lecteur pour la première alerte',async()=>{
+ const p=driverSignal(),urls=[];let count=0;
+ globalThis.Audio=class{constructor(){count++}pause(){}async play(){urls.push(this.src)}};
+ const a=createAssistAudio();
+ try{
+  a.update({...p,phase:'SEARCH_READY'});a.prepare();await Promise.resolve();
+  const bytes=new Uint8Array(await (await fetch(urls[0])).arrayBuffer());assert.ok(bytes.slice(44).every(v=>v===0));
+  a.update(p);await Promise.resolve();assert.equal(count,1);assert.equal(urls.length,2);assert.notEqual(urls[0],urls[1]);
+ }finally{a.close();delete globalThis.Audio;}
+});
