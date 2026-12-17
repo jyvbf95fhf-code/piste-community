@@ -33,7 +33,7 @@ section.da-panel .da-advice{border-top:1px solid #bfd5de36;padding-top:12px;marg
 /* Double aveugle, création uniquement */
 .app-shell[data-module-theme="coaching"] .coaching-flow[data-wizard-step]{
  --blind-accent:#286478;
- --coaching-mode-double:var(--blind-accent);
+ --coaching-mode-double:#c84942;
 }
 .app-shell[data-module-theme="coaching"] .coaching-flow[data-wizard-step][data-visual-mode="full_blind"]{
  --session-accent:var(--blind-accent);
@@ -43,13 +43,13 @@ section.da-panel .da-advice{border-top:1px solid #bfd5de36;padding-top:12px;marg
  color:#fff;
  background:#244458;
 }
-.app-shell[data-module-theme="coaching"] .coaching-flow[data-wizard-step][data-visual-mode="full_blind"] :is(.coaching-principal button[aria-pressed="true"],.coaching-mode-reminder){
+.app-shell[data-module-theme="coaching"] .coaching-flow[data-wizard-step][data-visual-mode="full_blind"] .coaching-principal button[aria-pressed="true"]{
  background:var(--blind-accent);
  border-color:var(--blind-accent);
  color:#fff;
 }
 .app-shell[data-module-theme="coaching"] .coaching-flow[data-wizard-step][data-visual-mode="full_blind"] .coaching-visibility .eyebrow,
-.app-shell[data-module-theme="coaching"] .coaching-flow[data-wizard-step] .coaching-choice[data-value="full_blind"] :is(strong,.coaching-check){
+.app-shell[data-module-theme="coaching"] .coaching-flow[data-wizard-step] .coaching-choice[data-value="full_blind"] strong{
  color:#fff;
 }
 
@@ -57,5 +57,17 @@ section.da-panel .da-advice{border-top:1px solid #bfd5de36;padding-top:12px;marg
 .coaching-flow aside.da-recap p{grid-column:1/-1;margin:0;color:#dbe7ee;font:400 14px/1.5 system-ui}
 .coaching-flow aside.da-recap button.coaching-edit{min-height:44px;margin:0;color:#ffe0aa;text-decoration:underline;text-underline-offset:3px}
 
-.app-shell[data-module-theme="coaching"] .coaching-flow[data-wizard-step] .coaching-choice[data-value="full_blind"] .coaching-choice-symbol{filter:grayscale(1) sepia(.35) hue-rotate(145deg)}
+.app-shell[data-module-theme="coaching"] .coaching-flow[data-wizard-step] .coaching-choice[data-value="full_blind"] .coaching-choice-symbol{filter:grayscale(1) sepia(1) saturate(4) hue-rotate(320deg) brightness(.88)}
 .app-shell[data-module-theme="coaching"] .coaching-flow[data-wizard-step] .coaching-choice[data-value="full_blind"][aria-pressed="true"] small+small{display:none}
+
+/* La couleur du niveau reste distincte des commandes et des rôles. */
+.app-shell[data-module-theme="coaching"] .coaching-flow[data-wizard-step][data-visual-mode="full_blind"] .coaching-mode-reminder{
+ background:#a12e29;
+ border-color:var(--coaching-mode-double);
+ color:#fff;
+}
+.app-shell[data-module-theme="coaching"] .coaching-flow[data-wizard-step] .coaching-choice[data-value="full_blind"] .coaching-check{
+ color:var(--coaching-mode-double);
+}
+.app-shell[data-module-theme="coaching"] .coaching-flow[data-wizard-step][data-visual-mode="full_blind"] .coaching-progress progress::-webkit-progress-value{background:var(--coaching-mode-double)}
+.app-shell[data-module-theme="coaching"] .coaching-flow[data-wizard-step][data-visual-mode="full_blind"] .coaching-progress progress::-moz-progress-bar{background:var(--coaching-mode-double)}
