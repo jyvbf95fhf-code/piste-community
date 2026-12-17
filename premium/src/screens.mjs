@@ -1,3 +1,4 @@
+import {releaseNotice} from './release-notice.mjs';
 import {BetaNotice} from './beta-welcome.mjs';
 import { TrackBuilderScreen, trackBuilderEntry } from './track-builder-screen.mjs';
 import { createTrackLibrary } from './track-library.mjs';
@@ -15,7 +16,7 @@ export const routes = Object.freeze({
 export function HomeScreen(user = mock.user, activeSessions = mock.activeSessions, jumolfAccess = {entitlement_valid:false,jumolf_enabled:false,locked_reason:'none'}, adminAccess = false, coachingInvitations = '', betaGuide = '') {
  const resume=sessionsToResume(activeSessions);
  const otherSessions=activeSessions.filter(row=>!sessionResumePriority(row)&&!isSessionDraft(row));
- return `<section class="home-intro" data-home-premium="${user.permissions?.premium===true?'true':'false'}" aria-label="Bienvenue sur le terrain"><div class="header-terrain" aria-hidden="true"></div><div class="greeting"><div><p>Bonjour ${C.escapeHTML(user.name)},</p><h1>Prêts pour le terrain ?</h1></div></div>${C.SessionResumeGroup(resume,{compact:true})}<p class="eyebrow">LE TERRAIN NOUS RELIE</p><p class="home-tagline">Une équipe. Une piste.<br><strong>La même passion.</strong></p>${BetaNotice()}</section>
+ return `${releaseNotice(user.user_id||user.id)}<section class="home-intro" data-home-premium="${user.permissions?.premium===true?'true':'false'}" aria-label="Bienvenue sur le terrain"><div class="header-terrain" aria-hidden="true"></div><div class="greeting"><div><p>Bonjour ${C.escapeHTML(user.name)},</p><h1>Prêts pour le terrain ?</h1></div></div>${C.SessionResumeGroup(resume,{compact:true})}<p class="eyebrow">LE TERRAIN NOUS RELIE</p><p class="home-tagline">Une équipe. Une piste.<br><strong>La même passion.</strong></p>${BetaNotice()}</section>
  ${betaGuide}${coachingInvitations}${C.HeroPanel()}
  <section aria-label="Vos accès principaux" class="feature-grid">${[
  {title:'Nouvelle session',description:'Créer un exercice avec coaching',icon:'plus',href:'/new-session'},

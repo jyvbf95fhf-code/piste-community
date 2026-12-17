@@ -1,3 +1,4 @@
+import {releaseId} from './release-notice.mjs';
 function releaseNotes(worker,window){
  if(!worker||!window.MessageChannel)return Promise.resolve(null);
  return new Promise(resolve=>{
@@ -76,7 +77,7 @@ export function registerOfflineShell({navigator=globalThis.navigator,window=glob
    if(registration.waiting)await showUpdate(registration);
    else if(serviceWorker.controller){
     const notes=await releaseNotes(serviceWorker.controller,window);
-    if(notes&&!registration.waiting){
+    if(notes&&notes.id!==releaseId&&!registration.waiting){
      const key='piste-release-notes:'+notes.id;
      if(!window.localStorage.getItem(key)){
       window.localStorage.setItem(key,'1');

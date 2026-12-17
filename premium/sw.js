@@ -1,9 +1,9 @@
 /* Static shell only. Never cache account API responses, GPS, reports or tokens. */
 const CACHE='piste-v2-static-7e6315df0dd19f28';
-const RELEASE={id:'v2-fiabilite-20261213',items:[
- 'OPS et Coaching : meilleure reprise des sauvegardes après une coupure réseau.',
- 'Les longues pistes OPS prennent moins de place sans réduire la précision des points GPS.',
- 'Live et messagerie : reprise améliorée après une interruption. Mettez à jour tous vos appareils entre deux séances.'
+const RELEASE={id:'v2-terrain-20261217',items:[
+ 'NOUVEAU EN OPS — Plusieurs départs dans la même mission, avec un tracé par couleur et la distance cumulée.',
+ 'Coaching — Testez les sons du double aveugle assisté dès l’étape 1. Alertes en séance partagée en attente d’activation.',
+ 'Terminez votre pistage avant de mettre à jour cet appareil.'
 ]};
 self.addEventListener('install',event=>event.waitUntil((async()=>{const response=await fetch('/offline-assets.json',{cache:'no-store'});if(!response.ok)throw Error('Offline asset list unavailable.');const manifest=await response.json();if(manifest.version!==1||!Array.isArray(manifest.files)||manifest.files.some(url=>typeof url!=='string'||!url.startsWith('/')||url.startsWith('//')||url.includes('?')||url.includes('/api/')))throw Error('Invalid static asset list.');const cache=await caches.open(CACHE);await cache.addAll(manifest.files);})()));
 // An open terrain session keeps its worker until the user requests the update.
