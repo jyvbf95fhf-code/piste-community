@@ -44,7 +44,9 @@ import {createRemoteSession,joinRemoteSession,reduceRemoteSession,projectRemoteS
 import {createSharedCoachingWizard} from '../src/coaching-shared-wizard.mjs';
 test('Création, pose et recherche partagée sans transmission du tracé',()=>{
 const profile={id:'driver',name:'Dog',assisted_blind_version:1}, w=createSharedCoachingWizard({profile,dogs:[{id:'d',name:'Max'}]});
-w.dispatch({field:'mode',value:'full_blind'});w.dispatch({action:'next'});assert.match(w.render(),/data-assist-panel/);w.setAssistance(defaults);w.dispatch({action:'next'});
+w.dispatch({field:'mode',value:'full_blind'});assert.match(w.render(),/data-assist-panel/);w.setAssistance(defaults);
+w.dispatch({action:'next'});assert.doesNotMatch(w.render(),/data-assist-panel/);
+w.dispatch({action:'next'});assert.match(w.render(),/data-assist-summary/);
 const input=w.dispatch({action:'create'}).payload;
 let now=Date.now(),s=createRemoteSession({...input,id:'test',owner:profile,now});
 s=joinRemoteSession(s,{id:'tracer',name:'T'},'traceur');
