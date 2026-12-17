@@ -71,14 +71,16 @@ test('Assistance absente dans les autres modes et serveur non compatible',()=>{
   else assert.doesNotMatch(w.render(),/data-assist-panel/);
  }
 });
-test('Clips WAV mono : deux bips de sortie, un de retour',async()=>{
+test('Clips WAV mono : carillons distincts, sans coupure entre les notes',async()=>{
  const {alertClip}=await import('../src/coaching-assistance-ui.mjs');
  for(const back of [false,true]){
   const clip=alertClip(back),buf=await clip.arrayBuffer(),v=new DataView(buf);
   assert.equal(clip.type,'audio/wav');assert.equal(v.getUint32(40,true),buf.byteLength-44);
   const samples=new Int16Array(buf,44);
   const loud=(start,end)=>samples.slice(start*22050,end*22050).some(x=>Math.abs(x)>10000);
-  assert.ok(loud(.05,.3));assert.ok(!loud(.38,.5));assert.equal(loud(.54,.8),!back);
+  assert.ok(loud(.05,.2));assert.ok(loud(.26,.36));assert.ok(!loud(.95,1.3));
+  const waves=samples.slice(1200,4800).filter((x,i,a)=>i&&x>0&&a[i-1]<=0).length;
+  assert.ok(back?waves<80:waves>85);
  }
 });
 test('Lecture refusée signalée et nouvelle tentative possible',async()=>{
@@ -110,4 +112,22 @@ test('Traceur externe : aide visible sans activer les alertes',()=>{
  w.dispatch({field:'trackingScenario',value:'external_traceur'});
  assert.match(w.render(),/data-assist-requires-tracer/);
  assert.doesNotMatch(w.render(),/data-assist-panel/);
+});
+test('Voix française locale, reprise et sortie puis retour sans concurrence audio',()=>{
+ const spoken=[];let resumed=false;
+ globalThis.SpeechSynthesisUtterance=class{constructor(t){this.text=t;}};
+ globalThis.speechSynthesis={paused:true,resume(){resumed=true;},getVoices:()=>[{lang:'en-US',default:true},{lang:'fr-FR',localService:true}],speak(m){spoken.push(m);m.onstart();m.onend({elapsedTime:1});}};
+ const audio=createAssistAudio();
+ try{
+  for(const type of ['out','back'])audio.play({...defaults,sound:'voice'},type);
+  assert.ok(resumed);assert.deepEqual(spoken.map(s=>s.text),['Hors zone','Retour dans la zone']);
+  assert.ok(spoken.every(s=>s.voice.lang==='fr-FR'&&s.volume===1));
+ }finally{audio.close();delete globalThis.speechSynthesis;delete globalThis.SpeechSynthesisUtterance;}
+});
+test('Réglages sans styles intégrés, sélection vocale et carillon',async()=>{
+ const {assistPanel}=await import('../src/coaching-assistance-ui.mjs');
+ const html=assistPanel({...defaults,sound:'voice'});
+ assert.doesNotMatch(html,/style=|<select|bips/i);
+ assert.match(html,/value="voice" data-assist="sound" checked/);
+ assert.match(html,/Carillon/);
 });

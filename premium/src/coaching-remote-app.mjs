@@ -273,7 +273,7 @@ listen(root,'click',event=>{
  const test=event.target.closest('[data-assist-test]');
  if(test){
   event.preventDefault();event.stopPropagation();
-  const config=state.projection?.assistance||wizard?.snapshot().draft.assistance;
+  const config=test.closest('[data-assist-panel]')?editAssist(test):state.projection?.assistance;
   if(config)audioAssist.play(config,test.dataset.assistTest||'out',(test.closest('[data-assist-panel]')||test.parentElement).querySelector('[data-assist-feedback]'));
   return;
  }
