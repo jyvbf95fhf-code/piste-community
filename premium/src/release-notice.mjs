@@ -11,7 +11,7 @@ export function releaseNotice(owner){
  <strong class="terrain-release-label">MISE À JOUR · 17 DÉCEMBRE 2026</strong>
  <h2 id="terrain-release-title">Plusieurs départs, une seule mission</h2>
  <p><b>En OPS</b>, mets en pause, reviens au départ puis touche <b>« Nouveau départ »</b>. Chaque tracé a sa couleur. La distance totale est conservée.</p>
- <p><b>En Coaching</b>, choisis « Double aveugle » dès l’étape 1 pour tester la voix et le carillon. Les alertes en séance partagée restent en attente d’activation.</p>
+ <p><b>En Coaching</b>, choisis « Double aveugle » dès l’étape 1 puis active l’assistance avec un traceur connecté. Le conducteur reçoit une alerte vocale ou un carillon en cas d’écart, sans indication de direction. Teste le son avec une oreillette avant le départ.</p>
  <button type="button" class="button button-gold" data-terrain-read="${id}">J’ai lu les nouveautés</button>
  </aside>`;
 }
