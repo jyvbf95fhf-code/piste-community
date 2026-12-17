@@ -1,3 +1,4 @@
+import {breaks} from './ops-departures.mjs';
 import {gpsJournal} from './gps-continuity.mjs';
 import {OperationalAfterScreen} from './operational-after-screen.mjs';
 import {formatOperationalGpsClock} from './operational-gps-screen.mjs';
@@ -78,6 +79,36 @@ function OperationalMission({ view, ui = {}, livePolicy = {} } = {}) {
   const cockpitStage=`<div class="operational-cockpit-stage" data-operational-cockpit-stage><div class="operational-map-layer">${OperationalMap(view,{interactive:view.canAddEvent})}</div><div class="operational-map-overlay" data-operational-overlay-controls><div class="operational-cockpit-map-status"><strong>${e(view.trackingLabel)}</strong><span>SIMULATION · AUCUN GPS</span></div>${corridorAction}<div class="operational-cockpit-tools">${mapModeButtons}</div>${eventComposer}<div class="operational-cockpit-hud">${trackingHud}<div class="operational-cockpit-action-dock">${actions}</div><small>Verrouillage simulé · l’écran de l’appareil reste actif.</small></div></div></div>`;
   const mapPanel=isCockpit?`<section class="operational-map-panel operational-cockpit-panel" data-operational-can-progress="${view.canAddProgress}">${cockpitStage}</section>`:`<section class="operational-map-panel" data-operational-can-progress="${view.canAddProgress}"><div class="operational-map-heading"><div><span class="eyebrow">CARTE MISSION</span><h2>Progression terrain</h2></div><span class="operational-mock-label">${view.gpsTrack?'GPS RÉEL · LECTURE SEULE':'SIMULATION · AUCUN GPS'}</span></div>${corridorAction}${OperationalMap(view,{interactive:view.canAddEvent})}${mapActions}</section>`;
   const remainingActions=isCockpit?'':`${actions}${view.canPause||view.canResume?'<p class="operational-lock-note">Verrouillage simulé · l’écran de l’appareil reste actif.</p>':''}<p>Arrêter le pistage ouvre la fiche À compléter. Terminer la mission et Fin de piste sont des actions distinctes.</p>`;
+  if(ui.realMode && view.canComplete && view.gpsTrack && view.trackingState==='stopped'){
+    const track=view.gpsTrack;
+    const date=new Date(track.startedAt||view.createdAt);
+    const when=Number.isFinite(date.getTime())?date.toLocaleString('fr-FR',{dateStyle:'short',timeStyle:'short'}):'';
+    const place=[view.places?.interventionCommune,when].filter(Boolean).join(' · ');
+    const count=breaks(track).length+1;
+    const distance=view.distance<1000?Math.round(view.distance)+' m':(view.distance/1000).toFixed(2).replace('.',',')+' km';
+    const fold=(title,body)=>body?`<details class="ops-fold"><summary>${title}</summary>${body}</details>`:'';
+    const map=OperationalMap(view,{fullscreen:true}).replace('En attente du premier point GPS. Aucun départ inventé.','Aucune position GPS enregistrée.').replace('data-gps-map data-gps-context','data-gps-map data-gps-waiting="Aucune position GPS enregistrée pendant cette intervention." data-gps-context');
+    const report=[when?'Départ le '+when:'Intervention OPS','avec '+view.dogName].join(' ')+'. '+count+' départ'+(count>1?'s':'')+' · '+distance+' · durée active '+chronoText+'.';
+    return `<section class="operational-page operational-mission ops-review" data-operational-view="mission" data-operational-status="${e(view.status)}" data-operational-tracking-state="stopped" data-operational-mission-id="${e(view.id)}">
+      <a class="back-link" href="/operational">← Pistage opérationnel</a>
+      <p hidden data-ops-capacity role="status">Stockage à surveiller. Vérifiez vos sauvegardes avant de quitter.</p>
+      <header class="ops-balance"><span class="eyebrow">Bilan OPS · ${view.entryMode==='quick'?'Départ rapide':'Mission préparée'}</span>
+        <div><h1>${e(view.dogName)}</h1>${StatusBadge(view.status,'gold')}</div>
+        <p>${e(place)}</p>
+        <dl><div><dt>Distance</dt><dd>${distance}</dd></div><div><dt>Temps actif</dt><dd>${chronoText}</dd></div><div><dt>Départs</dt><dd>${count}</dd></div></dl>
+        ${ageOfTrack!=='non renseigné'?'<p>Âge de piste au départ · '+e(ageOfTrack)+'</p>':''}
+        <small role="status">${e(ui.gps?.warning||'Mission GPS sauvegardée sur cet appareil.')}</small></header>
+      <section class="ops-trace"><h2>Tracé de l’intervention</h2>${map}${fold('Itinéraire vers le départ',navigation)}</section>
+      <!--ops-result-->
+      <details class="ops-fold"><summary>Compte rendu</summary><p data-report-base="${e(report)}"></p><button class="button button-dark" type="button" data-copy-ops>Copier le compte rendu</button></details>
+      ${detailsSection.replace('Résultat final','Précisions sur le résultat')}
+      ${evaluationForm}
+      <a class="ops-fold ops-media" href="/sessions/${encodeURIComponent(view.id)}?tab=media">Photos et vidéos <span>→</span></a>
+      ${fold('Vent et conditions',weatherSection)}
+      ${fold('Journal terrain · '+view.journal.length,eventLog)}
+      ${fold('Gestion du partage Live',livePolicyControls(view,livePolicy))}
+      <div class="ops-finish">${actions}</div></section>`;
+  }
   return `<section class="operational-page operational-mission${isCockpit?' operational-cockpit-page':''}" data-operational-view="mission" data-operational-status="${e(view.status)}" data-operational-tracking-state="${e(view.trackingState)}" data-operational-mission-id="${e(view.id)}">${cockpitHeader}<p hidden data-ops-capacity role="status">Stockage à surveiller. Vérifiez vos sauvegardes et libérez de la place sans effacer les données de PISTE.</p>${ui.realMode&&['À compléter','Terminée','Archivée'].includes(view.status)?`<nav class="dossier-tabs" aria-label="Dossier de mission"><a href="/sessions/${e(encodeURIComponent(view.id))}?tab=media">Photos et vidéos</a></nav>`:''}${isCockpit?`<p class="operational-track-age operational-cockpit-age" data-operational-track-age>Âge de la piste : ${e(ageOfTrack)}</p>`:''}${openCompletion?detailsSection:''}${mapPanel}${view.canStart?`<section class="operational-field-actions">${remainingActions}</section>`:''}<p class="operational-memory-note operational-cockpit-memory">${view.gpsTrack?e(ui.gps?.warning||'Mission GPS sauvegardée sur cet appareil.'):'Données de démonstration en mémoire — un rechargement peut réinitialiser la mission.'}</p>${livePolicyControls(view,livePolicy)}${eventsPanel}${openCompletion?'':detailsSection}${evaluationForm}${gpxSection}${weatherSection}${view.canStart?'':`<section class="operational-field-actions">${remainingActions}</section>`}</section>`;
 }
 
@@ -88,7 +119,7 @@ export function OperationalScreen({ route = { type: 'entry' }, missions = [], do
   if (route.type === 'mission') {
     if(view?.gpsTrack&&['ready','active','paused'].includes(view.trackingState)&&!ui.showDetails)return OperationalGpsScreen(view,ui.gps,ui);
     const content=OperationalMission({ view, ui, livePolicy });
-    return view?.gpsTrack&&ui.showDetails?'<p><button type="button" class="button button-dark" data-ops="cockpit">Retour à la carte GPS</button></p>'+content:content;
+    return view?.gpsTrack&&ui.showDetails&&!view.canComplete?'<p><button type="button" class="button button-dark" data-ops="cockpit">Retour à la carte GPS</button></p>'+content:content;
   }
   if (route.type === 'entry') return OperationalEntryChoices({ missions, dogs,realMode:ui.realMode });
   return `<section class="operational-page operational-unavailable" data-operational-view="unavailable">${EmptyState('Consultation indisponible','Cette page sera accessible après finalisation de la mission.','navLive')}<a class="button button-dark" href="/operational">Retour au pistage opérationnel</a></section>`;

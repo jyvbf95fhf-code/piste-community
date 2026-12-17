@@ -1,3 +1,4 @@
+import {captureReview,mountReview,saveLocalReview,finishReview} from './ops-review.mjs';
 import {currentAttempt} from './ops-departures.mjs';
 import {mountOpsTeamChat,OpsTeamChatSlot} from './ops-team-chat.mjs';
 import {createCoachingGuestDemoControls} from './coaching-guest-demo-controls.mjs';
@@ -1266,6 +1267,7 @@ function render(focus=false) {
  const oldForms=sameCommunity?[...oldCommunity.querySelectorAll('[data-community-form]')].map(form=>({sourceType:form.dataset.sourceType,sourceId:form.dataset.sourceId,kind:form.dataset.communityForm,postId:form.dataset.postId,form,values:[...form.elements].filter(f=>f.name).map(f=>({name:f.name,value:f.value,checked:f.checked}))})):[];
  const appRoot=document.querySelector('#app');
  const videoOwner=auth.assurance==='supabase-auth'?currentUser?.user_id:null;
+ const previousReview=captureReview(appRoot,videoOwner);
  if(!retainLiveScreen(appRoot,shellMarkup,videoOwner))appRoot.innerHTML=shellMarkup;
  showOpsConnectivity();
  reconcileOpsTeamChat(videoOwner);
@@ -1297,6 +1299,7 @@ function render(focus=false) {
  mountRexMaps();
  mountGpsMaps({livePose:ownsOperationalGps(operationalGpsContext())?operationalMission.gpsTrack:ownsDriverGps(gpsContext())?searchState.gpsSearch:ownsTracerGps(gpsContext())?tracerState.gpsPose:null,lastFix:ownsOperationalGps(operationalGpsContext())?opsGps.view().lastFix:ownsDriverGps(gpsContext())?driverGps.view().lastFix:ownsTracerGps(gpsContext())?tracerGps.view().lastFix:null});
  opsWeather.mount();
+ mountReview(appRoot,videoOwner,previousReview,Toast);
  mountTrackEditorMap({
    draft: trackEditor.preview?.draft || trackEditor.draft,
    terrainDetails: trackEditor.terrainDetails, previewReadOnly: !!trackEditor.preview,
@@ -1737,6 +1740,10 @@ function handleOperationalClick(event){
      run();
     }
    });
+  }else if(action==='complete'&&operationalAction.closest('.ops-review')){
+   void finishReview(operationalAction.closest('.ops-review'),operationalStore,opsWeather,saveSearchOutcome,()=>{
+    if(location.pathname===missionPath&&ownerId===currentUser?.user_id)run();
+   },Toast);
   }else run();
   return true;
  }
@@ -1989,6 +1996,13 @@ function handleCoachingSetupClick(event){
 }
 
 function handleOperationalForm(event){
+ const reviewForm=event.target.closest('.ops-review [data-operational-details-form],.ops-review [data-operational-evaluation-form]');
+ if(reviewForm){
+  event.preventDefault();
+  try{saveLocalReview(reviewForm,operationalStore,opsWeather);render();Toast('Modifications enregistrées.');}
+  catch(error){Toast(error.message);}
+  return true;
+ }
  const operationalIntakeForm=event.target.closest('form[data-operational-intake-form]');
  if(operationalIntakeForm){
   event.preventDefault();
@@ -2470,13 +2484,20 @@ document.addEventListener('input',markPersonalFormDirty);document.addEventListen
 
 document.addEventListener('submit',async event=>{
  const form=event.target.closest('[data-search-outcome-form]');if(!form)return;event.preventDefault();
- if(form.dataset.outcomeBusy)return;form.dataset.outcomeBusy='true';
+ await saveSearchOutcome(form);
+});
+async function saveSearchOutcome(form){
+ if(form.dataset.outcomeBusy)return;form.dataset.outcomeBusy='true';if(form.closest('.ops-review'))form.inert=true;
  const c=outcomeContext(form.dataset.domain,form.dataset.sessionId),index=sharedIndex,owner=currentUser?.user_id;
  try{if(!c?.editable)throw Error('Cette recherche n’est plus modifiable pour ce compte.');const data=new FormData(form),value=normalizeSearchOutcome({code:data.get('code'),context:data.get('context'),updatedAt:new Date().toISOString()});await index.saveOutcome(c.key,value);if(index!==sharedIndex||owner!==currentUser?.user_id)throw Error('Compte changé.');if(form.dataset.domain==='ops'&&data.has('shareLiveOutcome')){
  const outcome=value.context==='search'?value.code:value.context;
  if(outcome!=='unreported')void opsLiveRemote?.publishOutcome(c.key.slice(4),outcome).then(()=>Toast('Résultat affiché dans le Live OPS.')).catch(()=>Toast('Résultat personnel enregistré. Le partage Live a échoué.'));
- }const panel=form.closest('[data-outcome-panel]');if(panel)panel.outerHTML=outcomePanel(form.dataset.domain,form.dataset.sessionId);const badge=document.querySelector('.session-dossier>.sessions-heading [data-search-outcome]');if(badge)badge.outerHTML=OutcomeBadge(value);const reportBadge=document.querySelector('.dossier-report [data-search-outcome]');if(reportBadge)reportBadge.outerHTML=OutcomeBadge(value);accountAuto?.schedule({changed:true});Toast('Résultat enregistré · synchronisation avec votre compte.');}catch(error){Toast(error.message);}finally{delete form.dataset.outcomeBusy;}
-});
+ }const panel=form.closest('[data-outcome-panel]');if(form.closest('.ops-review')){
+ delete form.dataset.syncDirty;
+ for(const el of form.elements)delete el.dataset.edited;
+ const share=form.elements.namedItem('shareLiveOutcome');if(share)share.checked=false;
+ }else if(panel)panel.outerHTML=outcomePanel(form.dataset.domain,form.dataset.sessionId);const badge=document.querySelector('.session-dossier>.sessions-heading [data-search-outcome]');if(badge)badge.outerHTML=OutcomeBadge(value);const reportBadge=document.querySelector('.dossier-report [data-search-outcome]');if(reportBadge)reportBadge.outerHTML=OutcomeBadge(value);accountAuto?.schedule({changed:true});Toast('Résultat enregistré · synchronisation avec votre compte.');return true;}catch(error){Toast(error.message);return false;}finally{delete form.dataset.outcomeBusy;if(form.closest('.ops-review'))form.inert=false;}
+}
 
 document.addEventListener('change',event=>{const form=event.target.closest('[data-search-outcome-form]');if(form)form.dataset.syncDirty='true';});
 

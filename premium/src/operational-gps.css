@@ -158,3 +158,50 @@
 [data-gps-kind="ops"]>.ops-gps-status[data-ops-preflight]{border-left:4px solid #e6b866;font-size:13px;font-weight:600;max-width:calc(100% - 66px);line-height:1.35}
 [data-gps-kind="ops"]>.ops-gps-status[data-level="ready"]{border-left-color:#58d4ae}
 [data-gps-kind="ops"]>.ops-gps-status[data-level="risk"]{border-left-color:#f06655;color:#fff4de}
+
+/* Intervention stopped, awaiting completion */
+.ops-review{--ops-line:#98c9d538;--ops-surface:#102737f5;gap:12px;padding-bottom:calc(var(--nav-height,84px) + 108px + env(safe-area-inset-bottom))}
+.ops-review>*{min-width:0;overflow-wrap:anywhere}
+.ops-review :is(.ops-balance,.ops-fold,.operational-details-panel,.search-outcome-panel,.ops-trace){
+ border:1px solid var(--ops-line);border-radius:18px;background:var(--ops-surface);padding:14px;color:#eff8fa;margin:0;min-width:0}
+.ops-review .ops-balance{background:linear-gradient(125deg,#113744fa,#102330fa);display:grid;gap:8px}
+.ops-balance>div,.ops-media{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.ops-balance h1,.ops-review .ops-trace h2,.ops-balance dl,.ops-balance p,.ops-balance dd{margin:0}
+.ops-balance h1{font-size:26px;letter-spacing:-.03em}
+.ops-balance p,.ops-balance dt,.ops-review .real-map-availability{font-size:13px;color:#bed3df}
+.ops-balance small,.ops-balance .eyebrow{color:#99e3d3}
+.ops-balance dl{display:grid;grid-template-columns:1fr 1.2fr .8fr;border-block:1px solid var(--ops-line);padding:12px 0;text-align:center}
+.ops-balance dl>div+div{border-left:1px solid var(--ops-line)}
+.ops-balance dd{font-weight:700;font-size:clamp(15px,4.6vw,20px);font-variant-numeric:tabular-nums}
+.ops-review .ops-trace{padding:10px;display:grid;gap:8px}
+.ops-review .ops-trace h2{font-size:17px;padding:3px}
+.ops-review .ops-trace .real-map-reader{min-width:0;margin:0}
+.ops-review .ops-trace .real-map-availability:last-of-type{display:none}
+.ops-review .ops-trace .real-map-availability{margin:8px 0 0;line-height:1.4}
+.ops-review .ops-fold>summary,.ops-review [data-operational-details]>summary,.ops-media{font-weight:650;font-size:15px;cursor:pointer;line-height:1.55}
+.ops-review .ops-fold[open]>summary{margin-bottom:14px;color:#9ce7de}
+.ops-review .ops-fold .card{padding:0;background:none;border:0;box-shadow:none}
+.ops-review .operational-evaluation-form{padding:0;gap:10px;background:none;border:none;box-shadow:none}
+.ops-review .operational-evaluation-form>:is(span,h2,p),.ops-review [data-outcome-panel]:has(form)>[data-search-outcome],.ops-review select[hidden]{display:none!important}
+.ops-review .operational-evaluation-form .operational-evaluation-group{grid-template-columns:1fr;padding:0;border:none;gap:7px}
+.ops-review .operational-evaluation-group label{font-size:14px;margin-top:8px}
+.ops-review :is(.ops-scores,.ops-results){display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px}
+.ops-review .ops-results{grid-template-columns:1fr 1fr}
+.ops-review .ops-results button:first-of-type{grid-column:1/-1}
+.ops-review :is(.ops-scores,.ops-results) button{padding:4px 2px;background:#091b2b;border:1px solid #8eafbe66;border-radius:11px;min-height:44px;color:#e8f4fa;font:600 14px/1.3 system-ui}
+.ops-review :is(.ops-scores,.ops-results) button[aria-pressed=true]{color:#082630;background:#96dfd9;border-color:#96dfd9}
+.ops-review .ops-scores button:first-of-type[aria-pressed=true]{background:#365265;color:#fff;border-color:#8399ab}
+.ops-review [data-search-outcome-form] label:has(input[type=checkbox]){display:flex;align-items:center;gap:10px}
+.ops-review [data-search-outcome-form] input[type=checkbox]{flex:0 0 22px;width:22px;height:22px}
+.ops-review .ops-finish{position:fixed;z-index:19;bottom:calc(var(--nav-height,84px) + 24px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(92vw,540px)}
+.ops-review .ops-finish button{width:100%;min-height:50px;box-shadow:0 5px 20px #0007}
+.ops-review :is(input,textarea,select,button){scroll-margin-bottom:190px}
+.ops-review:focus-within:has(input:focus,textarea:focus) .ops-finish,body:has(.gps-fullscreen-map[open]) .ops-review .ops-finish{display:none}
+.ops-review .operational-evaluation-form:not(:has(details[open]))>button{display:none}
+.ops-review .ops-trace .gps-map-stage>.gps-map{height:clamp(240px,36svh,360px);min-height:240px}
+.ops-review .ops-trace .gps-fullscreen-map .gps-map-stage>.gps-map{height:100%}
+.ops-review .ops-trace .gps-expand-map{min-height:44px;padding:8px 14px}
+.ops-review .ops-finish{width:min(92vw,460px)}
+.ops-review .ops-finish .button{background:linear-gradient(110deg,#f4dfa7,#dcb874);color:#0a1e2c}
+.ops-review .ops-results button[aria-pressed=true]:before{content:'✓ '}
+.ops-review .ops-results button:first-of-type[aria-pressed=true]{background:#365265;color:white;border-color:#8399ab}

@@ -35,6 +35,7 @@ export function OutcomeStatistics(rows=[],{title='Issues des recherches',split=t
 
 // Keep the report inside its page so page min-height cannot separate it.
 export function placeOutcomePanel(content,panel){
+ if(content.includes('<!--ops-result-->'))return content.replace('<!--ops-result-->',()=>panel||'');
  if(!panel)return content;
  const evaluation=content.indexOf('<form class="card operational-evaluation-form"');
  const headerEnd=content.indexOf('</header>');
