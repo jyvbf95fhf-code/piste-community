@@ -1710,6 +1710,14 @@ function handleOperationalClick(event){
     }
     else if(action==='stop'){operationalStore.stopTracking(missionId);void opsLiveRemote?.endBroadcast(missionId,{completedMission:operationalStore.get(missionId)}).then(()=>opsLiveRemote?.refresh()).catch(()=>Toast('Fin du Live en attente de reconnexion.'));opsGps.reconcile();operationalUI={...operationalUI,mode:'',terrainMissionId:null};}
     else if(action==='lock-screen'){operationalUI={...operationalUI,terrainMissionId:missionId};}
+    else if(action==='complete' && auth.assurance==='supabase-auth'){
+     operationalStore.complete(missionId,{archiveNow:true});
+     accountAuto?.schedule({changed:true});
+     history.replaceState({},'','/sessions/'+encodeURIComponent(missionId));
+     render(true);
+     Toast('Mission terminée et archivée.');
+     return;
+    }
     else if(action==='complete')operationalStore.complete(missionId);
     else if(action==='archive')operationalStore.archive(missionId);
     if(action==='start')approvedOpsDraftStart=null;

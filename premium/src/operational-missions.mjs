@@ -874,14 +874,29 @@ export function createOperationalMissionStore({
       return stopTracking(id);
     },
 
-    complete(id) {
+    complete(id, {archiveNow=false}={}) {
       const mission = getMutable(id);
       requireStatus(mission, 'À compléter', 'Terminer');
       if (mission.trackingState !== 'stopped') throw new Error('Arrêtez le pistage avant de terminer la mission.');
-      mission.status = 'Terminée';
-      mission.completedAt = isoNow();
-      appendJournal(mission, 'mission_completed');
-      return snapshot(mission);
+      // Prepare both journal entries before persisting, without copying the GPS trace.
+      const next = archiveNow ? {...mission,journal:[...mission.journal]} : mission;
+      next.status = 'Terminée';
+      next.completedAt = isoNow();
+      appendJournal(next, 'mission_completed');
+      if (!archiveNow) return snapshot(next);
+      if (mission.cloudReadOnly || !ownerId || mission.ownerUserId !== ownerId) throw Error('Mission OPS non modifiable.');
+      next.status = 'Archivée';
+      next.archivedAt = isoNow();
+      appendJournal(next, 'mission_archived');
+      records.set(id,next);
+      try {
+        persist(false);
+        if (persistenceError) throw Error(persistenceError);
+      } catch(error) {
+        records.set(id,mission);
+        throw error;
+      }
+      return readSnapshot(next);
     },
 
     archive(id) {
