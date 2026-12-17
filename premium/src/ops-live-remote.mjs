@@ -3,12 +3,22 @@ import {liveActivity} from './live-activity.mjs';
 import {projectOpsGpsLive,opsLiveFreshness} from './ops-live-contract.mjs';
 import {createOpsLiveQueue} from './ops-live-sync.mjs';
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(x);
-export function opsLiveProjection(r){
- const segments=[],departures=[];let segment=null,attempt=1;
- for(const p of r.points||[]){if(segment!==p.segmentId){
+export function opsLiveProjection(r,previous=null,priorTrack=null){
+ const points=r.points||[],n=previous?.points?.length||0;
+ // readTrack retains the exact prefix objects only for a valid cursor. A full
+ // reread after a conflict or change of generation must rebuild the geometry.
+ const extend=priorTrack&&n>0&&previous.id===r.id&&previous.generation===r.generation&&
+  points[n-1]===previous.points[n-1]&&priorTrack.segments.length>0;
+ const segments=extend?priorTrack.segments.slice():[];
+ const departures=extend?(priorTrack.departures||[]).slice():[];
+ let segment=extend?points[n-1].segmentId:null,attempt=decodeAttempt(segment);
+ if(extend&&points[n]?.segmentId===segment)segments[segments.length-1]=segments.at(-1).slice();
+ for(let i=extend?n:0;i<points.length;i++){
+  const p=points[i];
+  if(segment!==p.segmentId){
   const next=decodeAttempt(p.segmentId);
   if(segments.length&&next!==attempt)departures.push({index:segments.length});
-  attempt=next;segments.push([]);segment=p.segmentId;}segments.at(-1).push({latitude:p.latitude,longitude:p.longitude,accuracy:p.accuracy,timestamp:Date.parse(p.capturedAt),receivedAt:Date.parse(p.capturedAt)});}
+  attempt=next;segments.push([]);segment=p.segmentId;}const timestamp=Date.parse(p.capturedAt);segments.at(-1).push({latitude:p.latitude,longitude:p.longitude,accuracy:p.accuracy,timestamp,receivedAt:timestamp});}
  const m=r.metadata||{};return {sessionId:r.id,sessionType:'ops',role:'ops_trace_observer',roleLabel:'Observateur de trace OPS',readOnly:true,canAct:false,ended:r.closed===true||m.state==='Fin de piste',status:r.closed===true||m.state==='Fin de piste'?'ended':'active',state:m.state,missionFinished:r.missionFinished===true,outcome:r.outcome??null,dogName:m.dogName??null,handlerName:m.handlerName??null,events:m.events||[],trackAge:m.trackAge??null,trackingSeconds:m.trackingSeconds??null,distance:r.distanceM,corridor:null,lastPositionAt:Date.parse(r.lastPositionAt),gpsTrack:{...(departures.length?{departures}:{}),provenance:'device-geolocation',phase:r.closed?'finished':'recording',segments,distanceM:r.distanceM},trace:[]};
 }
 export function createOpsLiveRemote({ownerId,storage,call,locks=globalThis.navigator?.locks,online=()=>globalThis.navigator?.onLine!==false,clock=Date.now,onChange=()=>{}}={}){
@@ -42,14 +52,26 @@ export function createOpsLiveRemote({ownerId,storage,call,locks=globalThis.navig
   }
  }
  async function refresh({auxiliaryInterval=0}={}){if(retryPaused)return;if(refreshing){if(auxiliaryInterval===0)auxiliaryRequested=true;return refreshing;}auxiliaryRequested=auxiliaryInterval===0;const ticket=++epoch;
-  refreshing=(async()=>{try{const list=await send({operation:'list'}),next=new Map(),nextRaw=new Map();for(const item of list){try{const previous=rawRows.get(item.id),row=previous&&previous.generation===item.generation&&previous.version===item.version?previous:await readTrack(item,previous);nextRaw.set(item.id,row);const p=opsLiveProjection(row);p.activity=liveActivity({ended:p.ended,lastPositionAt:p.lastPositionAt,updatedAt:item.updatedAt||row.updatedAt});p.isOwner=item.isOwner===true||item.ownerId===ownerId||Object.values(saved.missions).some(m=>m.id===item.id);p.ownerId=p.isOwner?ownerId:item.ownerId||null;next.set(item.id,p);}catch(e){if(![401,403].includes(e.status))throw e;}}
+  refreshing=(async()=>{try{const list=await send({operation:'list'}),next=new Map(),nextRaw=new Map();for(const item of list){try{const previous=rawRows.get(item.id),row=previous&&previous.generation===item.generation&&previous.version===item.version?previous:await readTrack(item,previous);nextRaw.set(item.id,row);
+    // Reuse geometry only after this observer's authorized list confirms the same version.
+    const cached=row===previous&&projections.get(item.id);
+    const p=cached?{...cached}:opsLiveProjection(row,previous,projections.get(item.id)?.gpsTrack);
+    p.activity=liveActivity({ended:p.ended,lastPositionAt:p.lastPositionAt,updatedAt:item.updatedAt||row.updatedAt,now:clock()});p.isOwner=item.isOwner===true||item.ownerId===ownerId||Object.values(saved.missions).some(m=>m.id===item.id);p.ownerId=p.isOwner?ownerId:item.ownerId||null;next.set(item.id,p);}catch(e){if(![401,403].includes(e.status))throw e;}}
    let notifications=notices,pending=invitations;const auxiliaryDue=auxiliaryRequested||clock()-lastAuxiliary>=auxiliaryInterval;if(auxiliaryDue){
     // Wait for both requests before releasing the refresh lock. Prioritize access loss.
     const results=await Promise.allSettled([send({operation:'notifications'}),send({operation:'invitations'})]);
     const failure=results.find(r=>r.status==='rejected'&&[401,403].includes(r.reason?.status))||results.find(r=>r.status==='rejected');
     if(failure)throw failure.reason;
     [notifications,pending]=results.map(r=>r.value);
-   }if(!disposed&&ticket===epoch){sessions=list.filter(x=>next.has(x.id));projections=next;rawRows=nextRaw;notices=notifications;invitations=pending;if(auxiliaryDue)lastAuxiliary=clock();connection='connected';onChange();}
+   }if(!disposed&&ticket===epoch){const allowed=list.filter(x=>next.has(x.id));
+    // Keep the 30 s heartbeat, but avoid rebuilding an unchanged map between updates.
+    const changed=auxiliaryDue||connection!=='connected'||JSON.stringify(allowed)!==JSON.stringify(sessions)||
+     allowed.some(({id})=>{
+      const before=projections.get(id),after=next.get(id);
+      return !before||before.gpsTrack!==after.gpsTrack||before.activity?.state!==after.activity.state||
+       before.activity?.label!==after.activity.label||before.ownerId!==after.ownerId||before.isOwner!==after.isOwner;
+     });
+    sessions=allowed;projections=next;rawRows=nextRaw;notices=notifications;invitations=pending;if(auxiliaryDue)lastAuxiliary=clock();connection='connected';if(changed)onChange();}
   }catch(e){if(!disposed&&ticket===epoch){connection=retryPaused?'paused':[401,403].includes(e.status)?'forbidden':'offline';if(connection==='forbidden'){projections.clear();rawRows.clear();sessions=[];notices=[];invitations=[];}else for(const [id,p] of projections)if(!p.ended)projections.set(id,{...p,activity:{state:'disconnected',label:'Déconnecté · dernière réception conservée'}});onChange();}}finally{refreshing=null;}})();return refreshing;
  }
  async function command(state,type,payload,expected=state.version,recheckCursor=false){
@@ -147,7 +169,8 @@ export function createOpsLiveRemote({ownerId,storage,call,locks=globalThis.navig
   }
  }
  return {async retry(){active();if(refreshing)await refreshing;failures.clear();retryPaused=false;return refresh();},async cleanupAfterAccessLoss(){active();sessions=[];projections.clear();rawRows.clear();notices=[];invitations=[];connection='forbidden';onChange();for(const [id,state] of Object.entries(saved.missions))if(state.id&&!state.closed){try{await this.endBroadcast(id,{cleanupOnly:true});}catch(e){if(e.status!==403)throw e;const current=saved.missions[id];if(current){current.closed=true;current.ending=false;save();}}}},view,refresh,
-  hasActiveBroadcast(missions,policyFor){return missions.some(m=>m.ownerUserId===ownerId&&m.status==='En cours'&&policyFor(m.id).share_live===true&&!saved.missions[m.id]?.closed&&!saved.missions[m.id]?.ending)||sessions.some(s=>!s.closed&&!projections.get(s.id)?.ended);},
+  hasOpenSessions:()=>sessions.some(s=>!s.closed&&!projections.get(s.id)?.ended),
+  hasActiveBroadcast(missions,policyFor,includeObservers=true){return missions.some(m=>m.ownerUserId===ownerId&&m.status==='En cours'&&policyFor(m.id,m).share_live===true&&!saved.missions[m.id]?.closed&&!saved.missions[m.id]?.ending)||includeObservers&&sessions.some(s=>!s.closed&&!projections.get(s.id)?.ended);},
   broadcastEnded:id=>saved.missions[id]?.closed===true||saved.missions[id]?.ending===true,
   async resumeBroadcast(mission,policy){active();if(mission.ownerUserId!==ownerId||mission.status!=='En cours'||!policy.share_live)throw Error('Reprise Live non autorisée.');const prior=busy.get(mission.id);const resume=async()=>{const raw=storage.getItem(key);if(raw){const latest=JSON.parse(raw);if(latest.ownerId!==ownerId)throw Error('Compte différent.');saved=latest;}const old=saved.missions[mission.id];if(!old?.closed)throw Error('Clôturez la diffusion avant de la reprendre.');saved.missions[mission.id]={id:null,version:-1,generation:1,stopped:true,wireMissionId:mission.id+':live:'+crypto.randomUUID(),policy:structuredClone(policy)};save();return sync(mission,policy);};const task=(async()=>{if(prior)await prior;if(locks)return locks.request('piste-ops-live:'+ownerId,resume);return resume();})();busy.set(mission.id,task);try{return await task;}finally{if(busy.get(mission.id)===task)busy.delete(mission.id);}},isOwn:id=>sessions.some(s=>s.id===id&&s.isOwner===true)||Object.values(saved.missions).some(m=>m.id===id)||projections.get(id)?.isOwner===true,
   async endBroadcast(missionId,options={}){active();const prior=busy.get(missionId);const task=(async()=>{if(prior)await prior.catch(()=>{});if(locks)return locks.request('piste-ops-live:'+ownerId,async()=>{const raw=storage.getItem(key);if(raw){const latest=JSON.parse(raw);if(latest.ownerId!==ownerId)throw Error('Compte différent.');saved=latest;}return finishBroadcast(missionId,options);});return finishBroadcast(missionId,options);})();busy.set(missionId,task);try{return await task;}finally{if(busy.get(missionId)===task)busy.delete(missionId);}},storedPolicy:id=>structuredClone(saved.missions[id]?.policy||null),publicationId:id=>saved.missions[id]?.id||id,projection:id=>{const remote=saved.missions[id]?.id||id;return projections.get(remote)||null;},freshness:id=>opsLiveFreshness(projections.get(saved.missions[id]?.id||id)),

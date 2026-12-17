@@ -408,6 +408,10 @@ export function createOperationalMissionStore({
   }
 
   return Object.freeze({
+    // Frequently polled Live decisions need no GPS history or personal data.
+    liveHeaders() {
+      return Array.from(records.values(),({id,ownerUserId,status,liveSharing})=>({id,ownerUserId,status,liveSharing}));
+    },
     list() {
       return [...records.values()].map(readSnapshot);
     },

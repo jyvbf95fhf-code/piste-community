@@ -154,3 +154,7 @@
  top:3rem;
  width:min(30vw,125px);
 }
+
+[data-gps-kind="ops"]>.ops-gps-status[data-ops-preflight]{border-left:4px solid #e6b866;font-size:13px;font-weight:600;max-width:calc(100% - 66px);line-height:1.35}
+[data-gps-kind="ops"]>.ops-gps-status[data-level="ready"]{border-left-color:#58d4ae}
+[data-gps-kind="ops"]>.ops-gps-status[data-level="risk"]{border-left-color:#f06655;color:#fff4de}

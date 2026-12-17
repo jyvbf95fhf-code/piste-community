@@ -76,7 +76,7 @@ import {createMissionController} from './track-mission-controller.mjs';
 import {MissionControlPanel} from './track-mission-screen.mjs';
 import {mountMissionControl} from './track-mission-view.mjs';
 import {createOperationalGpsController,canUseOperationalGps,ownsOperationalGps} from './operational-gps-controller.mjs';
-import {formatOperationalGpsClock,operationalGpsStatusText} from './operational-gps-screen.mjs';
+import {formatOperationalGpsClock,opsFieldDiagnostic} from './operational-gps-screen.mjs';
 import {createDriverGpsController,canUseDriverGps,ownsDriverGps} from './coaching-driver-gps-controller.mjs';
 import {visibleGpsPoseForDriver,searchGpsActiveMs} from './coaching-driver-gps-model.mjs';
 import {createTracerGpsController,canUseTracerGps,ownsTracerGps} from './coaching-gps-controller.mjs';
@@ -404,12 +404,15 @@ function monitorOpsCapacity(mission){
  void refresh();
  capacityTimer=setInterval(refresh,60000);
 }
-function opsFieldStatus(status){
- return operationalGpsStatusText(status)+(navigator.onLine===false?' · Hors réseau · Live indisponible':'')+(capacityWarning?' · Stockage à surveiller':'');
+function showOpsStatus(node,status){
+ const preflight=node.hasAttribute('data-ops-preflight');
+ const result=opsFieldDiagnostic(status,{preflight,offline:navigator.onLine===false,low:capacityWarning});
+ if(node.textContent!==result.text)node.textContent=result.text;
+ if(preflight&&node.dataset.level!==result.level)node.dataset.level=result.level;
 }
 function showOpsConnectivity(){
  const node=document.querySelector('[data-ops-gps-status]');
- if(node)node.textContent=opsFieldStatus(opsGps.view());
+ if(node)showOpsStatus(node,opsGps.view());
 }
 window.addEventListener('offline',showOpsConnectivity);
 let friendLive=null,friendLiveOwner=null;
@@ -468,8 +471,8 @@ async function tickOpsLive(force=false){
 }
 async function refreshOpsLive(force){
  const liveOwner=auth.assurance==='supabase-auth'?currentUser?.user_id:null;
- const liveActive=opsLiveRemoteOwner===liveOwner&&opsLiveRemote?.hasActiveBroadcast(operationalStore.list(),opsLivePolicy);
- const watchingOps=/^\/live\/ops\//.test(location.pathname);
+ const liveActive=opsLiveRemoteOwner===liveOwner&&opsLiveRemote?.hasActiveBroadcast(operationalStore.liveHeaders(),opsLivePolicy,false);
+ const watchingOps=/^\/live\/ops\//.test(location.pathname)||location.pathname==='/live'&&opsLiveRemote?.hasOpenSessions();
  const interval=liveActive||watchingOps?5000:30000;
  if(!force&&Date.now()-opsLiveAttempt<interval)return;
  void flushCoachingLiveEnds({client:accountClient,ownerId:auth.getSession().user?.user_id,storage,force}).catch(()=>{});void tickFriendLive(force);reconcileOpsLive();if(!opsLiveRemote)return;opsLiveAttempt=Date.now();const remote=opsLiveRemote,premium=hasLivePremium(jumolfAccess());
@@ -610,8 +613,7 @@ function selectedCommunityNotifications(){
 }
 function restoreProfileForUser(){const ownerId=currentUser?.user_id||null;if(ownerId===profileOwnerId)return;personalCloud?.controller.dispose();personalCloud=null;profileOwnerId=ownerId;profileStore=createProfileStore({}, {ownerId,storage});profileController=makeProfileController();}
 let communityLiveStore=createCommunityLiveStore({communityStore});
-function opsLivePolicy(id){
- const mission=operationalStore.get(id);
+function opsLivePolicy(id,mission=operationalStore.get(id)){
  if(typeof mission?.liveSharing==='boolean')return communityLiveStore.setSessionPolicy({sessionType:'ops',sessionId:id,patch:{share_live:mission.liveSharing}});
  return communityLiveStore.getSessionPolicy('ops',id);
 }
@@ -811,7 +813,9 @@ const driverGps=createDriverGpsController({getContext:gpsContext,setSearch:s=>{s
 
 
 let approvedOpsDraftStart=null;
-function operationalGpsContext(){const route=resolveOperationalRoute(location.pathname);return {user:currentUser,route,mission:route?.missionId&&!operationalStore.get(route.missionId)?.cloudReadOnly?operationalStore.get(route.missionId):null};}
+function operationalGpsContext(){const route=resolveOperationalRoute(location.pathname);
+ const mission=route?.missionId?operationalStore.get(route.missionId):null;
+ return {user:currentUser,route,mission:mission?.cloudReadOnly?null:mission};}
 function operationalGpsFeedback(){
  const c=operationalGpsContext();if(!ownsOperationalGps(c))return;
  const live=document.querySelector('[data-gps-kind="ops"]'),status=opsGps.view();
@@ -824,7 +828,7 @@ function operationalGpsFeedback(){
   if(attempt)attempt.textContent=currentAttempt(c.mission.gpsTrack);
   if(distance)distance.textContent=(c.mission.gpsTrack.distanceM/1000).toFixed(2).replace('.',',')+' km';
   if(clock)clock.textContent=formatOperationalGpsClock(operationalStore.trackingElapsedMs(c.mission.id));
-  if(text)text.textContent=opsFieldStatus(status);
+  if(text)showOpsStatus(text,status);
   const warning=live.querySelector('[data-ops-storage-warning]');if(warning){warning.textContent=status.warning;warning.hidden=!status.warning;}
   trackSmart.reconcile();
  mountGpsMaps({livePose:c.mission.gpsTrack,lastFix:status.lastFix});
