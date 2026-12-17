@@ -283,7 +283,9 @@ listen(root,'click',event=>{
  void run(async()=>{const p=await controller.createSession(result.payload,{onCreated:async p=>{opening={id:p.id,error:''};wizard=null;sessionStorage.setItem('piste.remote.session',p.id);try{await onCreated(p,result.dogId,result.trainingMemory);}finally{onWizardChange(null);}}});opening=null;if(result.reference)await controller.command(p.role===p.poseRecorder?(p.traceType==='gpx'?'set-gpx-reference':'set-prepared-reference'):'propose-reference',{reference:result.reference});onWizardChange(null);
  notice=p.invitationsPending?'Session créée, envoi des invitations en attente. Les invités peuvent réessayer Actualiser sur leur accueil.':profile.coaching_invitations_version===1?'Session créée. Votre équipe peut répondre à l’invitation depuis son accueil.':'Session créée. Les invitations privées permettent à votre équipe de vous rejoindre.';});}else{
    render();
-   if(choice?.dataset.coachingChoice==='mode'&&choice.dataset.value==='full_blind'){
+   if(action?.closest('[data-assist-summary]')){
+    root.querySelector('[data-assist-panel]')?.scrollIntoView?.({block:'start'});
+   }else if(choice?.dataset.coachingChoice==='mode'&&choice.dataset.value==='full_blind'){
     root.querySelector('[data-assist-panel],[data-assist-requires-tracer]')?.scrollIntoView?.({block:'nearest'});
    }
   }}catch(error){notice=error.message;render();}return;}}
