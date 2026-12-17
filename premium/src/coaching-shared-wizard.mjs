@@ -31,7 +31,15 @@ export function createSharedCoachingWizard({profile,dogs=[],primaryDogId=null,ge
  const eligible=()=>d.mode==='full_blind'&&d.trackingScenario==='connected_traceur';
  function assistanceMarkup(){
   if(d.mode!=='full_blind')return '';
-  if(!eligible())return '<aside class="card" data-assist-requires-tracer><strong>Double aveugle assisté</strong><p>Choisissez « Traceur avec application » pour enregistrer la pose GPS et activer les alertes.</p></aside>';
+  if(d.step==='review'&&eligible()&&d.assistance){
+   const a=d.assistance;
+   const details=[e(String(a.radius))+' m de chaque côté',a.delay?e(String(a.delay))+' s avant alerte':'Alerte immédiate',a.sound==='voice'?'Voix française':'Carillon'];
+   if(a.repeat)details.push('Rappel toutes les '+e(String(a.interval))+' s');
+   if(a.returnSignal)details.push('Retour signalé');
+   return `<aside class="da-recap" data-assist-summary><strong>Assistance${profile.assisted_blind_version===1?'':' · Essai uniquement'}</strong><button type="button" class="coaching-edit" data-coaching="edit" data-step="roles" aria-label="Modifier les réglages de l’assistance">Modifier</button><p>${details.join(' · ')}</p></aside>`;
+  }
+  if(!eligible()&&d.step==='mode')return '<aside class="card" data-assist-requires-tracer><strong>Double aveugle assisté</strong><p>Choisissez « Traceur avec application » pour enregistrer la pose GPS et activer les alertes.</p></aside>';
+  if(d.step!=='roles'||!eligible())return '';
   return assistPanel(d.assistance,profile.assisted_blind_version===1);
  }
  const snapshot=()=>({ownerId:profile.id,draft:structuredClone(d)});

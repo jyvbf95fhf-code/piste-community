@@ -92,24 +92,31 @@ test('Lecture refusée signalée et nouvelle tentative possible',async()=>{
   blocked=false;audio.play(defaults,'out',feedback);await Promise.resolve();assert.match(feedback.textContent,/lancée/);
  }finally{audio.close();delete globalThis.Audio;}
 });
-test('Assistance visible dès le choix du mode, puis chien, équipe et récapitulatif',()=>{
- const w=createSharedCoachingWizard({profile:{id:'u',name:'Test'},dogs:[{id:'d',name:'Max'},{id:'a',name:'Ada'}]});
- const panel=()=>{
-  const html=w.render();
-  assert.doesNotMatch(html,/jumolf|data-prepared-training/i);
-  assert.equal(html.split('data-assist-panel').length,2);
- };
- assert.doesNotMatch(w.render(),/jumolf/i);
- assert.match(w.render(),/Option · Double aveugle assisté/);
- w.dispatch({field:'mode',value:'full_blind'});panel();
- assert.ok(w.render().indexOf('data-assist-panel')<w.render().indexOf('Qui réalise la pose'));
- w.setAssistance({...defaults,radius:36});
- w.dispatch({action:'next'});panel();
- w.dispatch({field:'dogId',value:'d'});w.dispatch({action:'next'});panel();
+test('Assistance réglable uniquement dans l’équipe et résumé modifiable',()=>{
+ const w=createSharedCoachingWizard({profile:{id:'u',name:'Test'},dogs:[{id:'d',name:'Max'}]});
+ const noPanel=()=>assert.doesNotMatch(w.render(),/jumolf|data-assist-panel|data-assist-test/i);
+ noPanel();
+ w.dispatch({field:'mode',value:'full_blind'});noPanel();
+ w.dispatch({action:'next'});
+ assert.match(w.render(),/Étape 2 \/ 3/);
+ assert.equal(w.render().split('data-assist-panel').length,2);
+ w.setAssistance({...defaults,radius:36,sound:'voice'});
+ w.dispatch({action:'next'});noPanel();
+ assert.match(w.render(),/data-assist-summary.*data-step="roles".*36 m.*Voix française/);
+ w.dispatch({action:'edit',step:'roles'});
  assert.match(w.render(),/value="36" data-assist="radius"/);
- w.dispatch({action:'next'});panel();
+ w.setAssistance(null);w.dispatch({action:'next'});noPanel();
+ assert.doesNotMatch(w.render(),/data-assist-summary/);
+ w.dispatch({action:'back'});w.setAssistance({...defaults});
  w.dispatch({action:'edit',step:'mode'});w.dispatch({field:'mode',value:'normal'});
- assert.doesNotMatch(w.render(),/data-assist-panel/);assert.ok(!w.snapshot().draft.assistance);
+ noPanel();assert.ok(!w.snapshot().draft.assistance);
+});
+test('Pas de réglages sur le choix du chien',()=>{
+ const w=createSharedCoachingWizard({profile:{id:'u',name:'Test'},dogs:[{id:'d',name:'Max'},{id:'a',name:'Ada'}]});
+ w.dispatch({field:'mode',value:'full_blind'});w.dispatch({action:'next'});
+ assert.doesNotMatch(w.render(),/data-assist-panel/);
+ w.dispatch({field:'dogId',value:'d'});w.dispatch({action:'next'});
+ assert.match(w.render(),/data-assist-panel/);
 });
 test('Traceur externe : aide visible sans activer les alertes',()=>{
  const w=createSharedCoachingWizard({profile:{id:'u',name:'Test'},dogs:[]});

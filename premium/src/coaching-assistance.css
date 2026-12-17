@@ -1,5 +1,5 @@
 section.da-panel[data-assist-panel]{
- --red:var(--blind-red,#a63832);--muted:#c0d3de;display:block;min-width:0;margin:14px 0;padding:14px 16px;
+ --red:var(--blind-red,#892331);--muted:#c0d3de;display:block;min-width:0;margin:14px 0;padding:14px 16px;
  background:linear-gradient(145deg,#193547,#0d2131);border:1px solid #90acbc55;
  border-radius:20px;scroll-margin:90px 0 145px;font:500 15px/1.4 system-ui;color:#f6fafc;text-align:left;
 }
@@ -32,12 +32,12 @@ section.da-panel .da-advice{border-top:1px solid #bfd5de36;padding-top:12px;marg
 
 /* Double aveugle, création uniquement */
 .app-shell[data-module-theme="coaching"] .coaching-flow[data-wizard-step]{
- --blind-red:#a63832;
+ --blind-red:#892331;
  --coaching-mode-double:var(--blind-red);
 }
 .app-shell[data-module-theme="coaching"] .coaching-flow[data-wizard-step][data-visual-mode="full_blind"]{
  --session-accent:var(--blind-red);
- --session-tint:#a6383229;
+ --session-tint:#89233129;
 }
 .app-shell[data-module-theme="coaching"] .coaching-flow[data-wizard-step] .coaching-principal button[aria-pressed="true"]{
  color:#fff;
@@ -52,3 +52,7 @@ section.da-panel .da-advice{border-top:1px solid #bfd5de36;padding-top:12px;marg
 .app-shell[data-module-theme="coaching"] .coaching-flow[data-wizard-step] .coaching-choice[data-value="full_blind"] :is(strong,.coaching-check){
  color:#fff;
 }
+
+.coaching-flow aside.da-recap{display:grid;grid-template-columns:1fr auto;align-items:center;gap:2px 10px;background:#10293b;border-left:4px solid var(--blind-red);border-radius:14px;padding:8px 14px 14px;color:#fff;margin:14px 0}
+.coaching-flow aside.da-recap p{grid-column:1/-1;margin:0;color:#dbe7ee;font:400 14px/1.5 system-ui}
+.coaching-flow aside.da-recap button.coaching-edit{min-height:44px;margin:0;color:#ffe0aa;text-decoration:underline;text-underline-offset:3px}
