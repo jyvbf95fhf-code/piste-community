@@ -1,5 +1,5 @@
 section.da-panel[data-assist-panel]{
- --red:#db1d24;--muted:#c0d3de;display:block;min-width:0;margin:14px 0;padding:14px 16px;
+ --red:var(--blind-red,#a63832);--muted:#c0d3de;display:block;min-width:0;margin:14px 0;padding:14px 16px;
  background:linear-gradient(145deg,#193547,#0d2131);border:1px solid #90acbc55;
  border-radius:20px;scroll-margin:90px 0 145px;font:500 15px/1.4 system-ui;color:#f6fafc;text-align:left;
 }
@@ -29,3 +29,26 @@ section.da-panel .da-pair button:first-child:has(+button[hidden]){grid-column:1/
 section.da-panel .da-pair button:active{background:#41657b}
 section.da-panel p[data-assist-feedback]{color:#ffe0aa}
 section.da-panel .da-advice{border-top:1px solid #bfd5de36;padding-top:12px;margin-top:10px}
+
+/* Double aveugle, création uniquement */
+.app-shell[data-module-theme="coaching"] .coaching-flow[data-wizard-step]{
+ --blind-red:#a63832;
+ --coaching-mode-double:var(--blind-red);
+}
+.app-shell[data-module-theme="coaching"] .coaching-flow[data-wizard-step][data-visual-mode="full_blind"]{
+ --session-accent:var(--blind-red);
+ --session-tint:#a6383229;
+}
+.app-shell[data-module-theme="coaching"] .coaching-flow[data-wizard-step] .coaching-principal button[aria-pressed="true"]{
+ color:#fff;
+ background:#244458;
+}
+.app-shell[data-module-theme="coaching"] .coaching-flow[data-wizard-step][data-visual-mode="full_blind"] :is(.coaching-principal button[aria-pressed="true"],.coaching-mode-reminder){
+ background:var(--blind-red);
+ border-color:var(--blind-red);
+ color:#fff;
+}
+.app-shell[data-module-theme="coaching"] .coaching-flow[data-wizard-step][data-visual-mode="full_blind"] .coaching-visibility .eyebrow,
+.app-shell[data-module-theme="coaching"] .coaching-flow[data-wizard-step] .coaching-choice[data-value="full_blind"] :is(strong,.coaching-check){
+ color:#fff;
+}

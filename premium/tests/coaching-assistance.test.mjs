@@ -94,7 +94,12 @@ test('Lecture refusée signalée et nouvelle tentative possible',async()=>{
 });
 test('Assistance visible dès le choix du mode, puis chien, équipe et récapitulatif',()=>{
  const w=createSharedCoachingWizard({profile:{id:'u',name:'Test'},dogs:[{id:'d',name:'Max'},{id:'a',name:'Ada'}]});
- const panel=()=>assert.equal(w.render().split('data-assist-panel').length,2);
+ const panel=()=>{
+  const html=w.render();
+  assert.doesNotMatch(html,/jumolf|data-prepared-training/i);
+  assert.equal(html.split('data-assist-panel').length,2);
+ };
+ assert.doesNotMatch(w.render(),/jumolf/i);
  assert.match(w.render(),/Option · Double aveugle assisté/);
  w.dispatch({field:'mode',value:'full_blind'});panel();
  assert.ok(w.render().indexOf('data-assist-panel')<w.render().indexOf('Qui réalise la pose'));
