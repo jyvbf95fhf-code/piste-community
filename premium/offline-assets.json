@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "revision": "8fc87c5e0221fa22",
+  "revision": "26790700b3684ec3",
   "files": [
     "/index.html",
     "/src/account-analysis-sources.mjs",
@@ -54,6 +54,7 @@
     "/src/assets/piste-community-accueil-original.jpg",
     "/src/beta-welcome.mjs",
     "/src/coaching-assistance-ui.mjs",
+    "/src/coaching-assistance.css",
     "/src/coaching-assistance.mjs",
     "/src/coaching-briefing.mjs",
     "/src/coaching-closure-screen.mjs",
@@ -407,5 +408,5 @@
     "/src/vendor/supabase-client.mjs",
     "/src/web-push-client.mjs"
   ],
-  "bytes": 7272470
+  "bytes": 7276236
 }
