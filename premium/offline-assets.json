@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "revision": "26790700b3684ec3",
+  "revision": "06770311f7231993",
   "files": [
     "/index.html",
     "/src/account-analysis-sources.mjs",
@@ -130,6 +130,7 @@
     "/src/coaching-tracer-screen.mjs",
     "/src/coaching-tracer.mjs",
     "/src/coaching-video-pilot.mjs",
+    "/src/coaching-voice-clips.mjs",
     "/src/coaching.mjs",
     "/src/community-auto-publication.mjs",
     "/src/community-coaching-contacts.mjs",
@@ -408,5 +409,5 @@
     "/src/vendor/supabase-client.mjs",
     "/src/web-push-client.mjs"
   ],
-  "bytes": 7276236
+  "bytes": 7311907
 }
