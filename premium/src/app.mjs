@@ -81,7 +81,7 @@ import {formatOperationalGpsClock,opsFieldDiagnostic} from './operational-gps-sc
 import {createDriverGpsController,canUseDriverGps,ownsDriverGps} from './coaching-driver-gps-controller.mjs';
 import {visibleGpsPoseForDriver,searchGpsActiveMs} from './coaching-driver-gps-model.mjs';
 import {createTracerGpsController,canUseTracerGps,ownsTracerGps} from './coaching-gps-controller.mjs';
-import {mountGpsMaps,refreshGpsScreen,refreshLocalGpsBanner,centerGpsMap,GpsPoseReport} from './coaching-gps-screen.mjs';
+import {configureFieldAtlas,mountGpsMaps,refreshGpsScreen,refreshLocalGpsBanner,centerGpsMap,GpsPoseReport} from './coaching-gps-screen.mjs';
 import {openCoachingHelp} from './coaching-help.mjs';
 import {isExitClosure,isCollectivelyClosed,canParticipate} from './coaching-session-control.mjs';
 import {resolveSessionExitActor} from './coaching-session-exit-controller.mjs';
@@ -346,6 +346,7 @@ function syncJumolfVerifiedEntitlement(){
 const dataExportController=createDataExportController({call:body=>accountApi.call(body),getUser:()=>auth.getSession().user,getConsents:()=>jumolfStore.snapshot().consents});
 const adminController=createAdminController({store:adminStore,actor:()=>currentUser,navigate:path=>{history.pushState({},'',path);render(true);},render:()=>render(),toast:Toast,confirm:message=>window.confirm(message)});
 const jumolfAccess=()=>{const state=jumolfStore.snapshot(),r=auth.assurance==='supabase-auth'?currentUser?.jumolf_entitlement:null;return resolveJumolfAccess(auth.assurance==='supabase-auth'?{...state,jumolf_entitlement:r?.entitlement||'none',entitlement_record:r||{entitlement:'none'}}:state);};
+configureFieldAtlas(()=>hasLivePremium(jumolfAccess()));
 let communityStore=createCommunityStore();
 let communityAutoPublication=null;
 let persistentFeed=null,communityFeedEntry='',persistentCommunity=null,communityOwnerId=null,communityEntryKey='';
