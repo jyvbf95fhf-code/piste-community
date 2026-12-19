@@ -1,3 +1,4 @@
+import {modeBadge,observerStats} from './coaching-observer.mjs';
 import {coachingGpsAlert} from './gps-continuity.mjs';
 import {unreadTeamMessages} from './coaching-team-messages.mjs';
 import {fieldMediaControls,fieldMediaPremiumLink} from './field-media.mjs';
@@ -46,7 +47,10 @@ export function SharedCoachingCockpit(p,state={},ui={}){
   html=html.replace('data-gps-map data-gps-context',`data-gps-map data-gps-waiting="${e(message)}" data-gps-context`);
   html=html.replace('class="card tracer-hud gps-hud"','class="card tracer-hud gps-hud" hidden');
  }
- const heading=`<header class="coaching-heading"><span class="eyebrow">COACHING · ${role[p.role]||''}</span><h1>${poseView?'Pose GPS':p.role==='driver'?'Recherche GPS':'Suivi de la session'} · ${e(p.dog)}</h1><p class="remote-phase">${e(poseHandoffStatus(p)||labels[p.phase]||p.phase)}${p.trackingState==='paused'?' · En pause':''}</p>${waiting&&masked?'<p>Tracé masqué pendant l’exercice</p>':''}<button type="button" class="button button-dark shared-session-menu" data-remote="open-session">Session ▾</button></header>`;
+ if(p.role==='observer'){
+  html=html.replace(/<section class="card tracer-hud gps-hud"[^>]*>[\s\S]*?<\/section>/,`<section class="observer-stats" aria-label="Suivi de la piste" data-observer-stats="${e(p.id)}">${observerStats(p,state,ui.now)}</section>`);
+ }
+ const heading=`<header class="coaching-heading"><span class="eyebrow">COACHING · ${role[p.role]||''}</span><h1>${poseView?'Pose GPS':p.role==='driver'?'Recherche GPS':'Suivi de la session'} · ${e(p.dog)}</h1>${modeBadge(p)}<p class="remote-phase">${e(poseHandoffStatus(p)||labels[p.phase]||p.phase)}${p.trackingState==='paused'?' · En pause':''}</p>${waiting&&masked?'<p>Tracé masqué pendant l’exercice</p>':''}<button type="button" class="button button-dark shared-session-menu" data-remote="open-session">Session ▾</button></header>`;
  html=html.replace(/<header class="coaching-heading">[\s\S]*?<\/header>/,heading+(entry.reference?`<p class="shared-reference-status" data-shared-reference="${entry.status}">${entry.status==='proposed'?`Tracé proposé · ${e(entry.reference.name)} · à valider`:`Tracé intégré · ${e(entry.reference.name)}`}</p>`:''));
  html=html.replace(/<details class="gps-details">[\s\S]*?<\/details>/,`<details class="gps-details"><summary>Informations GPS</summary><p>${e(state.status||'Données GPS synchronisées avec la session.')}</p></details>`);
  let actions=ui.actions;
