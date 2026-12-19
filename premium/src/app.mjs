@@ -1301,6 +1301,11 @@ function render(focus=false) {
  opsWeather.mount();
  mountReview(appRoot,videoOwner,previousReview,Toast);
  mountTrackEditorMap({
+   cartoPremium:hasLivePremium(jumolfAccess()),
+   onBaseChange:basemap=>{
+    if(trackEditor.preview)trackEditor.preview={...trackEditor.preview,draft:{...trackEditor.preview.draft,basemap}};
+    else trackEditor={...trackEditor,draft:{...trackEditor.draft,basemap}};
+   },
    draft: trackEditor.preview?.draft || trackEditor.draft,
    terrainDetails: trackEditor.terrainDetails, previewReadOnly: !!trackEditor.preview,
    previewFeatures: smartPreviewFeatures(trackEditor.preview?.proposal),
