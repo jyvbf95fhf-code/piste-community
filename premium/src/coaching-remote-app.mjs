@@ -216,7 +216,7 @@ function renderCockpit(){if(root.querySelector('.gps-touch-lock-panel:not([hidde
    adminRole:profile.admin_role,premiumEntitlement:profile.premium_entitlement
   }).premium;
   const wrapper=document.createElement('div');wrapper.innerHTML=SharedCoachingCockpit(p,state,{actions,notice,mediaPremium,seenMessages});
-  let cockpit=wrapper.firstElementChild;cockpit.classList.add('shared-terrain');cockpit.dataset.remoteViewKey=cockpitKey(p);
+  let cockpit=wrapper.firstElementChild;cockpit.classList.add('shared-terrain');cockpit.dataset.atlasPremium=String(mediaPremium);cockpit.dataset.remoteViewKey=cockpitKey(p);
   if(p.role==='driver'||p.role==='traceur'&&p.role===poseRecorder){
    const active=p.phase==='LAYING'&&p.role===poseRecorder||p.phase==='SEARCH_RUNNING'&&p.role==='driver';
    cockpit.dataset.coachingHeading=active?'active':'standby';
@@ -248,7 +248,7 @@ function renderCockpit(){if(root.querySelector('.gps-touch-lock-panel:not([hidde
   for(const el of panels){if(sharedSheet==='preparation')continue;if(sharedSheet==='messages')continue;panel.append(el);}
   if(sharedSheet==='session')panel.insertAdjacentHTML('beforeend',gpsJournal(p.pose,'pose')+gpsJournal(p.search,'search')+'<p>Gardez PISTE visible pendant le suivi. Au retour, PISTE tente de reprendre un enregistrement actif après vérification de la séance. Si la connexion manque, vérifiez la position et utilisez « Reprendre le GPS » si nécessaire. Le verrouillage tactile garde la carte ouverte.</p><button type="button" class="button button-dark" data-remote="refresh">Actualiser la session</button>');
   const shade=document.createElement('div');shade.className='tracer-shade';shade.hidden=!sharedSheet;shade.dataset.remote='close-session';
-  cockpit.append(shade,panel);if(retainedCockpit)cockpit=reuseCockpit(retainedCockpit,cockpit);session.replaceChildren(cockpit);root.replaceChildren(session);
+  cockpit.append(shade,panel);if(retainedCockpit&&retainedCockpit.dataset.atlasPremium===cockpit.dataset.atlasPremium)cockpit=reuseCockpit(retainedCockpit,cockpit);session.replaceChildren(cockpit);root.replaceChildren(session);
   if(panel.dataset.panel==='session')panel.scrollTop=previousScroll;
  }
  const inviteSelect=root.querySelector('[data-remote-form=invite] [name=role]');if(inviteRole&&inviteSelect?.querySelector(`[value="${inviteRole}"]`))inviteSelect.value=inviteRole;mountGpsMaps({document,L:globalThis.L});if(focused?.name){const input=root.querySelector(`[data-remote-form="${focused.form}"] [name="${focused.name}"]`);input?.focus({preventScroll:true});if(input?.setSelectionRange&&focused.start!==null)try{input.setSelectionRange(focused.start,focused.end);}catch{}}watchMessages(p);rendering=false;
