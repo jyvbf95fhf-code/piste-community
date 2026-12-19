@@ -1,3 +1,4 @@
+import {picker,preferred,vector} from './creator-atlas.mjs';
 import {segmentCoordinates,routeForSegment} from './track-route-segments.mjs';
 import {GPS_BASE_LAYERS} from './coaching-gps-screen.mjs';
 import {mountTrackCommuneSearch} from './track-commune-search.mjs';
@@ -18,7 +19,7 @@ const editorBaseLayers=Object.freeze({
 const fallbackLabels={satellite:'Vue aérienne indisponible',terrain:'Plan IGN indisponible'};
 let mounted=null;
 export function disposeTrackEditorMap(){if(mounted){mounted.disposed=true;mounted.observer?.disconnect();mounted.disposeCommuneSearch?.();mounted.disposeTerrainDetails?.();mounted.map.remove();mounted=null;}}
-export function mountTrackEditorMap({document=globalThis.document,L=globalThis.L,draft,mission=false,previewReadOnly=false,previewFeatures=[],selectedPointId=null,terrainDetails,onTerrainDetailsChange=()=>{},onAdd=()=>{},onMove=()=>{},onSelect=()=>{},onView=()=>{},ResizeObserver=globalThis.ResizeObserver}={}){
+export function mountTrackEditorMap({cartoPremium=false,onBaseChange=()=>{},document=globalThis.document,L=globalThis.L,draft,mission=false,previewReadOnly=false,previewFeatures=[],selectedPointId=null,terrainDetails,onTerrainDetailsChange=()=>{},onAdd=()=>{},onMove=()=>{},onSelect=()=>{},onView=()=>{},ResizeObserver=globalThis.ResizeObserver}={}){
  disposeTrackEditorMap();const element=document?.querySelector('[data-editor-real-map]');if(!element)return;
  let route=draft;const storedReadOnly=element.dataset.readonly==='true',readOnly=storedReadOnly||previewReadOnly;if(storedReadOnly){try{route=JSON.parse(element.dataset.route);}catch{return;}}
  if(!L){element.textContent='Carte indisponible. Le brouillon reste conservé.';return;}
@@ -32,7 +33,7 @@ export function mountTrackEditorMap({document=globalThis.document,L=globalThis.L
   row.disposeTerrainDetails?.();
   row.disposeTerrainDetails=null;
   if(toggle){
-   toggle.hidden=!supported;
+   toggle.hidden=!supported||row.choice==='hybrid';
    toggle.setAttribute('aria-pressed',String(visible));
   }
   if(visible&&controls){
@@ -41,10 +42,24 @@ export function mountTrackEditorMap({document=globalThis.document,L=globalThis.L
    });
   }
  }
- const base=id=>{
+ const select=controls&&picker(controls,cartoPremium,id=>base(id));
+ const base=requested=>{
+  if(controls&&!cartoPremium)requested='standard';
+  if(!['night','hybrid','standard','terrain','satellite'].includes(requested))requested='standard';
+  const id=requested==='night'?'standard':requested==='hybrid'?'satellite':requested;
+  if(requested==='hybrid')terrainDetails=true;
+  else if(row.choice==='hybrid')terrainDetails=false;
+  else if(id==='terrain'&&terrainDetails===undefined)terrainDetails=true;
+  row.choice=requested;
+  select?.(requested);
+  if(controls)onBaseChange(requested==='hybrid'?'satelliteTerrain':id);
+  if(row.vector){map.removeLayer(row.vector);row.vector=null}
+  if(row.pending)map.removeLayer(row.pending);
+  row.pending=null;
   const {url,...options}=editorBaseLayers[id];
-  const previous=row.tiles,tiles=L.tileLayer(url,options);
+  const previous=row.visible,tiles=L.tileLayer(url,options);
   row.tiles=tiles;
+  if(previous)row.pending=tiles;
   for(const button of controls?.querySelectorAll('[data-editor-basemap-choice]')||[]){
    button.setAttribute('aria-pressed',String(button.dataset.editorBasemapChoice===id));
   }
@@ -63,14 +78,24 @@ export function mountTrackEditorMap({document=globalThis.document,L=globalThis.L
    base('standard');
    notice(fallbackLabels[id]+' · fond Plan affiché.');
   });
+  const current=()=>!row.disposed&&row.tiles===tiles;
+  if(previous)tiles.setOpacity(0);
+  tiles.on('load',()=>{
+   if(!current())return;
+   if(previous){tiles.setOpacity(1);map.removeLayer(previous)}
+   row.visible=tiles;row.pending=null;
+  });
+  if(!previous)row.visible=tiles;
   tiles.addTo(map);
-  if(previous)map.removeLayer(previous);
+  if(requested==='night')tiles.getContainer().style.filter='invert(1) hue-rotate(180deg) brightness(.9)';
+  if(controls&&requested==='standard')vector(row,current,()=>notice(''),()=>notice('Plan classique · rendu vectoriel indisponible.'));
+  if(!current())return;
   showDetails(id);
  };
  row.setBasemap=base;
- const basemap=route?.basemap;
+ const basemap=controls?preferred(cartoPremium,route?.basemap):route?.basemap;
  if(basemap==='satelliteTerrain')terrainDetails??=true;
- base(basemap==='satelliteTerrain'?'satellite':Object.hasOwn(editorBaseLayers,basemap)?basemap:'standard');
+ base(basemap==='satelliteTerrain'?'satellite':basemap);
  if(points.length&&!view)map.fitBounds(points.map(p=>[p.y,p.x]),{padding:[30,30],maxZoom:17});
  const lineStyle={color:'#63ff70',weight:6,opacity:1,className:'premium-neon-track'};
  const addTrackLine=(coordinates,options={})=>{L.polyline(coordinates,{...lineStyle,...options}).addTo(layers);};
