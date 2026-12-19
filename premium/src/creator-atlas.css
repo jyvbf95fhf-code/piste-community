@@ -44,3 +44,10 @@
 #creator-atlas .atlas-item button[data-about]{position:absolute;top:-8px;right:-6px;background:#12657b;color:white;border:2px solid white;width:25px;height:25px;border-radius:50%;font:bold 15px Georgia}
 #creator-atlas .atlas-info{grid-column:1/-1;background:#edf5f7;color:#18445a;border-radius:12px;padding:12px;font:13px/1.4 system-ui}
 #creator-atlas section{row-gap:20px}
+
+[data-gps-live] .gps-layer-picker>summary[data-touch]:focus{outline:none!important;box-shadow:none!important}
+[data-gps-live] .gps-layer-picker>summary{-webkit-tap-highlight-color:transparent}
+#creator-atlas footer .gps-terrain-legend{position:static;color:#152637}
+#creator-atlas footer .gps-map-status:empty{display:none}
+#creator-atlas footer .gps-map-status:not(:empty){display:block;color:#734621}
+#creator-atlas footer:has([data-gps-map-status]:not(:empty)){display:block}
