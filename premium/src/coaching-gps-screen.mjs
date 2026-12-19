@@ -1,3 +1,4 @@
+import {picker,preferred,vector} from './creator-atlas.mjs';
 import {ranges,breaks,drawAttempts} from './ops-departures.mjs';
 import {gpsJournal,trackGpsAlert} from './gps-continuity.mjs';
 import {drawOpsSpeed} from './ops-track-speed.mjs';
@@ -35,9 +36,10 @@ function syncTerrainDetails(row){
  if(row.readOnly||!button)return;
  row.disposeTerrainDetails?.();
  row.disposeTerrainDetails=null;
- button.hidden=false;
- button.setAttribute('aria-pressed',String(terrainDetailsVisible));
- if(!terrainDetailsVisible)return;
+ const enabled=row.atlas?row.details:terrainDetailsVisible;
+ button.hidden=!!row.atlas&&!['terrain','satellite'].includes(row.choice);
+ button.setAttribute('aria-pressed',String(enabled));
+ if(!enabled)return;
  const dispose=mountTrackTerrainDetails({
   map:row.map,L:row.L,outlined:row.base==='aerial',
   legend:row.root.querySelector('[data-gps-terrain-legend]')
@@ -48,7 +50,69 @@ function syncTerrainDetails(row){
   row.map.attributionControl?.removeAttribution(terrainAttribution);
  };
 }
+let fieldPremium;
+export function configureFieldAtlas(check){fieldPremium=check}
+const fieldMenus=new WeakMap();
+function fieldMenu(root){
+ if(!fieldPremium||!['ops','pose','search'].includes(root?.dataset?.gpsKind)||!root.hasAttribute('data-gps-live')||root.hasAttribute('data-gps-follow-session'))return;
+ const stage=root.querySelector('.gps-map-stage');
+ if(!stage?.querySelector('.gps-layer-picker'))return;
+ if(fieldMenus.has(stage))return fieldMenus.get(stage);
+ const premium=root.dataset.atlasPremium===undefined?fieldPremium():root.dataset.atlasPremium==='true';
+ const key=root.dataset.gpsKind==='ops'?'piste.ops.carto.v1':'piste.coaching.carto.v1';
+ const menu={premium,choice:preferred(premium,premium?'satellite':'standard',key)};
+ if(!['standard','terrain','satellite','hybrid','night'].includes(menu.choice))menu.choice='standard';
+ menu.select=picker(stage,premium,id=>{
+  const row=mounted.find(r=>r.root===root);
+  menu.choice=id;menu.select(id);
+  if(row)fieldBase(row,id);
+ },key);
+ if(!menu.select)return;
+ menu.select(menu.choice);
+ fieldMenus.set(stage,menu);
+ return menu;
+}
+function fieldBase(row,choice){
+ const menu=row.atlas;
+ if(!menu.premium)choice='standard';
+ if(row.choice===choice)return;
+ const photo=choice==='satellite'||choice==='hybrid';
+ const id=photo?'aerial':choice==='terrain'?'terrain':'plan';
+ const def=id==='terrain'?{...guestPlan,url:guestPlan.url.replace('MATRIXSET=PM&','MATRIXSET=PM_0_19&')}:GPS_BASE_LAYERS[id];
+ const tiles=row.L.tileLayer(def.url,{maxZoom:def.maxZoom,attribution:def.attribution});
+ const old=row.visibleBase;
+ if(row.tiles&&row.tiles!==old)row.map.removeLayer(row.tiles);
+ row.tiles=tiles;row.base=id;row.choice=menu.choice=choice;
+ menu.select(choice);syncBaseControls(row.root,id);mapNotice(row,'');
+ row.details=choice==='hybrid'||choice==='terrain';
+ syncTerrainDetails(row);
+ const current=()=>row.tiles===tiles&&mounted.includes(row);
+ const reveal=()=>{
+  if(!current()||row.visibleBase===tiles)return;
+  tiles.setOpacity(1);
+  if(old)row.map.removeLayer(old);
+  row.visibleBase=tiles;
+ };
+ let loaded=0,errors=0;
+ tiles.on('tileload',()=>{if(current()){loaded++;delete row.element.dataset.tileError}});
+ tiles.on('load',()=>{if(loaded)reveal();else if(current()&&errors&&choice!=='standard')fieldBase(row,'standard')});
+ tiles.on('tileerror',()=>{
+  if(!current())return;
+  row.element.dataset.tileError='true';
+  if(++errors<3&&tiles.isLoading?.())return;
+  if(loaded)return;
+  if(choice!=='standard'){
+   fieldBase(row,'standard');mapNotice(row,'Fond indisponible · retour au plan.');
+  }else mapNotice(row,'Connexion à vérifier · les points GPS restent conservés.');
+ });
+ if(old)tiles.setOpacity(0);
+ tiles.addTo(row.map);
+ if(choice==='night')tiles.getContainer().style.filter='invert(1) hue-rotate(180deg) brightness(.9)';
+ if(row.vector){row.map.removeLayer(row.vector);row.vector=null}
+ if(choice==='standard')vector(row,current,()=>{reveal();mapNotice(row,'')},()=>mapNotice(row,'Plan classique · rendu vectoriel indisponible.'));
+}
 function setBase(row,id){
+ if(row.atlas)return fieldBase(row,id==='aerial'?'satellite':'standard');
  if(row.base===id)return;
  const def=row.readOnly&&id==='plan'?guestPlan:GPS_BASE_LAYERS[id],old=row.tiles;
  const tiles=row.L.tileLayer(def.url,{maxZoom:def.maxZoom,attribution:def.attribution});
@@ -139,6 +203,8 @@ function bindMapControls(root){if(!root||boundControls.has(root))return;boundCon
   }
 
   if(event.target.closest?.('[data-gps-terrain-details]')&&mounted.some(row=>row.root===root&&!row.readOnly)){
+   const field=mounted.find(r=>r.root===root&&r.atlas);
+   if(field){if(field.atlas.premium&&['terrain','satellite'].includes(field.choice)){field.details=!field.details;syncTerrainDetails(field)}return}
    terrainDetailsVisible=!terrainDetailsVisible;
    for(const row of mounted)syncTerrainDetails(row);
    return;
@@ -155,7 +221,7 @@ export function mountGpsMaps({document=globalThis.document,L=globalThis.L,livePo
  if(observerView&&!observerView.following&&oldObserver&&!containers.includes(oldObserver.element)){
   observerView.center=oldObserver.map.getCenter();observerView.zoom=oldObserver.map.getZoom();
  }
-for(const [root,guard] of touchGuards)if(!containers.some(el=>el.closest('[data-gps-live]')===root)){guard.dispose();touchGuards.delete(root);}for(const row of [...mounted])if(!containers.includes(row.element)){row.disposeTerrainDetails?.();row.corridor?.dispose();row.resizeObserver?.disconnect();row.map.remove();mounted=mounted.filter(x=>x!==row);}for(const element of containers){let p;try{p=livePose&&element.closest('[data-gps-live]')?livePose:JSON.parse(element.dataset.gpsPose);}catch{continue;}const root=element.closest('[data-gps-live]')||element.closest('[data-real-map-reader]');if(!readOnly)bindMapControls(root);const points=p.segments.flat(),position=lastFix&&element.closest('[data-gps-live]')?lastFix:points.at(-1);let reference=null,planned=null;try{reference=JSON.parse(element.dataset.gpsReference||'null');planned=JSON.parse(element.dataset.gpsPlanned||'null');}catch{}const center=position||reference?.segments?.[0]?.[0]||planned?.segments?.[0]?.[0]||(element.dataset.localPhotoCenter?JSON.parse(element.dataset.localPhotoCenter):null)||(guestPreview?{latitude:46.7,longitude:2.4}:null);if(!center){element.textContent=element.dataset.gpsWaiting||'En attente de la première position GPS. Vérifiez la localisation puis reprenez le GPS.';continue;}if(!L){element.textContent='Fond de carte indisponible. Les points GPS restent conservés.';continue;}let row=mounted.find(r=>r.element===element);if(!row){element.textContent='';const instance=L.map(element,{attributionControl:true,zoomControl:!root&&!readOnly,rotate:!!root?.dataset.coachingHeading&&!readOnly,dragRotate:false,...(readOnly&&!allowMapNavigation?{dragging:false,scrollWheelZoom:false,doubleClickZoom:false,boxZoom:false,keyboard:false,touchZoom:false}:{})}).setView([center.latitude,center.longitude],position||reference?.segments?.length||planned?.segments?.length?17:6);const retained=retainedViews.find(v=>v.id===root?.dataset.gpsSessionId&&v.kind===root?.dataset.gpsKind);if(retained)instance.setView(retained.center,retained.zoom);row={element,root,map:instance,L,readOnly,layers:L.layerGroup().addTo(instance)};setBase(row,guestPreview||root?.dataset.gpsDefaultBase==='aerial'?'aerial':root?preferredBase:'plan');if(ResizeObserver){row.resizeObserver=new ResizeObserver(()=>instance.invalidateSize());row.resizeObserver.observe(element);}mounted.push(row);
+for(const [root,guard] of touchGuards)if(!containers.some(el=>el.closest('[data-gps-live]')===root)){guard.dispose();touchGuards.delete(root);}for(const row of [...mounted])if(!containers.includes(row.element)){row.disposeTerrainDetails?.();row.corridor?.dispose();row.resizeObserver?.disconnect();row.map.remove();mounted=mounted.filter(x=>x!==row);}for(const element of containers){let p;try{p=livePose&&element.closest('[data-gps-live]')?livePose:JSON.parse(element.dataset.gpsPose);}catch{continue;}const root=element.closest('[data-gps-live]')||element.closest('[data-real-map-reader]');if(!readOnly)bindMapControls(root);const atlas=!readOnly&&!guestPreview&&fieldMenu(root);const points=p.segments.flat(),position=lastFix&&element.closest('[data-gps-live]')?lastFix:points.at(-1);let reference=null,planned=null;try{reference=JSON.parse(element.dataset.gpsReference||'null');planned=JSON.parse(element.dataset.gpsPlanned||'null');}catch{}const center=position||reference?.segments?.[0]?.[0]||planned?.segments?.[0]?.[0]||(element.dataset.localPhotoCenter?JSON.parse(element.dataset.localPhotoCenter):null)||(guestPreview?{latitude:46.7,longitude:2.4}:null);if(!center){element.textContent=element.dataset.gpsWaiting||'En attente de la première position GPS. Vérifiez la localisation puis reprenez le GPS.';continue;}if(!L){element.textContent='Fond de carte indisponible. Les points GPS restent conservés.';continue;}let row=mounted.find(r=>r.element===element);if(!row){element.textContent='';const instance=L.map(element,{attributionControl:true,zoomControl:!root&&!readOnly,rotate:!!root?.dataset.coachingHeading&&!readOnly,dragRotate:false,...(readOnly&&!allowMapNavigation?{dragging:false,scrollWheelZoom:false,doubleClickZoom:false,boxZoom:false,keyboard:false,touchZoom:false}:{})}).setView([center.latitude,center.longitude],position||reference?.segments?.length||planned?.segments?.length?17:6);const retained=retainedViews.find(v=>v.id===root?.dataset.gpsSessionId&&v.kind===root?.dataset.gpsKind);if(retained)instance.setView(retained.center,retained.zoom);row={element,root,map:instance,L,readOnly,layers:L.layerGroup().addTo(instance)};if(atlas){row.atlas=atlas;fieldBase(row,atlas.choice)}else setBase(row,guestPreview||root?.dataset.gpsDefaultBase==='aerial'?'aerial':root?preferredBase:'plan');if(ResizeObserver){row.resizeObserver=new ResizeObserver(()=>instance.invalidateSize());row.resizeObserver.observe(element);}mounted.push(row);
  if(!readOnly&&root?.dataset.coachingHeading)row.heading=createCoachingHeading(instance,root);
  if(root===followRoot&&observerView){
   if(!observerView.following&&observerView.center)instance.setView(observerView.center,observerView.zoom,{animate:false});
