@@ -17,4 +17,14 @@ node --test \
   tests/account-boundaries.test.mjs \
   tests/live-cost.test.mjs \
   tests/video-message-recovery.test.mjs
+# Isolated Creator preview. Keep raster maps usable if the optional assets fail.
+mkdir -p carto
+if curl -fsSL --max-time 25 https://unpkg.com/maplibre-gl@5.23.0/dist/maplibre-gl.js -o carto/gl.js &&
+   curl -fsSL --max-time 20 https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.3/leaflet-maplibre-gl.js -o carto/bridge.js &&
+   curl -fsSL --max-time 20 https://unpkg.com/maplibre-gl@5.23.0/dist/maplibre-gl.css -o carto/gl.css &&
+   curl -fsSL --max-time 20 https://tiles.openfreemap.org/styles/liberty -o carto/liberty.json; then
+  echo "Vector assets ready"
+else
+  rm -f carto/liberty.json
+fi
 node scripts/build-offline-assets.mjs
