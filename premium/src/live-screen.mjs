@@ -1,3 +1,4 @@
+import {modeBadge} from './coaching-observer.mjs';
 import {gpsAgeMessage} from './gps-continuity.mjs';
 import {formatLiveTrackAge} from './coaching-time.mjs';
 import {DepartureNavigation,operationalDeparture} from './operational-intake.mjs';
@@ -11,7 +12,7 @@ const coachingModes={normal:'Normal',simple_blind:'Simple aveugle',full_blind:'D
 const coachingModeBadge=session=>{
  if(session.sessionType==='ops')return '';
  const label=Object.hasOwn(coachingModes,session.mode)?coachingModes[session.mode]:session.modeLabel;
- return label?`<span data-live-coaching-mode>${StatusBadge(label,'neutral')}</span>`:'';
+ return label?`<span data-live-coaching-mode>${modeBadge(session)||StatusBadge(label,'neutral')}</span>`:'';
 };
 const typeLabel=session=>session.sessionType==='ops'?'OPS · Observateur de trace':'Coaching · Observateur';
 function sessionCard(session){
