@@ -1,5 +1,5 @@
 const clone=value=>structuredClone(value);
-const preferenceDefaults=()=>({notify_live_in_app:true,notify_live_email:false,notify_live_push:false});
+const preferenceDefaults=()=>({notify_live_in_app:true,notify_live_email:false,notify_live_push:true});
 const recipientOf=item=>item.recipient_user_id||item.recipientId||null;
 const liveKey=item=>item.type==='live_session_started'&&item.session_id&&recipientOf(item)?`${item.session_id}:${recipientOf(item)}`:null;
 
