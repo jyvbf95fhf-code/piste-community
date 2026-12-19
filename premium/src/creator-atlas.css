@@ -27,3 +27,20 @@
 #creator-atlas footer:has(>[hidden]:first-child+[hidden]:last-child):not(.free){display:none}
 #creator-atlas footer .creator-terrain-legend{position:static;color:#152637}
 @media (max-height:500px){#creator-atlas{max-height:95dvh}}
+
+[data-track-cockpit] .creator-layers > summary[data-touch]:focus,
+#creator-atlas[data-touch] button:focus{outline:none!important;box-shadow:none!important}
+[data-track-cockpit] .creator-layers > summary,#creator-atlas button{-webkit-tap-highlight-color:transparent}
+#creator-atlas header{position:sticky;top:-16px;background:white;z-index:3;padding:10px 0;margin-top:-10px}
+#creator-atlas .atlas-item{position:relative;min-width:0}
+#creator-atlas .atlas-item>button:first-child{width:100%;font-size:clamp(10px,3.05vw,14px);line-height:1.3;text-align:center;overflow:visible}
+#creator-atlas .atlas-item small{display:table;margin:5px auto 0;padding:3px 7px;border-radius:10px;font:650 10px system-ui;background:#fff0cc;color:#77500f}
+#creator-atlas .atlas-item .basic{background:#dff5e9;color:#126346}
+#creator-atlas .atlas-next{border-top:1px solid #dfe6ea;margin:18px 0 15px;padding-top:16px}
+#creator-atlas .atlas-next p{margin:4px 0;font:12px system-ui;color:#526373}
+#creator-atlas [data-future]:disabled{opacity:1;color:#586572}
+#creator-atlas .atlas-sketch{width:100%;height:clamp(52px,16vw,82px);display:block;opacity:.72;border-radius:11px;margin:0 auto 7px}
+#creator-atlas .atlas-soon{position:absolute;top:clamp(29px,calc(16vw - 23px),59px);left:5px;background:#23384cec;color:white;font:600 10px system-ui;border-radius:6px;padding:2px 6px}
+#creator-atlas .atlas-item button[data-about]{position:absolute;top:-8px;right:-6px;background:#12657b;color:white;border:2px solid white;width:25px;height:25px;border-radius:50%;font:bold 15px Georgia}
+#creator-atlas .atlas-info{grid-column:1/-1;background:#edf5f7;color:#18445a;border-radius:12px;padding:12px;font:13px/1.4 system-ui}
+#creator-atlas section{row-gap:20px}
