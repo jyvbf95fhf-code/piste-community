@@ -115,3 +115,13 @@
 [data-gps-kind="ops"]>.gps-actions>[data-ops-chat-slot]>.gps-round{width:100%}
 .live-observer-navigation [data-ops-chat-slot] .gps-round{display:flex;align-items:center;gap:6px;min-height:44px}
 .live-observer-navigation [data-ops-chat-slot] .gps-round svg{width:20px;height:20px}
+
+.session-mode[data-session-mode]{display:inline-flex;align-items:center;width:fit-content;padding:3px 9px;border-radius:20px;background:#14583e;color:white;font:650 12px/1.35 system-ui;text-shadow:none;white-space:nowrap}
+.session-mode[data-session-mode="simple_blind"]{background:#904409}
+.session-mode[data-session-mode="full_blind"]{background:#9e2628}
+.observer-stats{position:relative;z-index:4;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 12px;width:min(254px,calc(100% - 64px));box-sizing:border-box;padding:9px 12px;border:1px solid #ffffff38;background:#0b1c30eb;color:white;border-radius:16px;flex:none;pointer-events:none;text-align:left;font:600 14px/1.25 system-ui;font-variant-numeric:tabular-nums}
+.observer-stats small{display:block;color:#bdcfe2;font-size:11px;font-weight:500;line-height:1.35}
+.observer-stats b{display:block;color:#fff;font-size:15px;white-space:nowrap}
+.observer-stats .observer-hidden{grid-column:1/-1;font-size:12px}
+.shared-terrain>.coaching-heading:has(.session-mode) .remote-phase{display:inline;margin-left:6px}
+@media(max-height:500px) and (min-width:560px){.observer-stats{grid-template-columns:repeat(4,1fr);width:min(486px,calc(100% - 80px))}}
