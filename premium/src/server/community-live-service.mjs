@@ -19,12 +19,12 @@ export function projectCommunityLive(row,viewerId){
   if(Number.isFinite(elapsed))search.elapsedMs=elapsed;
  }
  const trackingState=s.search.phase==='SEARCH_RUNNING'&&s.search.searchTrackingState==='paused'?'paused':null;
- return {id:row.id,ownerId:mode==='full_blind'?null:row.owner_id,isOwner:viewerId===row.owner_id,title:'Coaching en direct',mode,phase:s.search.phase,trackingState,version:row.version,
+ return {id:row.id,ownerId:mode==='full_blind'?null:row.owner_id,isOwner:viewerId===row.owner_id,title:'Coaching en direct',mode,...(s.assist?{assistedMode:true}:{}),phase:s.search.phase,trackingState,version:row.version,
   trackAgeAtSearchStart:pose&&s.search.phase==='SEARCH_RUNNING'?trackAgeAtRelief(s.search):null,
   activity:activityFor(row,[pose,search],supervise),readOnly:true,role:'observer',pose,search,
   map:{gpsPose:pose,gpsSearch:search,events:[],showTracerMarker:supervise,endpointVisibility:{start:false,arrival:false}}};
 }
 export function createCommunityLiveService(admin){const rpc=async(name,args)=>{const {data,error}=await admin.rpc(name,args);if(error)throw Object.assign(Error('Live inaccessible.'),{status:error.code==='42501'?403:503});return data;};return {
- async list(actorId){const rows=await rpc('community_live_sessions',{p_actor:actorId,p_session_id:null});return {version:1,sessions:rows.filter(r=>r.owner_id!==actorId&&!ended(r)&&communityLiveActivePhases.includes(r.state?.search?.phase)).map(r=>{const {id,ownerId,isOwner,title,mode,phase,version,activity}=projectCommunityLive(r,actorId);return {id,ownerId,isOwner,title,mode,phase,version,activity,...(r.updated_at?{updatedAt:r.updated_at}:{})};})};},
+ async list(actorId){const rows=await rpc('community_live_sessions',{p_actor:actorId,p_session_id:null});return {version:1,sessions:rows.filter(r=>r.owner_id!==actorId&&!ended(r)&&communityLiveActivePhases.includes(r.state?.search?.phase)).map(r=>{const {id,ownerId,isOwner,title,mode,assistedMode,phase,version,activity}=projectCommunityLive(r,actorId);return {id,ownerId,isOwner,title,mode,...(assistedMode?{assistedMode}:{}),phase,version,activity,...(r.updated_at?{updatedAt:r.updated_at}:{})};})};},
  async read(actorId,sessionId){const rows=await rpc('community_live_sessions',{p_actor:actorId,p_session_id:sessionId});const row=rows.find(r=>r.id===sessionId&&(ended(r)||communityLiveActivePhases.includes(r.state?.search?.phase)));if(!row)throw Object.assign(Error('Live inaccessible.'),{status:403});return {projection:projectCommunityLive(row,actorId)};}
 };}
