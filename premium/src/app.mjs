@@ -23,7 +23,7 @@ import {createNotificationReadSync} from './notification-read-sync.mjs';
 import {createNotificationReceipts} from './notification-receipts.mjs';
 import {flushCoachingLiveEnds} from './coaching-live-exit.mjs';
 import {createFriendLiveClient} from './friend-live-client.mjs';
-import {configureWebPush,reconcileWebPushOwner,hasWebPushSubscription} from './web-push-client.mjs';
+import {refreshPushDevice,offerPush,configureWebPush,reconcileWebPushOwner,hasWebPushSubscription} from './web-push-client.mjs';
 import {openPreparedTrackShare} from './prepared-track-share-ui.mjs';
 import {registerOfflineShell} from './offline-shell.mjs';
 registerOfflineShell();
@@ -186,7 +186,7 @@ let pisteHidden=new Set(),pisteCanonical=new Map(),pisteCloudRecords=[],pisteHid
 const pisteSelection=createPisteSelection();
 const pisteHistory=createPisteHistoryClient({client:accountClient,getOwnerId:()=>auth.getSession().user?.user_id});
 let authNotice='';
-const auth=createPisteAccount({client:accountClient,storage,loadProfile:()=>accountApi.call({operation:'profile'}),onInvalidated:()=>{for(const dialog of document.querySelectorAll('dialog[data-piste-owner]')){dialog.close();dialog.remove();}void reconcileWebPushOwner('__signed-out__').finally(()=>{if(!location.pathname.startsWith('/auth'))location.replace('/auth/login');});}});
+const auth=createPisteAccount({client:accountClient,storage,loadProfile:()=>accountApi.call({operation:'profile'}),onInvalidated:()=>{for(const dialog of document.querySelectorAll('dialog[data-piste-owner]')){dialog.close();dialog.remove();}void refreshPushDevice({ownerId:null});void reconcileWebPushOwner('__signed-out__').finally(()=>{if(!location.pathname.startsWith('/auth'))location.replace('/auth/login');});}});
 try{
  if(resolveOperationalRoute(location.pathname)?.type==='mission')await verifyOpsEntry(auth,document.querySelector('#app'));
  else await auth.initialize();
@@ -233,7 +233,7 @@ function renderCoachingUpdates(){
 }
 function coachingInvitationCards(options){return coachingInvitations?CoachingInvitations(coachingInvitations.view(),options):'';}
 let sharedIndex=dogsOwnerId?createSharedSessionIndex({ownerId:dogsOwnerId,storage}):null,sharedAttempt=0;
-function reconcileSharedIdentity(){const ownerId=currentUser?.user_id||null;if(auth.assurance==='supabase-auth')void reconcileWebPushOwner(ownerId);if(ownerId===dogsOwnerId)return;sharedIndex?.dispose();dogsOwnerId=ownerId;sharedIndex=ownerId?createSharedSessionIndex({ownerId,storage}):null;sharedAttempt=0;pisteReadyOwner=null;pisteHistoryReadAt=0;pisteHistoryGeneration++;pisteCanonical.clear();pisteHidden.clear();pisteCloudRecords=[];dogsStore=createDogsStore({ownerId,storage});}
+function reconcileSharedIdentity(){const ownerId=currentUser?.user_id||null;if(auth.assurance==='supabase-auth')syncPushAccount(ownerId);if(ownerId===dogsOwnerId)return;sharedIndex?.dispose();dogsOwnerId=ownerId;sharedIndex=ownerId?createSharedSessionIndex({ownerId,storage}):null;sharedAttempt=0;pisteReadyOwner=null;pisteHistoryReadAt=0;pisteHistoryGeneration++;pisteCanonical.clear();pisteHidden.clear();pisteCloudRecords=[];dogsStore=createDogsStore({ownerId,storage});}
 function sharedOptions(){const sharedSessions=sharedIndex?.list()||[],dogIds=Object.fromEntries(sharedSessions.map(p=>[p.id,sharedIndex.dogId(p.id)]));return {sharedSessions,dogIds,viewerId:currentUser?.user_id,demoRows:auth.assurance!=='supabase-auth'};}
 function refreshSharedCatalog(force=false){
  if(auth.assurance!=='supabase-auth'||!sharedIndex||pisteBusy)return;
@@ -1175,7 +1175,7 @@ function render(focus=false) {
  document.querySelector('[data-coaching-help-dialog]')?.close();
  currentUser=auth.getSession().user;
  for(const dialog of document.querySelectorAll('dialog[data-piste-owner]'))if(dialog.dataset.pisteOwner!==currentUser?.user_id||dialog.dataset.pisteRoute!==location.pathname+location.search){dialog.close();dialog.remove();}
- if(currentUser&&auth.assurance!=='supabase-auth'&&!adminStore.accountIsActive(currentUser.user_id)){(void reconcileWebPushOwner('__signed-out__'),auth.signOut());currentUser=null;history.replaceState({},'','/auth');return render(focus);}
+ if(currentUser&&auth.assurance!=='supabase-auth'&&!adminStore.accountIsActive(currentUser.user_id)){(void refreshPushDevice({ownerId:null}),void reconcileWebPushOwner('__signed-out__'),auth.signOut());currentUser=null;history.replaceState({},'','/auth');return render(focus);}
  const entry = resolveEntry(location, history, () => auth.getSession());
  if (!entry) return render(focus);
  const {route, scientificEntry} = entry;
@@ -1658,6 +1658,29 @@ function endLiveOnNavigation(destination){
  const next=new URL(destination,location.origin),current=resolveOperationalRoute(location.pathname),target=resolveOperationalRoute(next.pathname);
  if(current?.type==='mission'&&!(target?.type==='mission'&&target.missionId===current.missionId)){const mission=operationalStore.get(current.missionId);if(mission?.ownerUserId===currentUser?.user_id)void opsLiveRemote?.endBroadcast(mission.id).then(()=>opsLiveRemote?.refresh()).catch(()=>Toast('Arrêt du Live en attente de reconnexion.'));}
 }
+function pushOptions(ownerId){
+ return {ownerId,getOwnerId:()=>auth.getSession().user?.user_id,call:body=>accountApi.call(body)};
+}
+function syncPushAccount(id,force=false){
+ const options=pushOptions(id);
+ const pending=refreshPushDevice(options,force);
+ if(!id)return;
+ Promise.resolve(pending).then(()=>{
+  if(options.getOwnerId()!==id)return;
+  void syncPushDeviceStatus();
+  if(location.pathname==='/')offerPush(options,syncPushDeviceStatus);
+ });
+}
+window.addEventListener('online',()=>{if(auth.assurance==='supabase-auth')syncPushAccount(auth.getSession().user?.user_id,true)});
+window.addEventListener('pageshow',event=>{if(event.persisted&&auth.assurance==='supabase-auth')syncPushAccount(auth.getSession().user?.user_id,true)});
+document.addEventListener('visibilitychange',()=>{
+ if(document.visibilityState!=='visible'||auth.assurance!=='supabase-auth')return;
+ const id=auth.getSession().user?.user_id;
+ if(!id)return;
+ void hasWebPushSubscription(id).then(active=>{
+  if(!active&&auth.getSession().user?.user_id===id)syncPushAccount(id,true);
+ });
+});
 async function syncPushDeviceStatus(){
  const status=document.querySelector('[data-web-push-status]');
  if(!status)return;
@@ -1668,6 +1691,7 @@ async function syncPushDeviceStatus(){
  const panel=status.parentElement;
  panel.querySelector('[data-web-push="enable"]').hidden=enabled;
  panel.querySelector('[data-web-push="disable"]').hidden=!enabled;
+ panel.querySelector('[data-web-push="test"]').hidden=!enabled;
 }
 
 function handleOperationalClick(event){
@@ -2168,7 +2192,15 @@ document.addEventListener('click',async event=>{
   openOpsDiagnostics(log,owner,()=>opsDiagnostics===log&&owner===auth.getSession().user?.user_id&&location.pathname.replace(/\/+$/,'')==='/operational');
   return;
  }
- if(event.target.closest('[data-web-push]')){const button=event.target.closest('[data-web-push]'),target=document.querySelector('[data-web-push-status]');button.disabled=true;void configureWebPush({call:body=>accountApi.call(body),enable:button.dataset.webPush==='enable',ownerId:currentUser?.user_id,getOwnerId:()=>auth.getSession().user?.user_id}).then(message=>{if(target?.isConnected){target.textContent='';void syncPushDeviceStatus();}}).catch(error=>{if(target)target.textContent=error.message;}).finally(()=>{button.disabled=false;});return;}
+ if(event.target.closest('[data-web-push]')){
+  const button=event.target.closest('[data-web-push]'),target=document.querySelector('[data-web-push-status]');
+  const test=button.dataset.webPush==='test';
+  button.disabled=true;
+  void configureWebPush({...pushOptions(currentUser?.user_id),enable:button.dataset.webPush!=='disable',test})
+   .then(message=>{if(target?.isConnected){target.textContent=test?message:'';if(!test)void syncPushDeviceStatus()}})
+   .catch(error=>{if(target)target.textContent=error.message}).finally(()=>{button.disabled=false});
+  return;
+ }
  if(event.target.closest('[data-dossier-edit]')){const dossier=event.target.closest('[data-session-dossier]');openReportEditor({article:dossier?.querySelector('.dossier-report'),ownerId:currentUser?.user_id,sessionId:dossier?.dataset.sessionDossier,getOwnerId:()=>auth.getSession().user?.user_id,storage});return;}
  if(event.target.closest('[data-dossier-print]')){const button=event.target.closest('[data-dossier-print]'),ownerId=currentUser?.user_id;button.disabled=true;try{await printPersonalReport({article:button.closest('[data-session-dossier]')?.querySelector('.dossier-report'),ownerId,getOwnerId:()=>auth.getSession().user?.user_id});}catch(error){Toast(error.message);}finally{button.disabled=false;}return;}
  const loboAction=event.target.closest('[data-lobo-action]');if(loboAction){event.preventDefault();await loboAccount.action(loboAction.dataset.loboAction,{backupVerified:document.querySelector('[data-lobo-backup-verified]')?.checked===true,discardConfirmed:document.querySelector('[data-lobo-discard-confirmed]')?.checked===true,download:raw=>{const url=URL.createObjectURL(new Blob([raw],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='piste-lobo-safari-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);}});return;}
@@ -2231,7 +2263,7 @@ document.addEventListener('click',async event=>{
  if(handleCoachingFieldClick(event))return;
  if(handleCoachingSetupClick(event))return;
  const action=event.target.closest('[data-action]')?.dataset.action;
- if(action==='logout') {communityAutoPublication?.dispose();communityAutoPublication=null;friendLive?.dispose();friendLive=null;friendLiveOwner=null;persistentFeed?.dispose();persistentFeed=null;persistentCommunity?.dispose();persistentCommunity=null;communityOwnerId=null;communityEntryKey='';coachingWizardState=null;opsGps.pause();cleanupCoachingExit();exitSavePending=false;normalCoachingBeforeQa=null;qaInitialized=false;searchState=search.createSearch();searchUI={};debriefUI={tab:'summary'};terrainOpen=false;tracerState=tracer.createTracer();tracerUI={}; await (void reconcileWebPushOwner('__signed-out__'),auth.signOut()); preparationState=null;preparationUI={simulatorOpen:false,feedback:''};coachingDraft=newCoachingDraft();notifiedCoachingStarts=new Set();trackLibraryOwnerId=null;trackLibrary=createTrackLibrary();sessionCatalog.clear();operationalStore.clear();operationalStore=createOperationalMissionStore();operationalUI={mode:'',eventType:'Départ',note:''};trackUI=newTrackUI();dogsStore=createDogsStore();communityStore=createCommunityStore();communityLiveStore=createCommunityLiveStore({communityStore});communityController=makeCommunityController();jumolfStore=createJumolfStore({entitlement:'none',accessCodeCatalog:adminStore.codeCatalog(),currentUserId:null});jumolfController=makeJumolfController(); history.replaceState({},'','/auth'); render(true); return; }
+ if(action==='logout') {communityAutoPublication?.dispose();communityAutoPublication=null;friendLive?.dispose();friendLive=null;friendLiveOwner=null;persistentFeed?.dispose();persistentFeed=null;persistentCommunity?.dispose();persistentCommunity=null;communityOwnerId=null;communityEntryKey='';coachingWizardState=null;opsGps.pause();cleanupCoachingExit();exitSavePending=false;normalCoachingBeforeQa=null;qaInitialized=false;searchState=search.createSearch();searchUI={};debriefUI={tab:'summary'};terrainOpen=false;tracerState=tracer.createTracer();tracerUI={}; await (void refreshPushDevice({ownerId:null}),void reconcileWebPushOwner('__signed-out__'),auth.signOut()); preparationState=null;preparationUI={simulatorOpen:false,feedback:''};coachingDraft=newCoachingDraft();notifiedCoachingStarts=new Set();trackLibraryOwnerId=null;trackLibrary=createTrackLibrary();sessionCatalog.clear();operationalStore.clear();operationalStore=createOperationalMissionStore();operationalUI={mode:'',eventType:'Départ',note:''};trackUI=newTrackUI();dogsStore=createDogsStore();communityStore=createCommunityStore();communityLiveStore=createCommunityLiveStore({communityStore});communityController=makeCommunityController();jumolfStore=createJumolfStore({entitlement:'none',accessCodeCatalog:adminStore.codeCatalog(),currentUserId:null});jumolfController=makeJumolfController(); history.replaceState({},'','/auth'); render(true); return; }
  const sessionRemove=event.target.closest('[data-session-remove]');if(sessionRemove){const id=sessionRemove.dataset.sessionId,scope=sessionRemove.dataset.sessionRemove,ownerId=currentUser?.user_id,confirmation=SessionRemovalConfirmation(sessionPolicy(id),{scope});if(!confirmation){Toast('Suppression indisponible pour cette session.');return;}ConfirmationDialog({...confirmation,onConfirm:()=>{void removeSession(id,scope,ownerId).catch(error=>Toast(error.message));}});return;}
  const dogDefault=event.target.closest('[data-dog-set-default]');if(dogDefault){try{const dog=sessionDog(dogDefault.dataset.dogSetDefault);if(!dog)throw Error('Chien pisteur indisponible.');profileStore.setPrimaryDog(dog.id);jumolfController=makeJumolfController();render();Toast('Chien pisteur par défaut enregistré sur cet appareil.');}catch(error){Toast(error.message);}return;}
  const dogRemove=event.target.closest('[data-dog-remove]');if(dogRemove){const id=dogRemove.dataset.dogRemove,ownerId=currentUser?.user_id,dog=localDog(id);if(!dog||isProtectedDog(dog)){Toast('LOBO et sa démonstration sont protégés.');return;}ConfirmationDialog({title:'Supprimer ce chien ?',description:'Seule cette fiche sera retirée. Les pistes, séances et historiques, y compris partagés, restent conservés. Le prochain chien pisteur disponible deviendra le choix par défaut. Une sauvegarde cloud associée sera également supprimée si elle est identifiée.',onConfirm:()=>{void removeAccountDog(id,ownerId).catch(error=>Toast(error.message));}});return;}
