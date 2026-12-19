@@ -1,12 +1,12 @@
 const key='piste.creator.carto.v1';
-export function preferred(premium,initial){
+export function preferred(premium,initial,storageKey=key){
  if(!premium)return 'standard';
- try{return localStorage.getItem(key)||initial}catch{return initial}
+ try{return localStorage.getItem(storageKey)||initial}catch{return initial}
 }
-export function picker(controls,premium,choose){
- const menu=controls.querySelector('.creator-layers'),trigger=menu?.querySelector('summary');
+export function picker(controls,premium,choose,storageKey=key){
+ const menu=controls.querySelector('.creator-layers,.gps-layer-picker'),trigger=menu?.querySelector('summary');
  if(!trigger)return;
- const dialog=document.createElement('dialog');
+ const dialog=controls.ownerDocument.createElement('dialog');
  dialog.id='creator-atlas';
  const cards=[
   ['standard','OpenStreetMap','Repérer les rues, bâtiments et chemins.'],
@@ -60,7 +60,7 @@ export function picker(controls,premium,choose){
  <section>${future.map(c=>card(c,true)).join('')}</section>`;
  dialog.setAttribute('aria-label','Fonds de carte');
  const panel=menu.querySelector('div');
- for(const el of panel.querySelectorAll('[data-editor-terrain-toggle],[data-terrain-legend]'))dialog.querySelector('footer').append(el);
+ for(const el of panel.querySelectorAll('[data-editor-terrain-toggle],[data-terrain-legend],[data-gps-terrain-details],[data-gps-terrain-legend],[data-gps-map-status]'))dialog.querySelector('footer').append(el);
  panel.remove();
  controls.append(dialog);
  trigger.style.borderRadius='50%';
@@ -99,7 +99,7 @@ export function picker(controls,premium,choose){
   }
   const id=e.target.closest('[data-choice]')?.dataset.choice;
   if(!id||(!premium&&id!=='standard'))return;
-  try{localStorage.setItem(key,id)}catch{}
+  try{localStorage.setItem(storageKey,id)}catch{}
   dialog.close();choose(id);
  };
  return id=>{for(const b of dialog.querySelectorAll('[data-choice]'))b.setAttribute('aria-pressed',String(b.dataset.choice===id))};
