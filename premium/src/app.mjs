@@ -1,3 +1,4 @@
+import {mountOpsSlide} from './ops-slide.mjs';
 import {captureReview,mountReview,saveLocalReview,finishReview} from './ops-review.mjs';
 import {currentAttempt} from './ops-departures.mjs';
 import {mountOpsTeamChat,OpsTeamChatSlot} from './ops-team-chat.mjs';
@@ -829,6 +830,7 @@ function operationalGpsFeedback(){
   if(attempt)attempt.textContent=currentAttempt(c.mission.gpsTrack);
   if(distance)distance.textContent=(c.mission.gpsTrack.distanceM/1000).toFixed(2).replace('.',',')+' km';
   if(clock)clock.textContent=formatOperationalGpsClock(operationalStore.trackingElapsedMs(c.mission.id));
+  live.querySelector('.ops-slide')?.update(c.mission.gpsTrack,operationalStore.trackingElapsedMs(c.mission.id),status.lastFix);
   if(text)showOpsStatus(text,status);
   const warning=live.querySelector('[data-ops-storage-warning]');if(warning){warning.textContent=status.warning;warning.hidden=!status.warning;}
   trackSmart.reconcile();
@@ -1299,6 +1301,11 @@ function render(focus=false) {
  mountRexMaps();
  mountGpsMaps({livePose:ownsOperationalGps(operationalGpsContext())?operationalMission.gpsTrack:ownsDriverGps(gpsContext())?searchState.gpsSearch:ownsTracerGps(gpsContext())?tracerState.gpsPose:null,lastFix:ownsOperationalGps(operationalGpsContext())?opsGps.view().lastFix:ownsDriverGps(gpsContext())?driverGps.view().lastFix:ownsTracerGps(gpsContext())?tracerGps.view().lastFix:null});
  opsWeather.mount();
+ const slideRoot=document.querySelector('[data-gps-kind="ops"][data-operational-mission-id]');
+ if(slideRoot&&operationalMission&&operationalView){
+  mountOpsSlide(slideRoot,operationalView,opsWeather.snapshot(operationalMission)?.weather);
+  slideRoot.querySelector('.ops-slide')?.update(operationalMission.gpsTrack,operationalView.trackingElapsedMs,opsGps.view().lastFix);
+ }
  mountReview(appRoot,videoOwner,previousReview,Toast);
  mountTrackEditorMap({
    cartoPremium:hasLivePremium(jumolfAccess()),
@@ -1340,7 +1347,7 @@ function render(focus=false) {
  coachingAgeInterval=null;
  if(operationalRoute?.type==='mission'&&operationalMission?.trackingState==='active'){
   const chrono=document.querySelector('[data-operational-chrono]');
-  if(chrono){const update=()=>{const seconds=Math.floor(operationalStore.trackingElapsedMs(operationalMission.id)/1000);chrono.textContent=operationalMission.gpsTrack?formatOperationalGpsClock(seconds*1000):`${String(Math.floor(seconds/3600)).padStart(2,'0')}:${String(Math.floor(seconds%3600/60)).padStart(2,'0')}:${String(seconds%60).padStart(2,'0')}`;};update();operationalChronoInterval=setInterval(update,1000);}
+  if(chrono){const update=()=>{const seconds=Math.floor(operationalStore.trackingElapsedMs(operationalMission.id)/1000);chrono.textContent=operationalMission.gpsTrack?formatOperationalGpsClock(seconds*1000):`${String(Math.floor(seconds/3600)).padStart(2,'0')}:${String(Math.floor(seconds%3600/60)).padStart(2,'0')}:${String(seconds%60).padStart(2,'0')}`;slideRoot?.querySelector('.ops-slide')?.tick(seconds*1000);};update();operationalChronoInterval=setInterval(update,1000);}
  }
  const coachingAge=document.querySelector('[data-coaching-track-age]');
  if(coachingAge&&searchState.track_finished_at){
