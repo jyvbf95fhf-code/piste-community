@@ -9,24 +9,7 @@ export function picker(controls,premium,choose){
  const dialog=document.createElement('dialog');
  dialog.id='creator-atlas';
  const cards=[['standard','OpenStreetMap'],['terrain','Plan IGN'],['satellite','Satellite'],['hybrid','Satellite + chemins'],['night','Nuit']];
- dialog.innerHTML=`<style>
- #creator-atlas{position:fixed;inset:auto 0 0;margin:auto auto 0;background:#fff;color:#152637;width:min(100%,520px);max-width:100%;max-height:80dvh;box-sizing:border-box;border:0;border-radius:26px 26px 0 0;padding:16px 18px max(24px,env(safe-area-inset-bottom));box-shadow:0 -8px 36px #00162720;font:15px system-ui;overflow:auto}
- #creator-atlas:not([open]){display:none}
- #creator-atlas::backdrop{background:#10243852}
- #creator-atlas header{display:flex;align-items:center;justify-content:space-between;font-size:19px;margin-bottom:16px;position:static;background:none}
- #creator-atlas button{display:block;position:static;width:auto;height:auto;min-width:0;background:none;color:inherit;border:0;padding:0;box-shadow:none;font:600 13px system-ui;white-space:normal;cursor:pointer}
- #creator-atlas header button{border-radius:50%;background:#eef3f6;font-size:24px;width:44px;height:44px}
- #creator-atlas section{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 10px;align-items:start}
- #creator-atlas img{width:100%;height:72px;display:block;object-fit:cover;border-radius:11px;margin-bottom:7px;background:linear-gradient(35deg,#cae4bd,#ece9dc)}
- #creator-atlas [aria-pressed=true] img{outline:3px solid #007996;outline-offset:2px}
- #creator-atlas [aria-pressed=true]{color:#00738e}
- #creator-atlas :disabled img{opacity:.42}
- #creator-atlas small{display:block;color:#805516;font-size:11px;margin-top:3px}
- #creator-atlas footer{margin-top:20px;border-top:1px solid #ddd;padding-top:14px;color:#516476;font-size:13px;position:static;background:none}
- #creator-atlas [hidden]{display:none!important}
- #creator-atlas footer button{padding:10px;background:#eef3f6;border-radius:10px}
- #creator-atlas footer button[aria-pressed=true]{background:#d4f1f6}
- </style><header><strong>Fonds de carte</strong><button type="button" aria-label="Fermer">×</button></header><section>${cards.map(([id,label])=>`<button type="button" data-choice="${id}" ${!premium&&id!=='standard'?'disabled':''}><img alt="" data-preview="${id}">${label}${!premium&&id!=='standard'?'<small>🔒 Premium</small>':''}</button>`).join('')}</section><footer>${premium?'':'Les autres cartes sont incluses dans Premium.'}</footer>`;
+ dialog.innerHTML=`<header><strong>Fonds de carte</strong><button type="button" aria-label="Fermer">×</button></header><section>${cards.map(([id,label])=>`<button type="button" data-choice="${id}" ${!premium&&id!=='standard'?'disabled':''}><img alt="" data-preview="${id}">${label}${!premium&&id!=='standard'?'<small>🔒 Premium</small>':''}</button>`).join('')}</section><footer class="${premium?'':'free'}">${premium?'':'Les autres cartes sont incluses dans Premium.'}</footer>`;
  dialog.setAttribute('aria-label','Fonds de carte');
  const panel=menu.querySelector('div');
  for(const el of panel.querySelectorAll('[data-editor-terrain-toggle],[data-terrain-legend]'))dialog.querySelector('footer').append(el);
@@ -39,7 +22,7 @@ export function picker(controls,premium,choose){
    const id=img.dataset.preview;
    const photo=id==='satellite'||id==='hybrid';
    img.src='https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER='+(photo?'ORTHOIMAGERY.ORTHOPHOTOS':'GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2')+'&STYLE=normal&FORMAT=image/'+(photo?'jpeg':'png')+'&TILEMATRIXSET='+(photo?'PM':'PM_0_19')+'&TILEMATRIX=15&TILEROW=11353&TILECOL=17063';
-   img.style.filter=id==='night'?'invert(1) hue-rotate(180deg)':id==='standard'?'grayscale(.7)':id==='hybrid'?'contrast(1.3)':'';
+   if(id==='standard'||id==='night')img.src='https://tile.openstreetmap.org/15/17063/11353.png';
   }
   dialog.showModal();
  };
