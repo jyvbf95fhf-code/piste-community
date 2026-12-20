@@ -2,6 +2,7 @@
 set -eu
 node scripts/check-retry-safety.mjs
 node --test \
+  tests/terrain-trial.test.mjs \
   tests/ops-departures.test.mjs \
   tests/ops-field-efficiency.test.mjs \
   tests/coaching-assistance.test.mjs \
