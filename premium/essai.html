@@ -1,0 +1,58 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>PISTE · Essai Coaching</title>
+<link rel="stylesheet" href="/src/vendor/leaflet.css"><link rel="stylesheet" href="/src/coaching-remote.css">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b1c2b;color:#f5fbff;font:15px system-ui}
+#trial{position:fixed;inset:0;display:grid;grid-template-rows:minmax(160px,1fr) auto;overflow:auto}
+#map{isolation:isolate}section#panel{background:#10273a;padding:15px max(16px,calc((100% - 600px)/2)) calc(14px + env(safe-area-inset-bottom))}
+header,nav,.stats{display:flex;align-items:center;gap:8px;justify-content:space-between}
+header{margin-bottom:10px;font-weight:650}small{color:#82ded3;letter-spacing:1.6px}
+button{color:white;border:1px solid #577489;background:#18384c;padding:11px 9px;border-radius:13px;font:600 14px system-ui;min-height:44px}
+nav button{flex:1}button[aria-pressed=true]{color:#10273a;background:#95ebdb;border-color:transparent}
+p{font-size:13px;color:#c0d3de;margin:9px 0}.stats label{flex:1;padding:10px 6px;background:#081c2c;border-radius:12px;border-top:3px solid #38bdf8}.stats label+label{border-color:#ff922b}input{accent-color:#09ada2}nav+nav{margin-top:8px}
+.terrain-video #trial{display:block}.terrain-video #map{height:100%}.terrain-video #panel{display:none}
+@media(orientation:landscape) and (max-height:580px){#trial{grid-template-columns:1fr 360px;grid-template-rows:100%}#panel{overflow:auto}}
+</style></head>
+<body><main id="trial" class="live-observer-view"><div id="map"></div><section id="panel"><header><small>COACHING · ESSAI</small><span id="sum"></span></header>
+<div id="stats" class="stats"></div><p>Choisis où le conducteur démarre D2. Le déplacement en pause est exclu du total.</p>
+<nav><button id="same">Même départ</button><button id="other">180 m plus loin</button></nav>
+<nav><button id="scent" aria-pressed="true">Couloir olfactif</button><button id="video">Tester ma caméra</button></nav>
+<p id="info">GPS et vent simulés. Caméra locale uniquement, sans enregistrement ni diffusion.</p></section></main>
+<script src="/src/vendor/leaflet.js"></script><script type="module">
+import {rehearsal} from './src/terrain-trial.mjs';
+import {ranges,drawAttempts} from './src/ops-departures.mjs';
+import {splitVideo,removeSplit} from './src/terrain-stream.mjs';
+const el=id=>document.getElementById(id);
+const map=L.map('map',{zoomControl:false});
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);
+const layer=L.layerGroup().addTo(map);
+new ResizeObserver(()=>map.invalidateSize()).observe(el('map'));
+let show=true,track,parts,corridor;
+function draw(){
+ layer.clearLayers();
+ if(show)for(const f of corridor.features)for(const key of ['outerBoundary','innerBoundary'])L.polygon(f[key].map(p=>[p.lat,p.lon]),{color:'#7041be',weight:1,fillOpacity:.2}).addTo(layer);
+ const hidden=new Set(parts.map((p,i)=>el('d'+i).checked?-1:i));
+ drawAttempts({L},track,layer,parts,hidden);
+}
+function choose(offset){
+ const trial=rehearsal(offset);
+ track={...trial.view.search,activeMs:trial.view.searchActiveMs};corridor=trial.corridor;
+ parts=ranges(track);
+ el('sum').textContent=Math.round(track.distanceM)+' m · 2 min';
+ el('stats').innerHTML=parts.map((p,i)=>'<label><input id="d'+i+'" type="checkbox" checked> D'+(i+1)+' · '+Math.round(p.distance)+' m · '+p.elapsed/1000+' s</label>').join('');
+ el('same').setAttribute('aria-pressed',String(!offset));el('other').setAttribute('aria-pressed',String(!!offset));
+ draw();map.fitBounds(layer.getLayers().flatMap(l=>l.getLatLngs?.().flat()||[]),{padding:[35,35]});
+}
+el('stats').onchange=draw;el('same').onclick=()=>choose(0);el('other').onclick=()=>choose(180);
+el('scent').onclick=()=>{show=!show;el('scent').setAttribute('aria-pressed',String(show));draw()};
+const state={media:document.createElement('video')};
+function stop(){state.media.srcObject?.getTracks().forEach(t=>t.stop());state.media.srcObject=null;removeSplit(state)}
+addEventListener('pagehide',stop);
+el('video').onclick=async()=>{
+ try{
+ const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});
+ const media=state.media=document.createElement('video');
+ media.playsInline=true;media.muted=true;media.srcObject=stream;splitVideo(state,stop);await media.play();
+ }catch{stop();el('info').textContent='Caméra locale indisponible. Autorise la caméra dans Safari pour tester la vidéo.'}
+};
+choose(180);
+</script></body></html>
