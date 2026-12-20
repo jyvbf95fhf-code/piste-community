@@ -1,3 +1,4 @@
+import {portrait,friend,tier} from './field-identity.mjs';
 import {modeBadge} from './coaching-observer.mjs';
 import {gpsAgeMessage} from './gps-continuity.mjs';
 import {formatLiveTrackAge} from './coaching-time.mjs';
@@ -23,7 +24,7 @@ function sessionCard(session){
  return `<article class="card live-session-card" data-live-session-type="${e(session.sessionType)}">
   <div>${StatusBadge(ops?'OPS LIVE':'COACHING LIVE',ops?'terrain':'cyan')}${coachingModeBadge(session)}<span class="live-role-label">${e(typeLabel(session))}</span></div>
   <h3>${e(session.title||session.dogName||'Session en cours')}</h3>
-  <p><strong>${e(organizer)}</strong></p>
+  <p><strong>${session.mode!=='full_blind'&&session.ownerDisplayName?friend(session.ownerId,session.ownerDisplayName):e(organizer)}</strong> ${session.mode!=='full_blind'&&session.ownerDisplayName&&session.ownerId?tier(session.ownerId):''}</p>
   <p>${e([session.state&&stateLabel(session.state),session.activity?.label,session.startedAt].filter(Boolean).join(' · '))}</p>
   ${canHide?`<p>Aucun tracé GPS enregistré.</p><button type="button" class="button button-dark" data-hide-coaching-live="${e(session.sessionId)}">Masquer de ma liste</button>`:`<a class="button button-gold" href="${e(hrefFor(session))}">Voir le Live</a>`}
  </article>`;
@@ -82,7 +83,7 @@ export function LiveDetailScreen(projection,{wide=false,now=Date.now(),refreshin
     <a class="button button-dark" href="${expanded?'?ecran=0':'?ecran=1'}">${expanded?'Fermer la carte':'Grand écran'}</a>${ops?'<button type="button" class="button button-dark" data-copy-ops-screen>Copier le lien grand écran</button>':''}
    ${expanded?'':teamChat}</div>
    <div class="live-observer-title"><h1>${e(dog||`Live ${type}`)}</h1>${dog?StatusBadge(type,ops?'terrain':'cyan'):''}${coachingModeBadge(projection)}</div>
-   ${details?`<p>Organisé par ${e(details)}</p>`:''}
+   ${details?`<p>Organisé par ${friend(projection.ownerId,details)}</p>`:''}
    ${ops&&!expanded?DepartureNavigation(operationalDeparture(projection)):''}
   </header>
   ${resultScreen?`<div class="live-observer-result" role="status"><span>Mission terminée</span><strong>${e(outcome||'Résultat en attente')}</strong></div>`:''}
