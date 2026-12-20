@@ -2256,6 +2256,7 @@ function handleDogForm(event){
 }
 
 document.addEventListener('click',async event=>{
+ if(event.target.closest('[data-admin-shell]')&&adminController.handleClick(event))return;
  if(event.target.closest('[data-ops-diagnostics]')){
   const owner=operationalGpsOwnerId,log=opsDiagnostics;
   openOpsDiagnostics(log,owner,()=>opsDiagnostics===log&&owner===auth.getSession().user?.user_id&&location.pathname.replace(/\/+$/,'')==='/operational');
