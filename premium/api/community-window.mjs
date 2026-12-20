@@ -1,3 +1,4 @@
+import {createCommunityFeedService} from '../src/server/community-feed-service.mjs';
 import {createHash} from 'node:crypto';
 import {COACHING_REMOTE as config} from '../src/coaching-remote-config.mjs';
 
@@ -53,7 +54,7 @@ export function project(data,window){
  return {version:1,ownerId:data.ownerId,createdPostId:data.createdPostId,profiles:profileRev===window.profileRev?undefined:data.profiles,profileRev,posts,order,more,limit};
 }
 // Opt in only after the versioned RPC is installed. No client-supplied actor.
-async function readWindow(authorization,window,res,fail){
+async function serveWindow(authorization,window,res,fail,command=null,ackOnly=false){
  const key=process.env.SUPABASE_V2_SERVICE_ROLE_KEY;
  if(!key)return fail(503);
  const signal=AbortSignal.timeout(18000);
@@ -62,6 +63,27 @@ async function readWindow(authorization,window,res,fail){
  const {id}=await user.json();
  if(!id)return fail(401);
  const limit=Math.max(5,Math.min(100,Number.isInteger(window.limit)?window.limit:5));
+ if(command){
+  // Reuse the Edge validator and pass only its normalized body to the RPC.
+  const feed=createCommunityFeedService({async rpc(name,args){
+   if(name!=='community_feed_command')throw Error('Unsupported command');
+   const result=await fetch(config.url+'/rest/v1/rpc/community_feed_command_window_v2',{
+    method:'POST',signal,headers:{Authorization:'Bearer '+key,apikey:key,'Content-Type':'application/json'},
+    body:JSON.stringify({p_actor:id,p_body:args.p_body,p_limit:ackOnly?0:limit})
+   });
+   const data=await result.json();
+   if(!result.ok)return {error:data||{code:'unavailable'}};
+   if(data?.ownerId!==id)throw Error('Invalid receipt');
+   return {data};
+  }});
+  try{
+   const data=await feed.command(id,command);
+   return res.json(ackOnly?{createdPostId:data.createdPostId}:project(data,window));
+  }catch(error){
+   if([400,403,409,429].includes(error.status))return fail(error.status,error.message);
+   return fail(503);
+  }
+ }
  const out=await fetch(config.url+'/rest/v1/rpc/community_feed_window_v1',{
   method:'POST',signal,headers:{Authorization:'Bearer '+key,apikey:key,'Content-Type':'application/json'},
   body:JSON.stringify({p_actor:id,p_limit:limit})
@@ -81,7 +103,9 @@ export default async function handler(req,res){
  if(!window&&!ackOnly)return fail(400);
  try{
   if(process.env.PISTE_FEED_WINDOW_SQL==='1'&&body.operation==='community-feed-snapshot'&&window&&!body.postId)
-   return await readWindow(authorization,window,res,fail);
+   return await serveWindow(authorization,window,res,fail);
+  if(process.env.PISTE_FEED_COMMAND_V2==='1'&&body.operation==='community-feed-command'&&body.action!=='refresh-session-map')
+   return await serveWindow(authorization,window||{},res,fail,body,ackOnly===true);
   // Only the existing authenticated service determines the visible rows.
   const response=await fetch(config.endpoint,{method:'POST',headers:{Authorization:authorization,apikey:config.publishableKey,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(19000)});
   const data=await response.json();
