@@ -39,7 +39,7 @@ export function updateProfilePortrait(id,photo){
  photoRevision++;
  lastSavedPhoto=photo;
  const item=byId.get(id);
- if(item)item.photo=photo;
+ if(item){item.photo=photo;item.photoRev=null;}
 }
 function hydrate(host){
  const nodes=host.matches?.('[data-pc-id],[data-pc-tier],[data-pc-progress],[data-pc-header]')?[host]:host.querySelectorAll?.('[data-pc-id],[data-pc-tier],[data-pc-progress],[data-pc-header]')||[];
@@ -69,7 +69,7 @@ function hydrate(host){
   const photo=el.querySelector('.pc-photo');
   if(photo&&!early&&!el.closest('[data-photo-preview]')){
    if(safePhoto(p.photo)&&photo.querySelector('img')?.getAttribute('src')!==p.photo)photo.innerHTML=inside(p.name,p.photo);
-   else if(p.id===owner&&p.photo===null&&photo.querySelector('img'))photo.innerHTML=inside(p.name,null);
+   else if(p.photo===null&&photo.querySelector('img'))photo.innerHTML=inside(p.name,null);
   }
   if(icon)el.insertAdjacentHTML('beforeend','<span aria-hidden="true" class="pc-medal">'+icon+'</span>');
  }
@@ -102,16 +102,21 @@ export function syncIdentities(client,id,force=false){
    }).catch(()=>{});
   }
   const items=[];
+  const knownPhotos=Array.from(byId.values()).filter(p=>p.photoRev&&safePhoto(p.photo)).map(p=>[p.id,p.photoRev]);
   for(let offset=0;offset<1024;offset+=16){
-   const r=await fetch('/api/field-ranks',{method:'POST',headers:{Authorization:'Bearer '+data.session.access_token,'Content-Type':'application/json'},body:JSON.stringify({offset}),signal:AbortSignal.timeout(15000)});
+   const r=await fetch('/api/field-ranks',{method:'POST',headers:{Authorization:'Bearer '+data.session.access_token,'Content-Type':'application/json'},body:JSON.stringify({offset,knownPhotos}),signal:AbortSignal.timeout(15000)});
    if(!r.ok)throw Error();
    const page=await r.json();
    if(gen!==epoch)return;
-   items.push(...page.items);
+   for(const item of page.items){
+    const cached=byId.get(item.id);
+    if(item.photo===undefined&&item.photoRev&&item.photoRev===cached?.photoRev)item.photo=cached.photo;
+    items.push(item);
+   }
    if(!page.more)break;
   }
   if(gen!==epoch)return;
-  if(revision!==photoRevision)for(const item of items)if(item.id===owner)item.photo=lastSavedPhoto;
+  if(revision!==photoRevision)for(const item of items)if(item.id===owner){item.photo=lastSavedPhoto;item.photoRev=null;}
   revisionId++;
   byId=new Map(items.map(p=>[p.id,p]));byName=new Map();
   for(const p of byId.values())byName.set(p.name,byName.has(p.name)?null:p);
