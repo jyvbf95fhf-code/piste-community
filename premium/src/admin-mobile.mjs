@@ -1,3 +1,4 @@
+import {face,watch,tools} from './admin-tools.mjs';
 import {escapeHTML as e} from './components.mjs';
 import {AccountDeletionForm} from './admin-account-deletion.mjs';
 import {MemberPremiumGrants} from './admin-member-gifts.mjs';
@@ -15,7 +16,7 @@ function badges(m){
 }
 const search=q=>`<form class="am-find" action="/admin/members" method="get"><input type="search" name="query" placeholder="Nom ou e-mail" aria-label="Rechercher un membre" value="${e(q||'')}"><button>Rechercher</button></form>`;
 function row(m,hint=''){
- return `<a class="am-row" data-admin-nav href="${path(m)}"><div><strong>${e(m.display_name)}</strong><small>${e(m.email||'E-mail indisponible')}</small>${badges(m)}${hint?'<small>'+e(hint)+'</small>':''}</div><span aria-hidden="true">›</span></a>`;
+ return `<a class="am-row" data-admin-nav href="${path(m)}"><div>${face(m)}<strong>${e(m.display_name)}</strong><small>${e(m.email||'E-mail indisponible')}</small>${badges(m)}<small>Inscrit le ${date(m.joined_at)} · Dernière sauvegarde ${date(m.last_data_activity_at)}</small>${hint?'<small>'+e(hint)+'</small>':''}</div><span aria-hidden="true">›</span></a>`;
 }
 function dashboard(d){
  const s=d.summary||{},now=Date.now();
@@ -26,7 +27,7 @@ function dashboard(d){
  const alerts=rows.filter(r=>r.quota_day===new Date().toISOString().slice(0,10)&&r.quota_limit>0&&r.used>=.8*r.quota_limit);
  return `<section class="am-box"><h2>Gérer les accès</h2>${search()}
  <div class="am-actions">${link('/admin/codes',d.permissions.manageCodes?'＋ Créer un code':'Voir les codes')}${link('/admin/members','Membres et droits')}</div></section>
- <div class="am-stats">${[['Membres',s.members],['Premium¹',s.premium],['Actifs sur 30 j',s.active_users_30d],['Sessions',s.sessions]].map(([k,v])=>`<div><strong>${e(v??'—')}</strong><small>${k}</small></div>`).join('')}</div>
+ ${watch(d)}<div class="am-stats">${[['Membres',s.members],['Premium¹',s.premium],['Actifs sur 30 j',s.active_users_30d],['Sessions',s.sessions]].map(([k,v])=>`<div><strong>${e(v??'—')}</strong><small>${k}</small></div>`).join('')}</div>
  <small>Hors comptes de test. ¹ Hors propriétaire. Activité mesurée par les sauvegardes.</small>
  <section class="am-box"><h2>À surveiller</h2>
  ${alerts.map(r=>link('/admin/services',r.provider+' · '+r.used+' / '+r.quota_limit+' crédits')).join('')}
@@ -38,15 +39,15 @@ function dashboard(d){
 }
 function members(d,route){
  const filter=route.query?.filter;
- const list=d.members.filter(m=>filter==='premium'?premium(m):filter==='free'?!premium(m):filter==='science'?m.scientific_role:true);
+ const list=d.members.filter(m=>filter==='premium'?premium(m):filter==='free'?!premium(m):filter==='science'?m.scientific_role:filter==='suspended'?m.account_status==='suspended':filter==='idle'?m.account_status==='active'&&Date.parse(m.last_data_activity_at||m.joined_at)<Date.now()-30*86400000:true);
  return `<section class="am-box"><h2>Membres et droits</h2>${search(d.query)}
- <div class="am-tags">${[['','Tous'],['premium','Premium'],['free','Gratuit'],['science','Science']].map(([key,title])=>link('/admin/members?filter='+key+'&query='+encodeURIComponent(d.query||''),title)).join('')}</div>
+ <div class="am-tags">${[['','Tous'],['premium','Premium'],['free','Gratuit'],['science','Science'],['suspended','Suspendus'],['idle','Sans sauvegarde depuis 30 j']].map(([key,title])=>link('/admin/members?filter='+key+'&query='+encodeURIComponent(d.query||''),title)).join('')}</div>
  <p>${list.length} résultat${list.length===1?'':'s'}</p>${list.map(m=>row(m)).join('')||link('/admin/members','Réinitialiser la recherche')}</section>`;
 }
 function member(d){
  const m=d.member,p=d.permissions;
  if(!m)return link('/admin/members','Membre introuvable · Retour');
- const head=`${link('/admin/members','← Membres')}<section class="am-box"><h2>${e(m.display_name)}</h2><p>${e(m.email||'')}</p>${badges(m)}
+ const head=`${link('/admin/members','← Membres')}<section class="am-box">${face(m)}<h2>${e(m.display_name)}</h2><p>${e(m.email||'')}</p>${badges(m)}
  <p>Compte ${e(state[m.account_status]||'—')} · ${e(m.session_count??0)} sessions</p>
  ${m.premium_entitlement?.expires_at?'<p>Premium jusqu’au '+date(m.premium_entitlement.expires_at)+'</p>':''}</section>`;
  const locked=m.admin_role==='owner_admin'||m.user_id===d.currentActorId;
@@ -81,9 +82,9 @@ function member(d){
  (p.manageAccount?(m.account_status==='active'?action('suspend-account','Suspendre le compte'):action('reactivate-account','Activer le compte','',false)):'')+AccountDeletionForm(m,{allowed:p.deleteAccount,actorId:d.currentActorId})):'');
 }
 export function MobileAdmin(route,d,extra){
- const pages={dashboard:()=>dashboard(d),members:()=>members(d,route),member:()=>member(d),codes:()=>RealPremiumCodesPage(d)};
- const content=Object.hasOwn(pages,route.type)?pages[route.type]():extra;
+ const pages={dashboard:()=>dashboard(d),members:()=>members(d,route),member:()=>member(d),codes:()=>link('/admin?tool=campaign','Lots, codes personnalisés et activations →')+RealPremiumCodesPage(d)};
+ const content=tools(route.query?.tool,d)||(Object.hasOwn(pages,route.type)?pages[route.type]():extra);
  return `<section data-admin-shell="true" class="am-console"><header><small>PISTE COMMUNITY</small><h1>Administration</h1></header>
  <nav aria-label="Administration">${[['','Accueil'],['members','Membres'],['codes','Codes'],['audit','Journal']].map(([k,label])=>`<a data-admin-nav href="/admin${k?'/'+k:''}" ${route.path==='/admin'+(k?'/'+k:'')||k==='members'&&route.type==='member'?'aria-current="page"':''}>${label}</a>`).join('')}</nav>
- ${content}</section>`;
+ <div data-hub-out role="status"></div>${content}</section>`;
 }
