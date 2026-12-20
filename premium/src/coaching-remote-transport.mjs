@@ -4,7 +4,7 @@ import {COACHING_REMOTE as config} from './coaching-remote-config.mjs';
 export function createCoachingRemoteTransport({client,queue=null,sessionId=null,request=fetch,online=()=>true,onProjection=()=>{},onStatus=()=>{}}={}){
  let snapshot=null,channel=null,flushing=null,reading=null,readAgain=false,closed=false;const accept=p=>{if(p&&(!snapshot||p.id!==snapshot.id||p.version>snapshot.version)){snapshot=p;onProjection(structuredClone(p));}return snapshot;};
  async function call(body){return exchange(body,false);}
- async function exchange(body,full){if(closed)throw Error('Connexion partagée fermée.');const {data,error}=await client.auth.getSession();if(closed)throw Error('Connexion partagée fermée.');const owner=data?.session?.user?.id;if(error||!owner||queue?.ownerId&&owner!==queue.ownerId){readAgain=false;snapshot=null;onProjection(null);throw Object.assign(Error('Connexion requise.'),{status:401});}
+ async function exchange(body,full,expectedOwner){if(closed)throw Error('Connexion partagée fermée.');const {data,error}=await client.auth.getSession();if(closed)throw Error('Connexion partagée fermée.');const owner=data?.session?.user?.id;if(expectedOwner&&owner!==expectedOwner)throw Error('Le compte a changé.');if(error||!owner||queue?.ownerId&&owner!==queue.ownerId){readAgain=false;snapshot=null;onProjection(null);throw Object.assign(Error('Connexion requise.'),{status:401});}
   // Pin the exact base of this request even if a concurrent write finishes first.
   const base=!full&&sessionId&&body.sessionId===sessionId&&snapshot?.id===sessionId&&
    (body.operation==='read'||body.type==='gps-batch')?snapshot:null;
@@ -161,7 +161,7 @@ export function createCoachingRemoteTransport({client,queue=null,sessionId=null,
   return entry.pending;
  }
  async function perform(type,payload,{beforeSend},commandId){await flush();for(let attempt=0;;attempt++){await read();if(beforeSend?.(snapshot)===false)return {projection:structuredClone(snapshot)};try{return await call({operation:'command',sessionId,commandId,expectedVersion:snapshot.version,type,payload});}catch(error){if(error.status!==409||attempt>=1)throw error;}}}
- return {call,pollDelay,getProjection:read,checkAfterReturn,sendCommand,async enqueueGps(batch){if(!queue)throw Error('File GPS absente.');await queue.enqueue(batch);},flush,
+ return {call,callForOwner:(id,body)=>exchange(body,false,id),pollDelay,getProjection:read,checkAfterReturn,sendCommand,async enqueueGps(batch){if(!queue)throw Error('File GPS absente.');await queue.enqueue(batch);},flush,
  async subscribe(){const user=await client.auth.getUser();if(closed)throw Error('Connexion partagée fermée.');if(user.error||!user.data?.user?.id||queue?.ownerId&&user.data.user.id!==queue.ownerId){
    readAgain=false;snapshot=null;onProjection(null);throw accountChanged();
   }
