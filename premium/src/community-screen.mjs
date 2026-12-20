@@ -54,7 +54,7 @@ function attachmentMarkup(attachment,metrics){
  return `<section class="community-attachment" aria-label="Données choisies pour le partage"><div class="community-attachment-copy">${entries.join('')}${coachingMetrics}</div>${map}<small>Lecture seule · données explicitement partagées</small></section>`;
 }
 const teamRoles={driver:'Conducteur',traceur:'Traceur',coach:'Coach',observer:'Observateur'};
-function sharedCoachingCards(posts){
+export function sharedCoachingCards(posts){
  const sessions=new Map(),cards=[];
  for(const post of posts){
   const attachment=post.attachment;
@@ -124,7 +124,7 @@ function postCard(post,store,dogs,{detail=false,shareMode='post',team=[]}={}){
  const menu=`<details class="community-post-menu"><summary aria-label="Actions de modération">···</summary><div>${htmlButton('report-post','Signaler',`data-post-id="${e(post.id)}"`)}${htmlButton('hide-post','Masquer',`data-post-id="${e(post.id)}"`)}${post.authorId===store.viewerId&&post.attachment?.type==='session'&&post.visibility!=='private'&&store.makeOwnPostPrivate?htmlButton('make-private','Rendre privée',`data-post-id="${e(post.id)}"`):''}${post.authorId===store.viewerId?htmlButton('delete-post','Supprimer ma publication',`data-post-id="${e(post.id)}"`):''}</div></details>`;
  const actions=`<div class="community-post-actions">${htmlButton('like',liked?'Ne plus aimer':'J’aime',`data-post-id="${e(post.id)}" aria-pressed="${liked}"`)}<span class="community-like-count">${post.likes.length} J’aime</span><a class="community-comment-link" href="/community/post/${encodeURIComponent(post.id)}">${post.comments.length} commentaire${post.comments.length===1?'':'s'}</a><button type="button" class="button button-subtle" data-community-action="share-post" data-post-id="${e(post.id)}">Partager la publication</button>${post.attachment?.type==='track'?`<button type="button" class="button button-subtle" data-community-action="share-track" data-post-id="${e(post.id)}">Partager la piste</button>`:''}</div>`;
  const commentBlock=detail?`<section class="community-comments"><h2>Commentaires <span>${post.comments.length}</span></h2>${comments?`<ul>${comments}</ul>`:EmptyState('Pas encore de commentaire','Les retours publiés apparaîtront ici.','users')}<form data-community-form="comment" data-post-id="${e(post.id)}"><label for="community-comment-${e(post.id)}">Ajouter un commentaire</label><textarea id="community-comment-${e(post.id)}" name="text" maxlength="600" required></textarea><button class="button button-gold" type="submit">Publier le commentaire</button></form></section>`:'';
- return `<article class="community-post-card" data-community-post="${e(post.id)}" data-visibility="${e(post.visibility)}"><header>${authorLabel}<div class="community-post-meta"><span>${e(typeLabels[post.type]||'Publication')}</span>${visibilityBadge(post.visibility)}<time datetime="${e(post.createdAt||'')}">${e(formatDate(post.createdAt))}</time></div>${menu}</header><div class="community-post-body">${body}</div>${actions}${commentBlock}</article>`;
+ return `<article class="community-post-card" data-community-post="${e(post.id)}" data-full-ids="${e(JSON.stringify((team.length?team:[post]).map(row=>row.id)))}" data-visibility="${e(post.visibility)}"><header>${authorLabel}<div class="community-post-meta"><span>${e(typeLabels[post.type]||'Publication')}</span>${visibilityBadge(post.visibility)}<time datetime="${e(post.createdAt||'')}">${e(formatDate(post.createdAt))}</time></div>${menu}</header><div class="community-post-body">${body}</div>${actions}${commentBlock}</article>`;
 }
 function relationActions(store,targetId){
  const relation=store.getRelation(targetId);if(relation.isSelf)return '';
@@ -219,20 +219,25 @@ function searchScreen({store,dogs,tracks,query}){
  return `<section class="community-page community-search-page" data-community-route="search"><a class="back-link" href="/community">← Communauté</a>${pageHeader('DÉCOUVERTE','Rechercher','Membres, chiens, disciplines, publications et pistes partagées.') }<form class="community-search-form" data-community-form="search"><label for="community-search-query">Rechercher dans Communauté</label><input id="community-search-query" type="search" name="q" value="${e(query)}" placeholder="Nom, chien, discipline, piste…"><button class="button community-contact-search-submit" type="submit">Rechercher</button></form><section class="community-search-results" aria-live="polite">${items||EmptyState(query?'Aucun résultat visible':'Lancez une recherche','Seuls les contenus visibles pour votre compte sont proposés.','search')}</section></section>`;
 }
 export function createFeedWindow(){
- let limit=4,more=null,observer=null;
+ let limit=5,more=null,observer=null,remote=null;
  function disconnect(){
   observer?.disconnect();
   observer=null;
-  more=null;
+  more=null;remote=null;
  }
  return {
-  reset(){disconnect();limit=4;},
-  start(cards,render){
+  reset(){disconnect();limit=5;},
+  start(cards,render,store){
    disconnect();
+   if(store.getFeedStatus?.().more&&store.loadMore){
+    remote=store.loadMore;
+    return cards.map(render).join('');
+   }
+   if(store.getFeedStatus?.().paged)return cards.map(render).join('');
    let index=Math.min(limit,cards.length);
    if(index<cards.length)more=()=>{
-    const batch=cards.slice(index,index+4).map(render).join('');
-    index+=4;
+    const batch=cards.slice(index,index+5).map(render).join('');
+    index+=5;
     limit=Math.max(limit,index);
     if(index>=cards.length)more=null;
     return batch;
@@ -240,16 +245,17 @@ export function createFeedWindow(){
    return cards.slice(0,index).map(render).join('');
   },
   mount(root,onAppend,Observer=globalThis.IntersectionObserver){
-   if(!root||!more){disconnect();return;}
+   if(!root||!root.lastElementChild||(!more&&!remote)){disconnect();return;}
    const append=()=>{
     root.insertAdjacentHTML('beforeend',more());
     onAppend(root);
    };
-   if(!Observer){while(more)append();return;}
+   if(!Observer){if(remote)remote();else while(more)append();return;}
    const watch=new Observer(entries=>{
-    if(observer!==watch||!root.isConnected||!more)return;
+    if(observer!==watch||!root.isConnected||(!more&&!remote))return;
     if(!entries.some(entry=>entry.isIntersecting&&entry.target===root.lastElementChild))return;
     watch.disconnect();
+    if(remote){const run=remote;remote=null;run();return;}
     append();
     if(more)watch.observe(root.lastElementChild);
     else disconnect();
@@ -261,7 +267,7 @@ export function createFeedWindow(){
 }
 function feedScreen(store,dogs,feedWindow){
  const card=({post,team})=>postCard(post,store,dogs,{team});
- const renderCards=cards=>feedWindow?feedWindow.start(cards,card):cards.map(card).join('');
+ const renderCards=cards=>feedWindow?feedWindow.start(cards,card,store):cards.map(card).join('');
  const posts=store.getFeed(),notifications=store.getNotifications(),isDemo=!store.getFriendshipStatus;
  if(!posts.length)feedWindow?.reset();
  const actions=`<nav class="community-header-actions" aria-label="Actions Communauté"><a class="button community-friends-entry" href="/community/contacts">${store.getFriendshipStatus?'Mes amis':'Contacts'} <span>${store.getContactRequests().contacts.length}</span></a><a class="button button-subtle" href="/community/profile/me">Mon profil</a><a class="button button-gold" href="/community/new">Publier une piste</a>${store.refreshFeed?htmlButton('refresh-feed','Actualiser'):''}</nav>`;
