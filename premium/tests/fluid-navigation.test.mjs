@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createCommunityFeed} from '../src/community-feed.mjs';
-import {CommunityScreen} from '../src/community-screen.mjs';
+import {CommunityScreen,createFeedWindow} from '../src/community-screen.mjs';
 import {syncIdentities} from '../src/field-identity.mjs';
 
 const post=id=>({id,authorId:'friend',text:'bonjour',visibility:'contacts',comments:[],likes:[],createdAt:'2026-09-10T12:00:00Z'});
@@ -40,4 +40,29 @@ test('Deux actualisations simultanées partagent la lecture des photos',async t=
  const client={auth:{getSession:async()=>{count++;return {data:null}}}};
  await Promise.all([syncIdentities(client,'me'),syncIdentities(client,'me',true)]);
  assert.equal(count,1);
+});
+test('Quatre publications au départ puis la suite dans l’ordre sans doublon',async()=>{
+ const feed=createCommunityFeed({baseStore,ownerId:'me',call:async()=>response(Array.from({length:11},(_,i)=>post(String(i))))});
+ const props={route:{type:'feed'},store:feed.store};
+ const win=createFeedWindow();
+ assert.match(CommunityScreen({...props,feedWindow:win}),/Chargement des publications/);
+ await feed.refresh();
+ const expected=CommunityScreen(props);
+ const first=CommunityScreen({...props,feedWindow:win});
+ assert.equal(first.match(/bonjour/g).length,4);
+ let extra='',next;
+ const root={isConnected:true,lastElementChild:{},insertAdjacentHTML(pos,html){extra+=html;this.lastElementChild={}}};
+ class Observer{
+  constructor(fn){this.fn=fn}
+  observe(target){next=()=>this.fn([{target,isIntersecting:true}])}
+  disconnect(){}
+ }
+ win.mount(root,()=>{},Observer);
+ const stale=next;next();stale();next();
+ assert.equal(first.replace(/<\/section><\/section>$/,extra+'</section></section>'),expected);
+ assert.equal(CommunityScreen({...props,feedWindow:win}),expected);
+ win.reset();
+ assert.equal(CommunityScreen({...props,feedWindow:win}),first);
+ win.mount(root,()=>{},Observer);
+ win.reset();extra='';next();assert.equal(extra,'');
 });
