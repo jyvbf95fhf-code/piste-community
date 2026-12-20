@@ -3,6 +3,7 @@ set -eu
 node scripts/check-retry-safety.mjs
 node --test \
   tests/web-push.test.mjs \
+  tests/admin-hub.test.mjs \
   tests/admin-mobile.test.mjs \
   tests/community-window.test.mjs \
   tests/fluid-navigation.test.mjs \
@@ -36,3 +37,5 @@ else
   rm -f carto/liberty.json
 fi
 node scripts/build-offline-assets.mjs
+
+if [ "${VERCEL_ENV:-}" = production ]; then rm -f admin-essai.html; fi
