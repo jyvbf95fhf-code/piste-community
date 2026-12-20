@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fieldRank,progress,rankTitle} from '../src/field-ranks.mjs';
-import {portrait,rankProgress,safePhoto} from '../src/field-identity.mjs';
+import {identityBadge,portrait,rankProgress,safePhoto} from '../src/field-identity.mjs';
 import handler from '../api/field-ranks.mjs';
 
 test('Progression indépendante des droits Premium',()=>{
@@ -42,4 +42,16 @@ test('Seuls le compte et ses amis ont un profil, seul le compte reçoit un total
  assert.equal(data.items.length,2);
  assert.equal(data.items.find(p=>p.id===me).count,2);
  assert.equal(data.items.find(p=>p.id===friend).count,undefined);
+});
+
+test('Créateur PISTE est distinct de Légende et exige un identifiant vérifié',()=>{
+ const p={id:'account',rank:6,creator:true};
+ const badge=identityBadge(p,p.id);
+ assert.equal(badge.title,'Créateur PISTE');
+ assert.match(badge.icon,/<svg /);
+ assert.equal(identityBadge(p,'').title,'Légende');
+ assert.equal(identityBadge(p,'other').title,'Légende');
+ assert.equal(identityBadge({...p,creator:false},p.id).title,'Légende');
+ assert.equal(fieldRank(10000,true),6);
+ assert.equal(identityBadge({...p,rank:0},p.id).title,'Créateur PISTE');
 });
