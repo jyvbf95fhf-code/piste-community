@@ -27,7 +27,7 @@ test('Code history pagination, single reveal and simulated copy',async()=>{
  const {admin,calls,store}=await setup();
  const route=resolveAdminRoute('/admin/codes?page=2&historyPage=1');
  admin.screen(route);await store.refresh('/admin/codes?page=2&historyPage=1');
- assert.equal(calls.at(-1).codesPage,2);assert.equal(calls.at(-1).codesHistoryPage,1);
+ assert.equal(calls.findLast(c=>c.operation==="admin-snapshot").codesPage,2);assert.equal(calls.findLast(c=>c.operation==="admin-snapshot").codesHistoryPage,1);
  assert.match(admin.screen(route),/name="duration"/);
  await admin.perform('create-code',{requestId:'test',duration:'1_month',confirmed:true,max_uses:1});
  assert.match(admin.screen(route),/SAMPLE-ONLY/);
