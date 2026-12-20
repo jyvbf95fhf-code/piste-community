@@ -24,6 +24,7 @@ self.addEventListener('fetch',event=>{
 });
 
 const PUSH_MESSAGES={
+ 'piste-update-terrain':'Tes idées sont en ligne ! Retrouve les nouveautés dans PISTE.',
  'piste-contact':'Vous avez reçu une demande de contact.',
  'piste-coaching':'Vous avez reçu une invitation Coaching.',
  'piste-coaching-pose-started':'La pose de la piste vient de commencer.',
