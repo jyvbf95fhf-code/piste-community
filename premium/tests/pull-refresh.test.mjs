@@ -62,3 +62,26 @@ test('Notifications : progression, seuil à 55 px, léger recul et annulation',a
  start();move(65);win.location.href='/live';await end();
  assert.equal(calls.length,1);events.touchcancel();
 });
+
+test('Geste en capture dès le départ, y compris pendant le rebond non annulable',async()=>{
+ const events={},hint={setAttribute(){},style:{setProperty(){}},dataset:{}};
+ const path='/community',calls=[];
+ const win={location:{href:path,pathname:path},scrollY:-5,innerWidth:390,addEventListener(){},navigator:{onLine:true}};
+ let visible=false;
+ const doc={createElement:()=>hint,body:{append(){}},querySelector:()=>null,
+  querySelectorAll:()=>[{getClientRects:()=>visible?[{}]:[],closest:()=>null}],
+  addEventListener:(k,fn,opts)=>{assert.equal(opts.capture,true);events[k]=fn},
+  removeEventListener:k=>delete events[k]};
+ const sync=attachPullRefresh({doc,win,enabled:()=>true,refresh:async p=>{calls.push(p)}});
+ const start=()=>events.touchstart({target:{closest:q=>q==='#app'},touches:[{clientX:150,clientY:100}]});
+ const move=(dx,dy)=>events.touchmove({touches:[{clientX:150+dx,clientY:100+dy}],cancelable:false});
+ assert.ok(events.touchmove);
+ start();move(6,1);move(5,25);
+ assert.equal(hint.hidden,false);assert.equal(hint.dataset.state,'pull');
+ move(10,65);assert.equal(hint.dataset.state,'ready');
+ await events.touchend({touches:[]});assert.deepEqual(calls,[path]);
+ visible=true;start();move(0,65);await events.touchend({touches:[]});
+ assert.equal(calls.length,1);
+ win.location.pathname='/coaching/session';sync();assert.equal(events.touchmove,undefined);
+ win.location.pathname='/profile/notifications';sync();assert.ok(events.touchmove);
+});
