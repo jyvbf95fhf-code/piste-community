@@ -149,7 +149,7 @@ import {LiveScreen,LiveDetailScreen} from './live-screen.mjs';
 import {NotificationsScreen,NotificationPreferencesScreen} from './notifications-screen.mjs';
 import {authorizedCoachingContacts,coachingDraftWithContacts,ensureCoachingContactParticipant} from './community-coaching-contacts.mjs';
 import {resolveCommunityRoute} from './community-routes.mjs';
-import {CommunityScreen,createFeedWindow} from './community-screen.mjs';
+import {CommunityScreen,createFeedWindow,sharedCoachingCards} from './community-screen.mjs';
 import {createCommunityController} from './community-controller.mjs';
 import {accountCommunitySourceOptions,communitySourceOptions as buildCommunitySourceOptions} from './community-sources.mjs';
 import {createJumolfStore} from './jumolf-store.mjs';
@@ -394,11 +394,11 @@ function reconcileCommunityFriendships(route){
  const owner=auth.assurance==='supabase-auth'?currentUser?.user_id:null;
  if(owner!==communityOwnerId){feedWindow.reset();communityAutoPublication?.dispose();communityAutoPublication=null;persistentFeed?.dispose();persistentFeed=null;communityFeedEntry='';persistentCommunity?.dispose();persistentCommunity=null;communityOwnerId=owner;communityEntryKey='';
   if(owner)persistentCommunity=createCommunityFriendships({baseStore:communityStore,ownerId:owner,ownerName:currentUser.name,getOwnerId:()=>auth.getSession().user?.user_id,call:body=>accountApi.call(body),onChange:()=>{updateNotificationBadge();if(location.pathname.startsWith('/community')||location.pathname==='/notifications')scheduleCommunityRender(owner);},afterRemove:afterCommunityContactRemoval,getLivePermission:id=>communityLiveBinding(id)?.enabled===true,setLivePermission:setCommunityLivePermission});
-  if(owner)persistentFeed=createCommunityFeed({baseStore:persistentCommunity.store,ownerId:owner,getOwnerId:()=>auth.getSession().user?.user_id,call:body=>accountApi.call(body),getActivePostId:()=>{
+  if(owner)persistentFeed=createCommunityFeed({baseStore:persistentCommunity.store,ownerId:owner,paged:true,wide:()=>/^\/community\/(profile|search)(\/|$)/.test(location.pathname),getOwnerId:()=>auth.getSession().user?.user_id,call:body=>accountApi.callForOwner(owner,body),getActivePostId:()=>{
    const target=location.pathname.startsWith('/community/')&&resolveCommunityRoute(location.pathname);
    return target?.type==='post'?target.id:null;
   },onChange:()=>{if(location.pathname.startsWith('/community'))scheduleCommunityRender(owner);}});
-  if(owner)communityAutoPublication=createCommunityAutoPublication({ownerId:owner,getOwnerId:()=>auth.getSession().user?.user_id,storage,call:body=>accountApi.call(body),onPublished:()=>{if(location.pathname.startsWith('/community'))void persistentFeed?.refresh().catch(()=>{});}});
+  if(owner)communityAutoPublication=createCommunityAutoPublication({ownerId:owner,getOwnerId:()=>auth.getSession().user?.user_id,storage,call:body=>accountApi.callForOwner(owner,{...body,ackOnly:true}),onPublished:()=>{if(location.pathname.startsWith('/community'))void persistentFeed?.refresh().catch(()=>{});}});
   communityController=makeCommunityController();
  }
  const feedKey=route.startsWith('/community')?route+location.search:'';if(persistentFeed&&feedKey&&feedKey!==communityFeedEntry){const target=resolveCommunityRoute(route);communityFeedEntry=feedKey;void persistentFeed.refresh(target?.type==='post'?{postId:target.id}:{}).catch(()=>{});}else communityFeedEntry=feedKey;
@@ -1334,8 +1334,15 @@ function render(focus=false) {
    const old=pool.get(next.dataset.communityMap)?.shift();
    if(old)next.replaceWith(old);
   }
- }for(const row of oldForms){const next=[...newCommunity.querySelectorAll('[data-community-form]')].find(f=>f.dataset.communityForm===row.kind&&f.dataset.postId===row.postId);if(!next)continue;if(row.kind==='post-create'&&(row.sourceType!==next.dataset.sourceType||row.sourceId!==next.dataset.sourceId))communityController.dispatch('cancel-post');for(const field of next.elements){if(field.name==='shareFields'&&(row.sourceType!==next.dataset.sourceType||row.sourceId!==next.dataset.sourceId))continue;const value=row.values.find(v=>v.name===field.name&&(!['checkbox','radio'].includes(field.type)||v.value===field.value));if(value){field.value=value.value;if(['checkbox','radio'].includes(field.type))field.checked=value.checked;}}const oldDialog=row.form.querySelector('dialog[open]');if(oldDialog&&row.sourceType===next.dataset.sourceType&&row.sourceId===next.dataset.sourceId){const nextDialog=next.querySelector('dialog');oldDialog.close();nextDialog?.replaceWith(oldDialog);oldDialog.showModal();}}}mountCommunityMaps();
- feedWindow.mount(newCommunity?.querySelector('.community-feed'),root=>mountCommunityMaps(root));
+ }for(const row of oldForms){const next=[...newCommunity.querySelectorAll('[data-community-form]')].find(f=>f.dataset.communityForm===row.kind&&f.dataset.postId===row.postId);if(!next)continue;if(row.kind==='post-create'&&(row.sourceType!==next.dataset.sourceType||row.sourceId!==next.dataset.sourceId))communityController.dispatch('cancel-post');for(const field of next.elements){if(field.name==='shareFields'&&(row.sourceType!==next.dataset.sourceType||row.sourceId!==next.dataset.sourceId))continue;const value=row.values.find(v=>v.name===field.name&&(!['checkbox','radio'].includes(field.type)||v.value===field.value));if(value){field.value=value.value;if(['checkbox','radio'].includes(field.type))field.checked=value.checked;}}const oldDialog=row.form.querySelector('dialog[open]');if(oldDialog&&row.sourceType===next.dataset.sourceType&&row.sourceId===next.dataset.sourceId){const nextDialog=next.querySelector('dialog');oldDialog.close();nextDialog?.replaceWith(oldDialog);oldDialog.showModal();}}}const fullMap=persistentFeed?async ids=>{
+  const instance=persistentFeed;
+  const posts=await Promise.all(ids.map(id=>instance.store.fullPost(id)));
+  if(instance!==persistentFeed||posts.some(p=>!p))return null;
+  const cards=sharedCoachingCards(posts);
+  return cards.length===1?cards[0].post.attachment?.fields?.map:null;
+ }:null;
+ mountCommunityMaps(document,{fullMap});
+ feedWindow.mount(newCommunity?.querySelector('.community-feed'),root=>mountCommunityMaps(root,{fullMap}));
  if(openContact&&newCommunity?.dataset.profileId===openContact){
   const settings=newCommunity.querySelector('.community-profile-settings');
   if(settings)settings.open=true;
