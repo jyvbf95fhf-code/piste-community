@@ -374,11 +374,23 @@ function afterCommunityContactRemoval(userId){
  opsLiveBindings.set(binding.alias,binding.userId,false);
  return opsLiveRemote.setHabitual(binding.userId,false).then(()=>opsLiveRemote.refresh()).catch(()=>Toast('Retrait Live en attente de reconnexion.'));
 }
+let communityFrame=null,feedReturn=null;
+function scheduleCommunityRender(owner){
+ if(communityFrame!==null)return;
+ const path=location.href;
+ communityFrame=requestAnimationFrame(()=>{
+  communityFrame=null;
+  if(location.href===path&&auth.getSession().user?.user_id===owner)render();
+ });
+}
 function reconcileCommunityFriendships(route){
  const owner=auth.assurance==='supabase-auth'?currentUser?.user_id:null;
  if(owner!==communityOwnerId){communityAutoPublication?.dispose();communityAutoPublication=null;persistentFeed?.dispose();persistentFeed=null;communityFeedEntry='';persistentCommunity?.dispose();persistentCommunity=null;communityOwnerId=owner;communityEntryKey='';
-  if(owner)persistentCommunity=createCommunityFriendships({baseStore:communityStore,ownerId:owner,ownerName:currentUser.name,getOwnerId:()=>auth.getSession().user?.user_id,call:body=>accountApi.call(body),onChange:()=>{updateNotificationBadge();if(location.pathname.startsWith('/community')||location.pathname==='/notifications')render();},afterRemove:afterCommunityContactRemoval,getLivePermission:id=>communityLiveBinding(id)?.enabled===true,setLivePermission:setCommunityLivePermission});
-  if(owner)persistentFeed=createCommunityFeed({baseStore:persistentCommunity.store,ownerId:owner,getOwnerId:()=>auth.getSession().user?.user_id,call:body=>accountApi.call(body),onChange:()=>{if(location.pathname.startsWith('/community'))render();}});
+  if(owner)persistentCommunity=createCommunityFriendships({baseStore:communityStore,ownerId:owner,ownerName:currentUser.name,getOwnerId:()=>auth.getSession().user?.user_id,call:body=>accountApi.call(body),onChange:()=>{updateNotificationBadge();if(location.pathname.startsWith('/community')||location.pathname==='/notifications')scheduleCommunityRender(owner);},afterRemove:afterCommunityContactRemoval,getLivePermission:id=>communityLiveBinding(id)?.enabled===true,setLivePermission:setCommunityLivePermission});
+  if(owner)persistentFeed=createCommunityFeed({baseStore:persistentCommunity.store,ownerId:owner,getOwnerId:()=>auth.getSession().user?.user_id,call:body=>accountApi.call(body),getActivePostId:()=>{
+   const target=location.pathname.startsWith('/community/')&&resolveCommunityRoute(location.pathname);
+   return target?.type==='post'?target.id:null;
+  },onChange:()=>{if(location.pathname.startsWith('/community'))scheduleCommunityRender(owner);}});
   if(owner)communityAutoPublication=createCommunityAutoPublication({ownerId:owner,getOwnerId:()=>auth.getSession().user?.user_id,storage,call:body=>accountApi.call(body),onPublished:()=>{if(location.pathname.startsWith('/community'))void persistentFeed?.refresh().catch(()=>{});}});
   communityController=makeCommunityController();
  }
@@ -1080,7 +1092,7 @@ function communitySourceFromLocation(){
 }
 function renderCommunity(route){
  if(route.type==='profile'&&route.id==='self'&&persistentFeed)route={...route,id:communityOwnerId};
- const content=CommunityScreen({route,store:communityViewStore(),dogs:dogsStore.list(),tracks:trackListView(trackLibrary.list(),sessionCatalog.list(),sharedIndex?.list()||[]),source:route.type==='new'?communitySourceFromLocation():null,sourceOptions:communitySourceOptions(),query:new URLSearchParams(location.search).get('q')||'',shareMode:new URLSearchParams(location.search).get('share')||'post'});
+ const content=CommunityScreen({route,store:communityViewStore(),dogs:route.type==='contacts'?[]:dogsStore.list(),tracks:route.type==='search'?trackListView(trackLibrary.list(),sessionCatalog.list(),sharedIndex?.list()||[]):[],source:route.type==='new'?communitySourceFromLocation():null,sourceOptions:route.type==='new'?communitySourceOptions():[],query:new URLSearchParams(location.search).get('q')||'',shareMode:new URLSearchParams(location.search).get('share')||'post'});
  if(route.type!=='profile'||!opsLiveRemote||persistentCommunity||!communityStore.getContacts().some(c=>c.id===route.id))return content;
  void opsLiveRemote.loadDirectory().catch(()=>{});const binding=opsLiveBindings.get(route.id);
  return content+`<section class="card"><h2>Compte Live OPS</h2><p>Associez explicitement ce contact à son compte PISTE. Son nom seul ne donne aucun accès distant.</p><form data-ops-account-link="${escapeHTML(route.id)}"><label>Compte réel<select name="userId" required><option value="">Choisir le compte du contact</option>${opsLiveRemote.view().directory.map(p=>`<option value="${escapeHTML(p.id)}" ${binding?.userId===p.id?'selected':''}>${escapeHTML(p.display_name)} · ${escapeHTML(p.id)}</option>`).join('')}</select></label><button class="button button-dark">Associer ce compte et appliquer l’autorisation Live</button></form></section>`;
@@ -1177,6 +1189,7 @@ function exportPanelForRoute(route){
 }
 const retainArchiveRender=createArchiveRenderGuard();
 function render(focus=false) {
+ if(communityFrame!==null){cancelAnimationFrame(communityFrame);communityFrame=null;}
  if(!focus&&location.pathname==='/profile/account'&&profileOwnerId&&profileOwnerId===auth.getSession().user?.user_id&&document.querySelector('form[data-profile-form="account"][data-sync-dirty="true"]'))return;
  const resumeMenuWasOpen=!focus&&document.querySelector('[data-session-resume-more]')?.open===true;
  const missionPanelWasOpen=document.querySelector('[data-mission-panel]')?.open===true,missionSections=[...document.querySelectorAll('[data-mission-section]')].map(el=>[el.dataset.missionSection,el.open]),missionScroll=document.querySelector('.mission-panel-content')?.scrollTop||0;
@@ -1279,6 +1292,11 @@ function render(focus=false) {
  }
  const oldCommunity=document.querySelector('[data-community-route]'),sameCommunity=oldCommunity&&oldCommunity.dataset.communityPath===location.pathname&&oldCommunity.dataset.communityOwner===(communityOwnerId||'demo');
  // Preserve only disclosure state, never a permission value from the previous DOM.
+ const detailRoute=/^\/community\/(post|profile)\//.test(location.pathname);
+ const returning=location.pathname==='/community'&&feedReturn?.owner===communityOwnerId&&oldCommunity?.dataset.communityPath!=='/community'?feedReturn.y:0;
+ if(detailRoute&&oldCommunity?.dataset.communityPath==='/community'&&oldCommunity.dataset.communityOwner===communityOwnerId){
+  feedReturn={owner:communityOwnerId,y:window.scrollY};
+ }else if(!detailRoute||feedReturn?.owner!==communityOwnerId)feedReturn=null;
  const openContact=sameCommunity&&oldCommunity.querySelector('.community-profile-settings[open]')?oldCommunity.dataset.profileId:null;
  const oldMaps=sameCommunity?[...oldCommunity.querySelectorAll('[data-community-map]')]:[];
  const oldForms=sameCommunity?[...oldCommunity.querySelectorAll('[data-community-form]')].map(form=>({sourceType:form.dataset.sourceType,sourceId:form.dataset.sourceId,kind:form.dataset.communityForm,postId:form.dataset.postId,form,values:[...form.elements].filter(f=>f.name).map(f=>({name:f.name,value:f.value,checked:f.checked}))})):[];
@@ -1289,7 +1307,18 @@ function render(focus=false) {
  showOpsConnectivity();
  reconcileOpsTeamChat(videoOwner);
  syncPushDeviceStatus();
- const newCommunity=document.querySelector('[data-community-route]');if(newCommunity){newCommunity.dataset.communityPath=location.pathname;newCommunity.dataset.communityOwner=communityOwnerId||'demo';for(const old of oldMaps){const next=[...newCommunity.querySelectorAll('[data-community-map]')].find(el=>el.dataset.communityMap===old.dataset.communityMap);if(next)next.replaceWith(old);}for(const row of oldForms){const next=[...newCommunity.querySelectorAll('[data-community-form]')].find(f=>f.dataset.communityForm===row.kind&&f.dataset.postId===row.postId);if(!next)continue;if(row.kind==='post-create'&&(row.sourceType!==next.dataset.sourceType||row.sourceId!==next.dataset.sourceId))communityController.dispatch('cancel-post');for(const field of next.elements){if(field.name==='shareFields'&&(row.sourceType!==next.dataset.sourceType||row.sourceId!==next.dataset.sourceId))continue;const value=row.values.find(v=>v.name===field.name&&(!['checkbox','radio'].includes(field.type)||v.value===field.value));if(value){field.value=value.value;if(['checkbox','radio'].includes(field.type))field.checked=value.checked;}}const oldDialog=row.form.querySelector('dialog[open]');if(oldDialog&&row.sourceType===next.dataset.sourceType&&row.sourceId===next.dataset.sourceId){const nextDialog=next.querySelector('dialog');oldDialog.close();nextDialog?.replaceWith(oldDialog);oldDialog.showModal();}}}mountCommunityMaps();
+ const newCommunity=document.querySelector('[data-community-route]');if(newCommunity){newCommunity.dataset.communityPath=location.pathname;newCommunity.dataset.communityOwner=communityOwnerId||'demo';if(oldMaps.length){
+  const pool=new Map();
+  for(const old of oldMaps){
+   const key=old.dataset.communityMap;
+   if(!pool.has(key))pool.set(key,[]);
+   pool.get(key).push(old);
+  }
+  for(const next of newCommunity.querySelectorAll('[data-community-map]')){
+   const old=pool.get(next.dataset.communityMap)?.shift();
+   if(old)next.replaceWith(old);
+  }
+ }for(const row of oldForms){const next=[...newCommunity.querySelectorAll('[data-community-form]')].find(f=>f.dataset.communityForm===row.kind&&f.dataset.postId===row.postId);if(!next)continue;if(row.kind==='post-create'&&(row.sourceType!==next.dataset.sourceType||row.sourceId!==next.dataset.sourceId))communityController.dispatch('cancel-post');for(const field of next.elements){if(field.name==='shareFields'&&(row.sourceType!==next.dataset.sourceType||row.sourceId!==next.dataset.sourceId))continue;const value=row.values.find(v=>v.name===field.name&&(!['checkbox','radio'].includes(field.type)||v.value===field.value));if(value){field.value=value.value;if(['checkbox','radio'].includes(field.type))field.checked=value.checked;}}const oldDialog=row.form.querySelector('dialog[open]');if(oldDialog&&row.sourceType===next.dataset.sourceType&&row.sourceId===next.dataset.sourceId){const nextDialog=next.querySelector('dialog');oldDialog.close();nextDialog?.replaceWith(oldDialog);oldDialog.showModal();}}}mountCommunityMaps();
  if(openContact&&newCommunity?.dataset.profileId===openContact){
   const settings=newCommunity.querySelector('.community-profile-settings');
   if(settings)settings.open=true;
@@ -1368,7 +1397,7 @@ function render(focus=false) {
  window.__PISTE_PROTOTYPE__=debugSnapshot(route);
  appNavigation.syncHeight();
  updateAccountSyncUi();accountAuto?.schedule();
- if(focus) { window.scrollTo(0,0); document.querySelector('main').focus({preventScroll:true}); }
+ if(focus) { window.scrollTo(0,returning); document.querySelector('main').focus({preventScroll:true}); }
 }
 function renderDogs(route) {
  if(route.type==='list')return DogsListScreen(accountDogs(),{realMode:auth.assurance==='supabase-auth',primaryDogId:defaultTrackingDog()?.id,mileageTotals:auth.assurance==='supabase-auth'?dogMileageTotals(accountDogs(),jumolfRawSources()):null});
@@ -2593,9 +2622,11 @@ attachPullRefresh({
    }));
   }else if(['/','/live','/notifications'].includes(path))requests.push(tickFriendshipNotifications(true));
   if(path.startsWith('/profile')||path.startsWith('/community')||path==='/live'||path==='/notifications'||path==='/'){
-   requests.push(syncIdentities(accountClient,id,true).then(p=>{
+   const portraits=syncIdentities(accountClient,id,true).then(p=>{
     if(p?.id===id&&stillHere())auth.setVerifiedProfilePhoto(id,p.photo);
-   }));
+   });
+   if(path.startsWith('/profile'))requests.push(portraits);
+   else void portraits.catch(()=>{});
   }
   const results=await Promise.allSettled(requests);
   if(!stillHere())return;
