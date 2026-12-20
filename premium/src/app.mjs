@@ -1,3 +1,4 @@
+import {bindHub} from './admin-hub-ui.mjs';
 import {attachPullRefresh,refreshPage,pagePath,finishedSession,checkSync,pullButtons} from './pull-refresh.mjs';
 import {syncIdentities,updateProfilePortrait} from './field-identity.mjs';
 import {captureReview,mountReview,saveLocalReview,finishReview} from './ops-review.mjs';
@@ -5,7 +6,7 @@ import {currentAttempt} from './ops-departures.mjs';
 import {mountOpsTeamChat,OpsTeamChatSlot} from './ops-team-chat.mjs';
 import {createCoachingGuestDemoControls} from './coaching-guest-demo-controls.mjs';
 import {mountFieldMedia} from './field-media.mjs';
-import {liveCameraTrack,syncCoachingVideo} from './coaching-video-pilot.mjs';
+import {broadcastingCamera,liveCameraTrack,syncCoachingVideo} from './coaching-video-pilot.mjs';
 import {retainLiveScreen} from './live-render.mjs';
 import {mountScientificMap} from './scientific-session-map.mjs';
 import {hasLivePremium,LivePremiumGate} from './live-premium.mjs';
@@ -357,6 +358,19 @@ function syncJumolfVerifiedEntitlement(){
  else if(JSON.stringify(jumolfStore.snapshot().entitlement_record)!==JSON.stringify(record))jumolfStore.setEntitlementRecord(record);
 }
 const dataExportController=createDataExportController({call:body=>accountApi.call(body),getUser:()=>auth.getSession().user,getConsents:()=>jumolfStore.snapshot().consents});
+if(adminStore.real){
+ bindHub(adminStore);
+ let sendingPulse=false;
+ const pulse=async()=>{
+  if(document.hidden||!currentUser?.user_id||!navigator.onLine||sendingPulse)return;
+  sendingPulse=true;
+  try{await accountApi.callForOwner(currentUser.user_id,{operation:'admin-heartbeat',camera:broadcastingCamera()});}
+  catch{}finally{sendingPulse=false;}
+ };
+ if(location.hostname==='piste-community-v2-premium.vercel.app'){
+  setInterval(pulse,60000);document.addEventListener('visibilitychange',pulse);void pulse();
+ }
+}
 const adminController=createAdminController({store:adminStore,actor:()=>currentUser,navigate:path=>{history.pushState({},'',path);render(true);},render:()=>render(),toast:Toast,confirm:message=>window.confirm(message)});
 const jumolfAccess=()=>{const state=jumolfStore.snapshot(),r=auth.assurance==='supabase-auth'?currentUser?.jumolf_entitlement:null;return resolveJumolfAccess(auth.assurance==='supabase-auth'?{...state,jumolf_entitlement:r?.entitlement||'none',entitlement_record:r||{entitlement:'none'}}:state);};
 configureFieldAtlas(()=>hasLivePremium(jumolfAccess()));
