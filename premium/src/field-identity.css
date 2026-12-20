@@ -93,3 +93,51 @@
 #app .header-actions a.avatar:has(.pc-creator){overflow:visible;background:none;border:0;padding:0}
 #app .header-actions a.avatar:has(.pc-creator)::after{display:none}
 .pc-header.pc-creator{--size:41px}
+
+#app .account-editor{max-width:570px;grid-template-columns:minmax(0,1fr);gap:13px;padding-bottom:calc(100px + env(safe-area-inset-bottom,0px))}
+#app .account-editor>header{display:flex;align-items:center;gap:14px}
+#app .account-editor h1{font-size:23px;margin:0;letter-spacing:-.03em}
+#app .account-editor .profile-back{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;border:1px solid #ffffff26;background:#102338de;color:#e3f6fd;font:30px/1 system-ui;text-decoration:none;margin:0;padding:0 0 5px}
+#app .account-editor .profile-panel{display:block;min-width:0;background:linear-gradient(135deg,#19374aec,#0c1c2ff7 75%);box-shadow:0 10px 24px #040d1526;border-radius:22px;border:1px solid #cfe7ff29;padding:18px}
+#app .account-editor .profile-form{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+#app .account-editor .profile-account-hero{display:flex;align-items:center;gap:18px;padding:3px 0 6px}
+#app .account-editor .profile-account-hero h2{overflow-wrap:anywhere;font-size:21px;margin:0 0 4px;line-height:1.18}
+#app .account-editor .profile-account-hero p{margin:4px 0 0;font-size:13px}
+#app .account-editor .pc-lg{--size:78px;grid-template:100% / 100%}
+#app .account-editor .pc-picture-target{flex:none;cursor:pointer}
+#app .account-editor .pc-photo-actions{display:flex;gap:9px}
+#app .account-editor .pc-photo-actions label{position:relative;display:flex;align-items:center;justify-content:center;min-height:47px;font-size:14px;font-weight:650;line-height:1.2;padding:6px 12px;border-radius:14px;cursor:pointer;overflow:hidden;text-align:center}
+#app .account-editor .pc-choose{flex:1;background:#183f4e;color:#a8f4e4;border:1px solid #73d5c255}
+#app .account-editor .pc-choose svg{flex:none;width:20px;height:20px}
+#app .account-editor .pc-remove{border:1px solid #f3a5a445;color:#ffbbb5;background:#40293366}
+#app .account-editor .pc-remove:has(:checked){background:#853c45;color:white}
+#app .account-editor .pc-remove:has(:checked) span:before{content:'✓ '}
+#app .account-editor .pc-photo-actions input{position:absolute;inset:0;opacity:0;width:100%;height:100%;padding:0;margin:0;cursor:pointer}
+#app .account-editor .pc-photo-actions label:focus-within{outline:2px solid #79ded1;outline-offset:3px}
+#app .account-editor .profile-form>small{font-size:12px;color:#b1c8d6}
+#app .account-editor .profile-form>label{font-size:14px}
+#app .account-editor :is(input[name=displayName],select){box-sizing:border-box;font:500 16px system-ui;width:100%;min-height:48px;color:white;background:#091b2b;border:1px solid #cfe7ff33;border-radius:12px;padding:10px 12px}
+#app .account-editor [role=status]{font-size:14px;line-height:1.4;margin:0;color:#ffdf9a}
+#app .account-editor [role=status]:empty{display:none}
+#app .account-editor button[type=submit]{width:100%;min-height:49px;scroll-margin-bottom:130px;border-radius:15px}
+#app .account-editor button:disabled{opacity:.6}
+#app .account-editor details.pc-settings{padding:0 17px}
+#app .account-editor form details.pc-settings{padding:0;border-top:1px solid #b0d5df29}
+#app .account-editor .pc-settings summary{min-height:52px;display:flex;align-items:center;justify-content:space-between;font-size:15px;font-weight:600;list-style:none;cursor:pointer}
+#app .account-editor .pc-settings summary::-webkit-details-marker{display:none}
+#app .account-editor .pc-settings summary:after{content:'';width:8px;height:8px;border:solid #a6d8dd;border-width:0 2px 2px 0;transform:rotate(45deg);margin-right:4px}
+#app .account-editor .pc-settings[open] summary:after{transform:rotate(225deg)}
+#app .account-editor dl{margin:0 0 18px}
+#app .account-editor dt{font-size:12px;color:#9ebccb;margin-top:12px}
+#app .account-editor dd{margin:3px 0;font-size:15px;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+#app .account-editor [data-action=logout]{color:#ffcec6;background:#102136ef;min-height:48px}
+
+.piste-pull[hidden]{display:none}
+.piste-pull{position:fixed;top:calc(env(safe-area-inset-top,0px) + 10px);left:50%;transform:translate(-50%,var(--pull-offset,0));z-index:10100;pointer-events:none;display:flex;align-items:center;gap:10px;padding:12px 17px;border-radius:26px;white-space:nowrap;box-shadow:0 6px 24px #020e1c66;color:#ecf8ff;background:#0c2438f7;border:1px solid #93d6dc55;font:600 14px/1.35 system-ui}
+.piste-pull:before{content:'↓';color:#87ead7;font-size:19px;line-height:1;transition:transform .15s}
+.piste-pull[data-state=ready]:before{transform:rotate(180deg)}
+.piste-pull[data-state=busy]:before{content:'';width:14px;height:14px;border:2px solid #8ce2d658;border-top-color:#80f2df;border-radius:50%;animation:piste-spin .8s linear infinite}
+.piste-pull[data-state=done]:before{content:'✓'}
+.piste-pull[data-state=failed]:before{content:'!';color:#ffdc95}
+@keyframes piste-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.piste-pull:before{transition:none;animation:none!important}}

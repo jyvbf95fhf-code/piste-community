@@ -1,4 +1,5 @@
-import {syncIdentities} from './field-identity.mjs';
+import {attachPullRefresh} from './pull-refresh.mjs';
+import {syncIdentities,updateProfilePortrait} from './field-identity.mjs';
 import {captureReview,mountReview,saveLocalReview,finishReview} from './ops-review.mjs';
 import {currentAttempt} from './ops-departures.mjs';
 import {mountOpsTeamChat,OpsTeamChatSlot} from './ops-team-chat.mjs';
@@ -251,7 +252,7 @@ function refreshSharedCatalog(force=false){
  if(!force&&Date.now()-last<15000)return;
  sharedAttempt=Date.now();void coachingInvitations?.refresh();
  const index=sharedIndex,generation=pisteHistoryGeneration;
- void index.refresh(async()=>{
+ return index.refresh(async()=>{
   if(!full)return (await accountApi.call({operation:'list'})).sessions;
   pisteHistoryReadAt=Date.now();const result=await pisteHistory.catalogue();
   if(sharedIndex!==index||auth.getSession().user?.user_id!==index.ownerId||pisteHistoryGeneration!==generation)return index.list();
@@ -533,10 +534,12 @@ function renderPisteNotifications(){
 let profileOwnerId=currentUser?.user_id||null;
 let profileStore=createProfileStore({}, {ownerId:profileOwnerId,storage});
 const profileCommunityStore=()=>auth.assurance==='supabase-auth'?persistentCommunity?.store:communityStore;
-const makeProfileController=()=>createProfileController({store:profileStore,savePhoto:async photo=>{
+const makeProfileController=()=>createProfileController({store:profileStore,ownerId:profileOwnerId,onSaved:message=>Toast(message),savePhoto:async (photo,expectedOwner)=>{
  const ownerId=auth.getSession().user?.user_id;
- if(!ownerId)throw Error('Connexion requise.');
+ if(!ownerId||ownerId!==expectedOwner)throw Error('Compte modifié. Reconnecte-toi.');
  const saved=await accountApi.call({operation:'profile-photo-save',photo});
+ if(auth.getSession().user?.user_id!==ownerId||saved.profilePhoto!==photo)throw Error('La mise à jour de la photo reste à confirmer.');
+ updateProfilePortrait(ownerId,photo);
  auth.setVerifiedProfilePhoto(ownerId,saved.profilePhoto);
 },communityStore:{viewerId:communityStore.viewerId,updateOwnProfile:patch=>(profileCommunityStore()||communityStore).updateOwnProfile(patch)},getDogs:()=>accountDogs(),notificationStore:communityStore.getNotificationStore(),navigate:path=>{history.pushState({},'',path);render(true);},render:()=>render()});
 let profileController=makeProfileController();
@@ -1174,6 +1177,7 @@ function exportPanelForRoute(route){
 }
 const retainArchiveRender=createArchiveRenderGuard();
 function render(focus=false) {
+ if(!focus&&location.pathname==='/profile/account'&&profileOwnerId&&profileOwnerId===auth.getSession().user?.user_id&&document.querySelector('form[data-profile-form="account"][data-sync-dirty="true"]'))return;
  const resumeMenuWasOpen=!focus&&document.querySelector('[data-session-resume-more]')?.open===true;
  const missionPanelWasOpen=document.querySelector('[data-mission-panel]')?.open===true,missionSections=[...document.querySelectorAll('[data-mission-section]')].map(el=>[el.dataset.missionSection,el.open]),missionScroll=document.querySelector('.mission-panel-content')?.scrollTop||0;
  missionMount?.dispose();missionMount=null;missionController.reconcile();
@@ -2564,3 +2568,38 @@ document.addEventListener('input',event=>{const form=event.target.closest('[data
 window.addEventListener('online',()=>{void communityAutoPublication?.retry();});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')void communityAutoPublication?.retry();});
 
+
+attachPullRefresh({
+ enabled:()=>auth.assurance==='supabase-auth'&&!!currentUser?.user_id&&!pisteBusy&&
+  !opsGps.view().running&&!tracerGps.view().running&&!driverGps.view().running,
+ async refresh(path){
+  const id=currentUser.user_id,url=location.href;
+  const stillHere=()=>location.href===url&&auth.getSession().user?.user_id===id&&!document.querySelector('[data-sync-dirty="true"],dialog[open],[data-gps-live]');
+  const requests=[];
+  if(['/','/live','/notifications'].includes(path)){
+   requests.push(tickFriendLive(true),opsLiveRemote?.refresh({auxiliaryInterval:0}),loadAccountNotices(id));
+   if(path!=='/')requests.push(coachingInvitations?.refresh());
+  }
+  if(['/','/tracks','/sessions','/statistics','/dogs'].includes(path)){
+   requests.push(refreshSharedCatalog(true));
+   if(path!=='/')requests.push(accountAuto?.cycle({forcePull:true}));
+  }
+  if(path.startsWith('/community')){
+   const target=resolveCommunityRoute(path);
+   requests.push(persistentFeed?.refresh(target?.type==='post'?{postId:target.id}:{}));
+   const instance=persistentCommunity;
+   requests.push(instance?.refresh({navigation:path}).then(()=>{
+    if(stillHere()&&instance===persistentCommunity&&target?.type==='profile'&&target.id!=='self'&&target.id!==id)return instance.store.resolveProfile(target.id);
+   }));
+  }else if(['/','/live','/notifications'].includes(path))requests.push(tickFriendshipNotifications(true));
+  if(path.startsWith('/profile')||path.startsWith('/community')||path==='/live'||path==='/notifications'||path==='/'){
+   requests.push(syncIdentities(accountClient,id,true).then(p=>{
+    if(p?.id===id&&stillHere())auth.setVerifiedProfilePhoto(id,p.photo);
+   }));
+  }
+  const results=await Promise.allSettled(requests);
+  if(!stillHere())return;
+  render();
+  if(results.some(r=>r.status==='rejected'))throw Error('Actualisation incomplète');
+ }
+});

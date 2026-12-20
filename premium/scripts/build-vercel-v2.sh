@@ -2,6 +2,8 @@
 set -eu
 node scripts/check-retry-safety.mjs
 node --test \
+  tests/pull-refresh.test.mjs \
+  tests/profile-photo-ui.test.mjs \
   tests/field-ranks.test.mjs \
   tests/terrain-trial.test.mjs \
   tests/ops-departures.test.mjs \
