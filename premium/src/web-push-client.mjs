@@ -15,14 +15,60 @@ async function ready(sw){
   timer=setTimeout(()=>reject(Error('Installation en cours. Rechargez PISTE puis réessayez.')),12000);
  })])}finally{clearTimeout(timer)}
 }
+// Only the account that registered an endpoint can remove it remotely.
+const retiredKey=id=>'piste-v2-push-retired:'+id;
+function retired(storage,id){
+ try{
+  const list=JSON.parse(storage.getItem(retiredKey(id))||'[]');
+  return Array.isArray(list)?list.filter(x=>typeof x==='string').slice(-5):[];
+ }catch{return []}
+}
+function retire(storage,record){
+ if(!record?.ownerId||!record.endpoint)return;
+ try{
+  const list=retired(storage,record.ownerId).filter(x=>x!==record.endpoint);
+  storage.setItem(retiredKey(record.ownerId),JSON.stringify([...list,record.endpoint].slice(-5)));
+ }catch{}
+}
+function forgetRetired(storage,id,endpoint){
+ const list=retired(storage,id);
+ if(!list.includes(endpoint))return;
+ const pending=list.filter(x=>x!==endpoint);
+ if(pending.length)storage.setItem(retiredKey(id),JSON.stringify(pending));
+ else storage.removeItem(retiredKey(id));
+}
+async function drain(storage,id,getOwnerId,call){
+ const list=retired(storage,id);
+ for(const endpoint of list){
+  if(getOwnerId()!==id)return;
+  try{
+   const result=await call({operation:'push-unsubscribe',endpoint});
+   if(result?.subscribed!==false||getOwnerId()!==id)continue;
+   forgetRetired(storage,id,endpoint);
+  }catch{return}
+ }
+}
+export async function leavePushAccount({ownerId,getOwnerId,call,navigator=globalThis.navigator,storage=globalThis.localStorage}){
+ if(!ownerId||!navigator?.serviceWorker)return;
+ let timer;
+ const work=serialize(async()=>{
+  if(getOwnerId()!==ownerId)return;
+  try{if(saved(storage)?.ownerId===ownerId)await detach('__signed-out__',navigator,storage);}
+  finally{await drain(storage,ownerId,getOwnerId,call);}
+ });
+ // A slow connection must not block sign-out.
+ try{await Promise.race([work,new Promise(resolve=>{timer=setTimeout(resolve,1800)})]);}
+ catch{}finally{clearTimeout(timer)}
+}
 async function detach(ownerId,navigator,storage){
  const record=saved(storage);
  if(!record||record.ownerId===ownerId)return;
+ retire(storage,record);
  const reg=await navigator.serviceWorker.getRegistration('/');
  const sub=await reg?.pushManager.getSubscription();
  if(sub&&sub.endpoint===record.endpoint){
   // Import only a still-active legacy opt-in. Old manual deactivations left a stale record.
-  if(!storage.getItem(preference(record.ownerId)))storage.setItem(preference(record.ownerId),'on');
+  if(storage.setItem&&!storage.getItem(preference(record.ownerId)))storage.setItem(preference(record.ownerId),'on');
   await sub.unsubscribe();
  }
  if(saved(storage)?.endpoint===record.endpoint)storage.removeItem(savedKey);
@@ -51,6 +97,8 @@ export async function configureWebPush({call,enable,navigator=globalThis.navigat
   const key=preference(ownerId);
   await detach(ownerId,navigator,storage);
   check();
+  await drain(storage,ownerId,getOwnerId,call);
+  check();
   if((automatic||test)&&storage.getItem(key)==='off')return;
   if(automatic&&storage.getItem(key)!=='on'&&saved(storage)?.ownerId!==ownerId)return;
   if(enable&&await permission!=='granted')throw Error('Autorisez les notifications de PISTE dans les réglages de votre appareil.');
@@ -61,12 +109,20 @@ export async function configureWebPush({call,enable,navigator=globalThis.navigat
   if(!reg?.pushManager)throw Error(unsupported);
   let sub=await reg.pushManager.getSubscription();
   check();
+  const previous=saved(storage);
+  if(previous?.ownerId===ownerId&&previous.endpoint!==sub?.endpoint){
+   retire(storage,previous);
+   storage.removeItem(savedKey);
+   await drain(storage,ownerId,getOwnerId,call);
+   check();
+  }
   if(!enable){
    if(sub&&saved(storage)?.ownerId===ownerId){
+    retire(storage,previous);
     await sub.unsubscribe();
     check();
     storage.removeItem(savedKey);
-    await call({operation:'push-unsubscribe',endpoint:sub.endpoint});
+    await drain(storage,ownerId,getOwnerId,call);
    }else storage.removeItem(savedKey);
    return 'Notifications désactivées sur cet appareil.';
   }
@@ -87,9 +143,13 @@ export async function configureWebPush({call,enable,navigator=globalThis.navigat
    await call({operation:'push-subscribe',subscription:sub.toJSON()});
    check();
    storage.setItem(savedKey,JSON.stringify({ownerId,endpoint:sub.endpoint}));
+   forgetRetired(storage,ownerId,sub.endpoint);
    storage.setItem(key,'on');failed=false;
   }catch(error){
-   if(getOwnerId()!==ownerId||saved(storage)?.endpoint!==sub.endpoint)await sub.unsubscribe();
+   if(getOwnerId()!==ownerId||saved(storage)?.endpoint!==sub.endpoint){
+    if(getOwnerId()!==ownerId)retire(storage,{ownerId,endpoint:sub.endpoint});
+    await sub.unsubscribe();
+   }
    throw error;
   }
   if(test){
