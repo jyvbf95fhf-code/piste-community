@@ -37,8 +37,8 @@ function paint(element,L,geometry,{fullscreen=false}={}){
  return {map,switchLayer};
 }
 function closeOverlay(){if(escapeHandler){document.removeEventListener('keydown',escapeHandler);escapeHandler=null;}if(!overlay)return;const {row,element,trigger}=overlay;overlay=null;row.map.remove();element.remove();if(trigger.isConnected)trigger.focus({preventScroll:true});}
-function openOverlay(element,L,trigger){
- closeOverlay();let geometry;try{geometry=JSON.parse(element.dataset.communityMap);}catch{return;}
+function openOverlay(element,L,trigger,original){
+ closeOverlay();let geometry;try{geometry=original||JSON.parse(element.dataset.communityMap);}catch{return;}
  const panel=document.createElement('section');panel.className='community-map-fullscreen';panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-label','Carte de la publication en grand écran');
  const toolbar=document.createElement('div');toolbar.className='community-map-fullscreen-toolbar';
  const close=document.createElement('button');close.type='button';close.textContent='✕ Fermer la carte';close.addEventListener('click',closeOverlay);
@@ -61,14 +61,27 @@ function openOverlay(element,L,trigger){
  requestAnimationFrame(()=>overlay?.row.map.invalidateSize());
  escapeHandler=e=>{if(e.key==='Escape')closeOverlay();};document.addEventListener('keydown',escapeHandler);
 }
-export function mountCommunityMaps(root=globalThis.document,{L=globalThis.L,IntersectionObserver=globalThis.IntersectionObserver}={}){
+export function mountCommunityMaps(root=globalThis.document,{L=globalThis.L,fullMap,IntersectionObserver=globalThis.IntersectionObserver}={}){
  if(overlay&&!overlay.source.isConnected)closeOverlay();
  for(const [element,row] of mounted)if(!element.isConnected){row.observer?.disconnect();row.map?.remove();mounted.delete(element);}
  for(const element of root.querySelectorAll('[data-community-map]')){
   const button=element.parentElement?.querySelector('[data-community-map-expand]');
   if(button&&!boundExpand.has(button)){
    boundExpand.add(button);
-   button.addEventListener('click',()=>{if(L)openOverlay(element,L,button);});
+   button.addEventListener('click',async()=>{
+    if(!L||button.disabled)return;
+    const ids=element.closest('[data-full-ids]')?.dataset.fullIds;
+    if(!fullMap||!ids)return openOverlay(element,L,button);
+    const label=button.textContent;
+    button.disabled=true;button.textContent='Chargement du tracé…';
+    try{
+     const geometry=await fullMap(JSON.parse(ids));
+     if(!geometry)throw Error();
+     if(element.isConnected&&button.isConnected)openOverlay(element,L,button,geometry);
+     button.textContent=label;
+    }catch{button.textContent='Carte indisponible · Réessayer';}
+    finally{button.disabled=false;}
+   });
   }
   if(mounted.has(element))continue;const row={};mounted.set(element,row);
   const mount=()=>{if(!element.isConnected||row.map)return;let geometry;try{geometry=JSON.parse(element.dataset.communityMap);}catch{return;}if(!L){element.textContent='Carte indisponible. Réessayez après actualisation.';return;}
