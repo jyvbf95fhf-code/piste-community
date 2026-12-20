@@ -14,6 +14,7 @@ export function liveCameraTrack(sessionId,type){
  return (current?.slot.dataset.fieldLiveLocal||current?.sessionId)===sessionId&&current?.sessionType===type?current.cameraTrack:null;
 }
 
+import {splitVideo,removeSplit} from './terrain-stream.mjs';
 function paint(state){
  const slot=state.slot;
  if(!slot?.isConnected)return;
@@ -54,8 +55,8 @@ function paint(state){
    state.message='Caméra pas encore disponible';
    paint(state);
    slot.querySelector('.video-camera-toggle')?.focus();
-  }else if(state.room)void close(state,camera?'Caméra coupée · la vidéo n’est plus diffusée.':'');
-  else void join(state);
+  }else if(state.room){state.dismissed=!camera;void close(state,camera?'Caméra coupée · la vidéo n’est plus diffusée.':'');}
+  else {state.dismissed=false;void join(state);}
  });
  slot.append(button);
  if(camera&&state.sessionType==='ops'){
@@ -74,6 +75,7 @@ function paint(state){
   slot.append(state.media);
   return;
  }
+ if(slot.closest?.('.live-observer-view, .shared-terrain')&&!state.requestVideo){splitVideo(state,()=>{state.dismissed=true;void close(state);});return;}
  const resize=document.createElement('button');
  resize.type='button';
  resize.className='button button-dark';
@@ -106,6 +108,7 @@ async function request(state,action,kind=state.kind){
 }
 
 function detachVideo(state){
+ removeSplit(state);
  const track=state.videoTrack,media=state.media;
  state.videoTrack=null;state.media=null;
  if(media){
@@ -246,9 +249,9 @@ export function syncCoachingVideo(document,{ownerId,getAccessToken,requestVideo,
  if(!slot)return;
  const state={key,slot,getAccessToken,requestVideo,loadSdk,kind:slot.dataset.coachingVideo,sessionId:slot.dataset.videoSession,sessionType:slot.dataset.videoType,surface:slot.dataset.videoSurface,attempt:0,allowed:false};
  current=state;
- if(['session','coach'].includes(state.surface))state.statusTimer=setInterval(()=>{
+ if(!requestVideo&&state.kind==='viewer')state.statusTimer=setInterval(()=>{
   if(!state.room&&!state.busy&&globalThis.document?.visibilityState!=='hidden')void checkAccess(state);
- },15000);
+ },8000);
  if(state.sessionId)void checkAccess(state);
  else paint(state);
 }
@@ -260,12 +263,14 @@ async function checkAccess(state){
   const coach=state.surface==='coach';
   const team=coach||state.surface==='session';
   const response=await request(state,'check',coach?'viewer':state.kind);
-  const result=response.ok&&!team?null:await response.json().catch(()=>null);
+  const result=await response.json?.().catch(()=>null);
   const error=response.ok?null:result;
   if(current!==state||state.room||state.busy)return;
   const broadcasting=response.ok&&result?.broadcasting===true;
   const kind=coach?(response.ok&&result?.canPublish===true&&!broadcasting?'camera':'viewer'):state.kind;
-  if(team&&state.allowed===response.ok&&state.broadcasting===broadcasting&&state.kind===kind)return;
+  if(response.ok&&!broadcasting)state.dismissed=false;
+  const auto=broadcasting&&kind==='viewer'&&!state.dismissed&&!state.requestVideo&&state.surface!=='session';
+  if(!auto&&state.allowed===response.ok&&state.broadcasting===broadcasting&&state.kind===kind&&kind==='viewer')return;
   state.kind=kind;
   state.allowed=response.ok;
   state.broadcasting=broadcasting;
@@ -273,6 +278,7 @@ async function checkAccess(state){
   state.message=!response.ok&&!state.unavailable&&state.kind==='camera'
    ?error?.error||'Caméra indisponible · HTTP '+response.status+'.':'';
   paint(state);
+  if(auto)void join(state);
  }catch{
   if(current!==state||state.kind!=='camera')return;
   state.message='Caméra indisponible · connexion au service vidéo impossible.';

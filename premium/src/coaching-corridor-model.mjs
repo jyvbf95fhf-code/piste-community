@@ -19,6 +19,10 @@ export function applyWeatherCorrection(base,patch,now=Date.now()){
  return {...corrected,source:'Correction manuelle',manual:true,provenance:'estimated',observedAt:now,fetchedAt:now,stale:false};
 }
 export function corridorPoseSegments(pose,now=Date.now()){
+ // Prepared geometry has no recording time. Only the model gets a relative timeline.
+ if(pose?.illustrative===true&&Array.isArray(pose.segments)){
+  return pose.segments.filter(s=>Array.isArray(s)&&s.length>=2&&s.every(p=>numeric(p?.latitude,-90,90)&&numeric(p?.longitude,-180,180))).map(s=>s.map((p,i)=>({lat:p.latitude,lon:p.longitude,recorded_at:new Date(now-(s.length-i)*1000).toISOString()})));
+ }
  return (Array.isArray(pose?.segments)?pose.segments:[]).filter(segment=>Array.isArray(segment)&&segment.length>=2&&segment.every((p,i)=>numeric(p?.latitude,-90,90)&&numeric(p?.longitude,-180,180)&&typeof p.timestamp==='number'&&Number.isFinite(p.timestamp)&&p.timestamp>1e12&&p.timestamp<=now&&(i===0||p.timestamp>segment[i-1].timestamp))).map(segment=>segment.map(p=>({lat:p.latitude,lon:p.longitude,recorded_at:new Date(p.timestamp).toISOString(),...(numeric(p.accuracy,0,10000)?{accuracy_m:p.accuracy}:{})})));
 }
 export function buildGpsCorridor({pose,weather,terrain,now=Date.now(),allowed=false,enabled=true,referenceAt=null}={}){

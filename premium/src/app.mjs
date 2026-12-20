@@ -939,9 +939,9 @@ const exitActions = createCoachingExitActions({
 const newTrackUI=()=>({view:'list',selectedId:null,fileId:null,name:'',notice:'',error:''});
 let trackUI=newTrackUI();
 let trackEditor={draft:null,selectedPointId:null,nextPointKind:'via',results:[],notice:'',error:'',routeKey:'',copySource:null};
-let scentCorridorVisible=false,scentWindDegrees=0,scentWind=null,scentWindKey='',scentWindPending=null;
+let scentCorridorVisible=true,scentWindDegrees=0,scentWind=null,scentWindKey='',scentWindPending=null;
 async function refreshScentWind(){
- const p=trackEditor.draft?.points?.[0];if(!scentCorridorVisible||!p||trackEditor.draft?.coordinateSpace!=='wgs84')return;
+ const draft=trackEditor.preview?.draft||trackEditor.draft,p=draft?.points?.[0];if(!scentCorridorVisible||!p||draft?.coordinateSpace!=='wgs84')return;
  const key=[p.y.toFixed(3),p.x.toFixed(3)].join(',');if(scentWindKey===key&&(scentWind||scentWindPending))return;
  scentWindKey=key;scentWind=null;
  const task=(async()=>{try{
