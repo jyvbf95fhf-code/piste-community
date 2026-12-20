@@ -28,6 +28,7 @@ import {createFriendLiveClient} from './friend-live-client.mjs';
 import {leavePushAccount,refreshPushDevice,offerPush,configureWebPush,reconcileWebPushOwner,hasWebPushSubscription} from './web-push-client.mjs';
 import {openPreparedTrackShare} from './prepared-track-share-ui.mjs';
 import {registerOfflineShell} from './offline-shell.mjs';
+let syncPullPage;
 registerOfflineShell();
 import {openReportEditor,restoreReportDraft,printPersonalReport} from './report-editor.mjs';
 import {createForegroundRefresh} from './foreground-refresh.mjs';
@@ -1312,6 +1313,7 @@ function render(focus=false) {
  const oldMaps=sameCommunity?[...oldCommunity.querySelectorAll('[data-community-map]')]:[];
  const oldForms=sameCommunity?[...oldCommunity.querySelectorAll('[data-community-form]')].map(form=>({sourceType:form.dataset.sourceType,sourceId:form.dataset.sourceId,kind:form.dataset.communityForm,postId:form.dataset.postId,form,values:[...form.elements].filter(f=>f.name).map(f=>({name:f.name,value:f.value,checked:f.checked}))})):[];
  const appRoot=document.querySelector('#app');
+ syncPullPage?.();
  const touchRefresh=('ontouchstart' in window||navigator.maxTouchPoints>0)&&refreshPage(route)&&canPullPage(route);
  appRoot.toggleAttribute('data-pull-page',touchRefresh);
  appRoot.toggleAttribute('data-pull-list',pullButtons(route,touchRefresh));
@@ -2626,7 +2628,7 @@ function canPullPage(path){
  if(pagePath(path)==='/admin')return adminStore.real&&adminStore.accessFor(currentUser).allowed;
  return true;
 }
-attachPullRefresh({
+syncPullPage=attachPullRefresh({
  enabled:()=>canPullPage(location.pathname),
  async refresh(path){
   const id=currentUser.user_id,url=location.href;
