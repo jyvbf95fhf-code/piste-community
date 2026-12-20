@@ -1,4 +1,4 @@
-import {test} from 'node:test';import assert from 'node:assert/strict';import {cleanPushSubscription} from '../src/server/web-push-service.mjs';import {reconcileWebPushOwner} from '../src/web-push-client.mjs';
+import {test} from 'node:test';import assert from 'node:assert/strict';import {cleanPushSubscription} from '../src/server/web-push-service.mjs';import {leavePushAccount,configureWebPush,reconcileWebPushOwner} from '../src/web-push-client.mjs';
 test('push subscriptions reject arbitrary/private network endpoints and malformed keys',()=>{const keys={p256dh:'a'.repeat(87),auth:'b'.repeat(22)};assert.equal(cleanPushSubscription({endpoint:'https://web.push.apple.com/a',keys}).keys.auth,keys.auth);for(const endpoint of ['http://127.0.0.1/x','https://internal.test/x','https://web.push.apple.com.evil.test/x','https://user:pass@web.push.apple.com/x'])assert.throws(()=>cleanPushSubscription({endpoint,keys}));assert.throws(()=>cleanPushSubscription({endpoint:'https://fcm.googleapis.com/x',keys:{p256dh:'x',auth:'x'}}));});
 test('changing account unsubscribes the previous local device endpoint',async()=>{let unsubscribed=0,removed=0;const navigator={serviceWorker:{async getRegistration(){return {pushManager:{async getSubscription(){return {endpoint:'https://web.push.apple.com/a',async unsubscribe(){unsubscribed++;}};}}};}}};const storage={getItem:()=>JSON.stringify({ownerId:'a',endpoint:'https://web.push.apple.com/a'}),removeItem(){removed++;}};await reconcileWebPushOwner('a',{navigator,storage});assert.equal(unsubscribed,0);await reconcileWebPushOwner('b',{navigator,storage});assert.equal(unsubscribed,1);assert.equal(removed,1);});
 
@@ -100,4 +100,41 @@ test('Team message pushes hide content and open only their conversation',async()
  assert.deepEqual(windows,['/live/ops/'+id+'?messages=1','/coaching/session?session='+id+'&messages=1']);
  await fire('push',{data:{json:()=>({...payloads[0],url:'https://wrong.test/live/ops/'+id+'?messages=1'})}});
  assert.equal(notices.at(-1).options.data.url,'/notifications');
+});
+
+function pushFixture(){
+ const map=new Map();
+ const storage={getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k)};
+ const endpoint='https://web.push.apple.com/abc';
+ storage.setItem('piste-v2-push-owner',JSON.stringify({ownerId:'a',endpoint}));
+ let sub={endpoint,async unsubscribe(){sub=null;return true}};
+ const reg={pushManager:{getSubscription:async()=>sub}};
+ const navigator={serviceWorker:{getRegistration:async()=>reg,ready:Promise.resolve(reg)}};
+ const sent=[];
+ const options={ownerId:'a',getOwnerId:()=> 'a',navigator,storage,Notification:{permission:'granted'},call:async body=>{sent.push(body);return {subscribed:false}}};
+ return {options,storage,sent,endpoint};
+}
+test('Logout retires only this endpoint and preserves the opt-in',async()=>{
+ const {options,storage,sent,endpoint}=pushFixture();
+ await leavePushAccount(options);
+ assert.deepEqual(sent,[{operation:'push-unsubscribe',endpoint}]);
+ assert.equal(storage.getItem('piste-v2-push-choice:a'),'on');
+ assert.equal(storage.getItem('piste-v2-push-owner'),null);
+ assert.equal(storage.getItem('piste-v2-push-retired:a'),null);
+});
+test('Offline logout retries only on the original account and respects explicit opt-out',async()=>{
+ const {options,storage,sent,endpoint}=pushFixture();
+ storage.setItem('piste-v2-push-choice:a','off');
+ await leavePushAccount({...options,call:async()=>{throw Error('offline')}});
+ await configureWebPush({...options,ownerId:'b',getOwnerId:()=> 'b',automatic:true,enable:true});
+ assert.equal(sent.length,0);
+ await configureWebPush({...options,automatic:true,enable:true});
+ assert.deepEqual(sent,[{operation:'push-unsubscribe',endpoint}]);
+ assert.equal(storage.getItem('piste-v2-push-choice:a'),'off');
+});
+test('Switch without logout queues the old subscription for its owner',async()=>{
+ const {options,storage,sent,endpoint}=pushFixture();
+ await reconcileWebPushOwner('b',options);
+ assert.equal(sent.length,0);
+ assert.deepEqual(JSON.parse(storage.getItem('piste-v2-push-retired:a')),[endpoint]);
 });
