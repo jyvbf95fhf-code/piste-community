@@ -27,13 +27,13 @@ export function SharedCoachingCockpit(p,state={},ui={}){
  const primary=(poseView?p.pose:p.search)||empty(p.id);
  const entry=sharedCoachingEntry(p),planned=entry.planned;
  const simpleDriver=p.mode==='simple_blind'&&p.role==='driver';
- const scentAllowed=!!p.pose&&(p.mode==='normal'||p.mode==='simple_blind'&&['coach','traceur'].includes(p.role));
+ const scentAllowed=(!!p.pose||!!planned?.segments?.some(s=>s.length>1))&&(p.mode==='normal'||p.mode==='simple_blind'&&['coach','traceur'].includes(p.role));
  const status={running:state.gpsRunning,gpsBanner:coachingGpsAlert(p,state,ui.now)};
- const cameraInMap=['driver','coach'].includes(p.role);
+ const cameraInMap=['driver','coach','observer'].includes(p.role);
  const activeLive=p.phase==='SEARCH_RUNNING'&&!p.liveEnded;
- const canWatch=activeLive&&['traceur','coach'].includes(p.role);
+ const canWatch=activeLive&&['traceur','coach','observer'].includes(p.role);
  const video=ui.mediaPremium&&activeLive
-  ?canWatch?coachingVideoSlot(p.id,'viewer','coaching',p.id,p.role==='coach'?'coach':'session')
+  ?canWatch?coachingVideoSlot(p.id,'viewer','coaching',p.id,p.role==='traceur'?'session':'coach')
    :p.role==='driver'?coachingVideoSlot(p.id,'camera'):''
   :'';
 
@@ -41,6 +41,7 @@ export function SharedCoachingCockpit(p,state={},ui={}){
  html=html.replace(/data-gps-clock>[^<]*/,`data-gps-clock>${sharedCockpitClock(p,state,ui.now)}`);
  const waiting=['PREPARATION','LAYING','TRACK_FINISHED','LAYING_WAIT','SEARCH_READY'].includes(p.phase)&&!poseView;
  const masked=simpleDriver;
+ if(poseView&&p.mode==='full_blind')html=html.replace('data-gps-corridor-allowed="true"','data-gps-corridor-allowed="false"');
  if(masked)html=html.replace('data-gps-live','data-gps-live data-shared-corridor-restricted');
  if(waiting){
   const message=masked?'Tracé masqué pendant l’exercice':p.phase==='PREPARATION'?'En attente du début de la pose':p.phase==='LAYING'?'Pose en cours':'En attente du départ du conducteur';
@@ -50,12 +51,16 @@ export function SharedCoachingCockpit(p,state={},ui={}){
  if(p.role==='observer'){
   html=html.replace(/<section class="card tracer-hud gps-hud"[^>]*>[\s\S]*?<\/section>/,`<section class="observer-stats" aria-label="Suivi de la piste" data-observer-stats="${e(p.id)}">${observerStats(p,state,ui.now)}</section>`);
  }
+ if(p.phase==='SEARCH_RUNNING'&&p.search?.departures?.length)html=html.replace('class="card tracer-hud gps-hud">','class="card tracer-hud gps-hud"><span class="second-run">D2 · cumul D1 + D2</span>');
  const heading=`<header class="coaching-heading"><span class="eyebrow">COACHING · ${role[p.role]||''}</span><h1>${poseView?'Pose GPS':p.role==='driver'?'Recherche GPS':'Suivi de la session'} · ${e(p.dog)}</h1>${modeBadge(p)}<p class="remote-phase">${e(poseHandoffStatus(p)||labels[p.phase]||p.phase)}${p.trackingState==='paused'?' · En pause':''}</p>${waiting&&masked?'<p>Tracé masqué pendant l’exercice</p>':''}<button type="button" class="button button-dark shared-session-menu" data-remote="open-session">Session ▾</button></header>`;
  html=html.replace(/<header class="coaching-heading">[\s\S]*?<\/header>/,heading+(entry.reference?`<p class="shared-reference-status" data-shared-reference="${entry.status}">${entry.status==='proposed'?`Tracé proposé · ${e(entry.reference.name)} · à valider`:`Tracé intégré · ${e(entry.reference.name)}`}</p>`:''));
  html=html.replace(/<details class="gps-details">[\s\S]*?<\/details>/,`<details class="gps-details"><summary>Informations GPS</summary><p>${e(state.status||'Données GPS synchronisées avec la session.')}</p></details>`);
  let actions=ui.actions;
  if(actions===undefined){const button=(id,label)=>GpsButton('remote',id,label);actions=p.phase==='SEARCH_RUNNING'&&['driver','coach'].includes(p.role)?button(p.trackingState==='paused'?'resume-search':'pause-search',p.trackingState==='paused'?'Reprendre':'Pause')+(p.role==='driver'?button('finish-search','Terminer la recherche'):''):'';}
  if(!actions.includes('data-remote="open-messages"')&&p.role!=='observer')actions+=GpsButton('remote','open-messages','Messages','',unreadTeamMessages(p).filter(message=>!ui.seenMessages?.has(String(message.id))).length);
+ if(p.phase==='SEARCH_RUNNING'&&p.role==='driver'&&p.restartAvailable&&p.trackingState==='paused'&&!p.search?.departures?.length&&p.search?.segments?.length){
+  actions+=GpsButton('remote','restart-search','Nouveau départ');
+ }
  const driverSearching=p.role==='driver'&&p.phase==='SEARCH_RUNNING';
  const tracerLaying=p.role==='traceur'&&p.phase==='LAYING'&&poseView;
  const canPublish=activeLive&&['driver','coach','observer'].includes(p.role);
