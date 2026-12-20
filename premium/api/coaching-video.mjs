@@ -47,6 +47,10 @@ export default async function handler(req,res){
     :await isPilotOpsPublication(head,pilot,id));
    if(!permitted)return res.status(403).json({error:'Droits du propriétaire de la mission OPS non confirmés.'});
    await validateConnectedCamera('ops',head.generation);
+   if(body.action==='check'&&body.kind==='viewer'){
+    const broadcasting=await coachingCameraInUse(pilot,body.sessionId,{publishedOnly:true,sessionType:'ops',generation:head.generation}).catch(()=>false);
+    return res.json({available:true,broadcasting});
+   }
    return res.json(body.action==='check'?{available:true}:{url:pilot.url,token:videoPilotToken(pilot,{...body,identity:id,generation:head.generation})});
   }
   const readCoaching=operation=>fetch(COACHING_REMOTE.endpoint,{method:'POST',headers,
@@ -65,9 +69,9 @@ export default async function handler(req,res){
   if(body.kind==='camera'&&body.action==='join'&&await coachingCameraInUse(pilot,body.sessionId)){
    return res.status(409).json({error:'Une caméra diffuse déjà dans cette séance.'});
   }
-  if(body.action==='check'&&body.surface==='session'){
+  if(body.action==='check'&&body.kind==='viewer'){
    const broadcasting=await coachingCameraInUse(pilot,body.sessionId,{publishedOnly:true}).catch(()=>false);
-   return res.json({available:true,broadcasting,...(member.role==='coach'?{canPublish:isVideoPilotPublisher(pilot,id)}:{})});
+   return res.json({available:true,broadcasting,...(body.surface==='session'&&['coach','observer'].includes(member?.role)?{canPublish:isVideoPilotPublisher(pilot,id)}:{})});
   }
   return res.json(body.action==='check'?{available:true}:{url:pilot.url,token:videoPilotToken(pilot,{...body,identity:id})});
  }catch(error){
