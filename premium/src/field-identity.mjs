@@ -23,24 +23,33 @@ export function rankProgress(p){
  <p>Coaching et OPS terminées avec GPS synchronisé. Chaque session compte une fois. Le rang ne modifie aucun droit Premium.</p></details>`;
 }
 
+const crown='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2 6.5 8 11l4-8 4 8 6-4.5-2.7 10H4.7zM5 18h14v2.5H5z"/></svg>';
+export function identityBadge(p,verifiedId){
+ if(p.creator===true&&verifiedId===p.id&&p.id)return {title:'Créateur PISTE',style:'pc-creator',icon:crown};
+ return {title:rankTitle(p.rank,p.premium),style:'pc-r'+p.rank,icon:['','P','É','Pt','◆','M','★'][p.rank]};
+}
 let owner=null,byId=new Map(),byName=new Map(),watch,epoch=0,requestAt=0,pending=false;
 function hydrate(host){
- const nodes=host.matches?.('[data-pc-id],[data-pc-tier],[data-pc-progress]')?[host]:host.querySelectorAll?.('[data-pc-id],[data-pc-tier],[data-pc-progress]')||[];
+ const nodes=host.matches?.('[data-pc-id],[data-pc-tier],[data-pc-progress],[data-pc-header]')?[host]:host.querySelectorAll?.('[data-pc-id],[data-pc-tier],[data-pc-progress],[data-pc-header]')||[];
  for(const el of nodes){
   const d=el.dataset,id=d.pcId??d.pcTier??'self';
   const p=id?byId.get(id==='self'?owner:id):byName.get(d.pcName);
   if(!p||d.pcDone===String(epoch))continue;
   d.pcDone=String(epoch);
   if(d.pcProgress!==undefined){if(p.id===owner)el.innerHTML=rankProgress(p);continue;}
-  const title=rankTitle(p.rank,p.premium);
-  if(d.pcTier!==undefined){el.textContent=title;el.hidden=false;continue;}
-  for(const c of Array.from(el.classList))if(/^pc-r[0-6]$/.test(c))el.classList.remove(c);
+  const {title,style,icon}=identityBadge(p,id==='self'?owner:id);
+  if(d.pcHeader!==undefined){
+   if(style==='pc-creator')el.innerHTML=portrait('self',p.name,p.photo,'header');
+   continue;
+  }
+  if(d.pcTier!==undefined){el.classList.toggle('pc-creator-label',style==='pc-creator');el.textContent=title;el.hidden=false;continue;}
+  for(const c of Array.from(el.classList))if(/^pc-(?:r[0-6]|creator)$/.test(c))el.classList.remove(c);
   el.querySelector('.pc-medal')?.remove();
-  el.classList.add('pc-r'+p.rank);
+  el.classList.add(style);
   el.title=title;el.setAttribute('role','img');el.setAttribute('aria-label',title);
   const photo=el.querySelector('.pc-photo');
   if(photo&&safePhoto(p.photo)&&photo.querySelector('img')?.getAttribute('src')!==p.photo)photo.innerHTML=inside(p.name,p.photo);
-  if(p.rank>0)el.insertAdjacentHTML('beforeend','<span aria-hidden="true" class="pc-medal">'+['','P','É','Pt','◆','M','★'][p.rank]+'</span>');
+  if(icon)el.insertAdjacentHTML('beforeend','<span aria-hidden="true" class="pc-medal">'+icon+'</span>');
  }
 }
 export function syncIdentities(client,id){
@@ -67,8 +76,8 @@ export function syncIdentities(client,id){
   byId=new Map(items.map(p=>[p.id,p]));byName=new Map();
   for(const p of byId.values())byName.set(p.name,byName.has(p.name)?null:p);
   watch?.disconnect();
-  hydrate(document);
   watch=new MutationObserver(records=>{for(const r of records)for(const n of r.addedNodes)if(n.nodeType===1)hydrate(n);});
   watch.observe(document.body,{childList:true,subtree:true});
+  hydrate(document);
  })().catch(()=>{if(gen===epoch)requestAt=Date.now()-240000;}).finally(()=>{if(gen===epoch)pending=false;});
 }
