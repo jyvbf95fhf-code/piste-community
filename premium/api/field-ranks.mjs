@@ -35,6 +35,7 @@ export default async function handler(req,res){
   const allowed=new Set([me,...links.map(f=>f.user_low===me?f.user_high:f.user_low)]);
   const offset=Number(req.body?.offset||0);
   if(!Number.isSafeInteger(offset)||offset<0)return deny(400);
+  const known=new Map((Array.isArray(req.body?.knownPhotos)?req.body.knownPhotos:[]).filter(pair=>Array.isArray(pair)&&pair.length===2&&uuid(pair[0])&&typeof pair[1]==='string').slice(0,1024));
   const ids=[...allowed].filter(uuid).sort().slice(offset,offset+16);
   if(!ids.length)return res.json({items:[]});
   const list='in.('+ids.join(',')+')';
@@ -67,7 +68,9 @@ export default async function handler(req,res){
      }
     }
     const rank=badge==='master-test'?5:fieldRank(count,premium);
-    items.push({id,creator:badge==='creator',name:p.display_name,photo:p.profile_photo,rank,premium:rank===2&&premium,...(id===me?{count,preview:badge==='master-test'}:{})});
+    const photoRev=p.profile_photo?createHash('sha256').update(p.profile_photo).digest('base64url').slice(0,22):null;
+    const photo=photoRev&&known.get(id)===photoRev?undefined:p.profile_photo;
+    items.push({id,creator:badge==='creator',name:p.display_name,photo,photoRev,rank,premium:rank===2&&premium,...(id===me?{count,preview:badge==='master-test'}:{})});
    }
   }
   await Promise.all([fill(),fill(),fill(),fill()]);
