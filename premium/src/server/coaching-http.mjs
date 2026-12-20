@@ -1,3 +1,4 @@
+import {adminHub} from './admin-hub.mjs';
 import {packGps} from '../coaching-gps-delta.mjs';
 import {notifyTeamMessage} from './team-message-push.mjs';
 import {RETURN_LATER_MESSAGE} from '../coaching-pose-handoff.mjs';
@@ -66,7 +67,10 @@ export function createCoachingHandler({admin,authClient,clock=Date.now,giftCodes
  const liveStartPush=createLiveStartPush({admin,delivery:pushDelivery,enabled:liveStartPushEnabled&&socialLiveEnabled});
  return async request=>{
  const origin=request.headers.get('origin')||'',allowed=!origin||/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin)||/^https:\/\/piste-community-v2-premium(?:-[a-z0-9-]+-mw2f59b8p2-4030s-projects)?\.vercel\.app$/.test(origin);const headers={'Content-Type':'application/json','Cache-Control':'no-store','Vary':'Origin',...(allowed&&origin?{'Access-Control-Allow-Origin':origin}:{}),'Access-Control-Allow-Headers':'authorization,apikey,content-type,x-client-info','Access-Control-Allow-Methods':'POST,OPTIONS'};
- const respond=(body,status=200)=>new Response(JSON.stringify(body),{status,headers});
+ const respond=(body,status=200)=>{
+  if(status>=500)background(Promise.resolve(admin.rpc('v2_admin_hub',{p_actor:null,p_op:'failure',p:{status}})));
+  return new Response(JSON.stringify(body),{status,headers});
+ };
  try{
  if(!allowed)error('Origine non autorisée.',403);if(request.method==='OPTIONS')return new Response(null,{status:204,headers});if(request.method!=='POST')error('Méthode non autorisée.',405);
  if(Number(request.headers.get('content-length')||0)>200000)error('Requête trop volumineuse.',413);const text=await request.text();if(text.length>200000)error('Requête trop volumineuse.',413);let body;try{body=JSON.parse(text);}catch{error('Requête invalide.');}
@@ -74,6 +78,9 @@ export function createCoachingHandler({admin,authClient,clock=Date.now,giftCodes
  if(body.operation==='prepared-share-read')return respond(await sharing.read(body.token));
  const token=request.headers.get('authorization')?.match(/^Bearer (.+)$/i)?.[1];if(!token)error('Connexion requise.',401);const result=await authClient.auth.getUser(token);if(result.error||!result.data?.user)error('Connexion expirée.',401);const uid=result.data.user.id;
  const profile=assertResult(await admin.from('coaching_remote_users').select(body.operation==='profile'?'id,display_name,qa,enabled,profile_photo':'id,display_name,qa,enabled').eq('id',uid).eq('enabled',true).maybeSingle());if(!profile)error('Compte non autorisé pour ce pilote.',403);
+ if(body.operation==='admin-heartbeat'){
+  return respond(assertResult(await admin.rpc('v2_admin_hub',{p_actor:uid,p_op:'heartbeat',p:{camera:body.camera===true}})));
+ }
  if(body.operation==='profile-photo-save'){
   const photo=body.photo;
   if(photo!==null&&(typeof photo!=='string'||photo.length>120000||!/^data:image\/jpeg;base64,\/9j\/[a-z0-9+/]+=*$/i.test(photo)))error('Photo de profil invalide.');
@@ -97,6 +104,11 @@ export function createCoachingHandler({admin,authClient,clock=Date.now,giftCodes
  if(body.operation==='authorize-feature'){
   const allowed={premium:capabilities.permissions.premium,science:capabilities.permissions.research,jumolf:capabilities.jumolf_entitlement.entitlement!=='none',smart_routing:capabilities.permissions.premium,live_ops_advanced:capabilities.permissions.premium,coaching_advanced:capabilities.permissions.premium,analytics_advanced:capabilities.permissions.premium,export_advanced:capabilities.permissions.premium}[body.feature];
   if(!allowed)error('Accès non autorisé.',403);return respond({authorized:true,...capabilities});
+ }
+ if(body.operation==='admin-hub'){
+  if(capabilities.admin_role!=='owner_admin')error('Accès propriétaire requis.',403);
+  if(!giftCodesEnabled&&body.op==='campaign')error('Codes indisponibles.',403);
+  return respond(await adminHub(admin,uid,body,push,background));
  }
  if(['admin-snapshot','admin-command'].includes(body.operation)){
   if(capabilities.admin_role!=='owner_admin')error('Accès propriétaire requis.',403);
