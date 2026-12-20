@@ -4,11 +4,11 @@ import {projectVerifiedCapabilities} from '../src/server/account-capabilities.mj
 import {fieldRank} from '../src/field-ranks.mjs';
 
 const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(v);
-function displayRankOverride(id){
+function distinction(id){
  const hash=createHash('sha256').update(id).digest('hex');
- if(hash==='9034e4c4a4d8e03140e5ef2765dde5f3e8e349e62160124f20956567f6f42b6f')return 6;
+ if(hash==='9034e4c4a4d8e03140e5ef2765dde5f3e8e349e62160124f20956567f6f42b6f')return 'creator';
  if(process.env.VERCEL_ENV!=='preview')return;
- if(hash==='2dba83cd46be10c60c7aa6cb5db41beb629edd20f1d62792a1bc86ee26a63028')return 5;
+ if(hash==='2dba83cd46be10c60c7aa6cb5db41beb629edd20f1d62792a1bc86ee26a63028')return 'master-test';
 }
 export default async function handler(req,res){
  res.setHeader('Cache-Control','private, no-store');
@@ -56,9 +56,9 @@ export default async function handler(req,res){
   const queue=profiles.filter(p=>totals.has(p.id));
   async function fill(){
    while(queue.length){
-    const p=queue.pop(),id=p.id,count=totals.get(id).size,override=displayRankOverride(id);
+    const p=queue.pop(),id=p.id,count=totals.get(id).size,badge=distinction(id);
     let premium=false;
-    if(count<50&&!override){
+    if(count<50&&badge!=='master-test'){
      const u=id===me?user:await query('/auth/v1/admin/users/'+id);
      premium=projectVerifiedCapabilities(u,p).permissions.premium;
      if(!premium){
@@ -66,8 +66,8 @@ export default async function handler(req,res){
       premium=projectVerifiedCapabilities(u,p,Date.now(),code).permissions.premium;
      }
     }
-    const rank=override??fieldRank(count,premium);
-    items.push({id,name:p.display_name,photo:p.profile_photo,rank,premium:rank===2&&premium,...(id===me?{count,preview:override===5}:{})});
+    const rank=badge==='master-test'?5:fieldRank(count,premium);
+    items.push({id,creator:badge==='creator',name:p.display_name,photo:p.profile_photo,rank,premium:rank===2&&premium,...(id===me?{count,preview:badge==='master-test'}:{})});
    }
   }
   await Promise.all([fill(),fill(),fill(),fill()]);
