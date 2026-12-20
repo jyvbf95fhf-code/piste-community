@@ -141,3 +141,11 @@
 .piste-pull[data-state=failed]:before{content:'!';color:#ffdc95}
 @keyframes piste-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.piste-pull:before{transition:none;animation:none!important}}
+
+/* Keep the keyboard and assistive-technology action on touch devices. */
+@media (hover:none) and (pointer:coarse) {
+ #app[data-pull-list] :is([data-community-action="refresh-feed"],[data-refresh-friend-live],.sessions-refresh,.archive-refresh,[data-refresh-coaching-invitations],[data-sync-current]):not(:focus) {
+  position:absolute!important;width:1px!important;height:1px!important;min-height:0!important;min-width:0!important;
+  overflow:hidden!important;clip-path:inset(50%)!important;white-space:nowrap!important;padding:0!important;border:0!important;margin:-1px!important;
+ }
+}
