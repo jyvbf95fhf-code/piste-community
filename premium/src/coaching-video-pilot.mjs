@@ -289,3 +289,5 @@ async function checkAccess(state){
 if(typeof window!=='undefined')window.addEventListener('pagehide',()=>{
  if(current){const previous=current;current=null;clearInterval(previous.statusTimer);void close(previous);}
 });
+
+export const broadcastingCamera=()=>Boolean(current?.room&&current.kind==='camera'&&current.cameraTrack?.readyState==='live');
