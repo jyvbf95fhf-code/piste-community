@@ -102,7 +102,7 @@ function coachingTeamMarkup(team,showReason){
  return `<div class="community-coaching-team"><ul class="community-session-team" aria-label="Participants à la séance">${participants}</ul>${reason}</div>`;
 }
 function postCard(post,store,dogs,{detail=false,shareMode='post',team=[]}={}){
- const state=store.getState(),person=store.getProfile(post.authorId)||{id:post.authorId,displayName:'Membre'},dog=selectedDog(dogs,post.dogId),liked=post.likes.includes(store.viewerId);
+ const person=store.getProfile(post.authorId)||{id:post.authorId,displayName:'Membre'},dog=selectedDog(dogs,post.dogId),liked=post.likes.includes(store.viewerId);
  const comments=detail?post.comments.map(comment=>{const author=store.getProfile(comment.authorId)||{displayName:'Membre'};return `<li>${profileLink(author)}<p>${e(comment.text)}</p>${comment.authorId===store.viewerId?htmlButton('delete-comment','Supprimer',`data-post-id="${e(post.id)}" data-comment-id="${e(comment.id)}"`):''}</li>`;}).join(''):'';
  const photo=post.photo?`<img class="community-post-photo" src="${e(post.photo)}" alt="Photo terrain partagée" loading="lazy">`:'';
  const text=post.text?`<p class="community-post-text">${e(post.text)}</p>`:'';
