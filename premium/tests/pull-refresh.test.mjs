@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {finishedSession,pullButtons,checkSync,refreshPage,pullState,attachPullRefresh} from '../src/pull-refresh.mjs';
 test('Actualisation limitée aux pages de consultation',()=>{
- for(const path of ['/','/live','/community','/sessions','/profile','/profile/account','/notifications','/community/post/123'])assert.ok(refreshPage(path));
+ for(const path of ['/','/live','/community','/sessions','/profile','/profile/account','/profile/notifications','/notifications/preferences','/notifications','/community/post/123'])assert.ok(refreshPage(path));
  for(const path of ['/track-builder','/live/ops/123','/coaching/session','/operational/1','/new-session','/community/new'])assert.ok(!refreshPage(path));
  assert.equal(pullState(90,85),'cancel');assert.equal(pullState(0,-10),'cancel');
- assert.equal(pullState(0,83),'pull');assert.equal(pullState(3,84),'ready');
+ assert.equal(pullState(0,54),'pull');assert.equal(pullState(3,55),'ready');
 });
 test('Relâcher déclenche une seule requête, jamais sur carte, brouillon ou page défilée',async()=>{
  const events={},hint={setAttribute(){},style:{setProperty(){}},dataset:{}};
@@ -41,4 +41,24 @@ test('Une synchronisation incomplète ne valide pas le geste',()=>{
  for(const state of ['error','offline','pending','conflict','syncing','deferred'])assert.throws(()=>checkSync({state}));
  assert.throws(()=>checkSync({state:'online',errors:['échec']}));
  assert.doesNotThrow(()=>checkSync({state:'online',errors:[]}));
+});
+
+test('Notifications : progression, seuil à 55 px, léger recul et annulation',async()=>{
+ const events={},css={},hint={setAttribute(){},style:{setProperty(k,v){css[k]=v}},dataset:{}};
+ const path='/profile/notifications',calls=[];
+ const win={location:{href:path,pathname:path},scrollY:2,innerWidth:390,addEventListener(){},navigator:{onLine:true}};
+ const doc={createElement:()=>hint,body:{append(){}},querySelector:()=>false,addEventListener:(k,fn)=>events[k]=fn,removeEventListener:k=>delete events[k]};
+ let enabled=true;
+ attachPullRefresh({doc,win,enabled:()=>enabled,refresh:async p=>{calls.push(p)}});
+ const start=()=>events.touchstart({target:{closest:s=>s==='#app'},touches:[{clientX:150,clientY:100}]});
+ const move=(dy,dx=0)=>events.touchmove?.({touches:[{clientX:150+dx,clientY:100+dy}],cancelable:true,preventDefault(){}});
+ const end=()=>events.touchend({touches:[],cancelable:true,preventDefault(){}});
+ start();move(27.5,20);assert.equal(css['--pull-progress'],'180deg');assert.equal(hint.dataset.state,'pull');
+ move(54);await end();assert.equal(calls.length,0);
+ start();move(55,43);assert.equal(hint.dataset.state,'ready');move(50);await end();
+ assert.deepEqual(calls,[path]);assert.equal(hint.dataset.state,'done');
+ start();move(60);move(30);await end();
+ start();move(65);enabled=false;await end();enabled=true;
+ start();move(65);win.location.href='/live';await end();
+ assert.equal(calls.length,1);events.touchcancel();
 });
