@@ -2,6 +2,7 @@
 set -eu
 node scripts/check-retry-safety.mjs
 node --test \
+  tests/fluid-navigation.test.mjs \
   tests/pull-refresh.test.mjs \
   tests/profile-photo-ui.test.mjs \
   tests/field-ranks.test.mjs \
