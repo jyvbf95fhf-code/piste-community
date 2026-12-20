@@ -1,4 +1,4 @@
-import {attachPullRefresh} from './pull-refresh.mjs';
+import {attachPullRefresh,pagePath,finishedSession,checkSync,pullButtons} from './pull-refresh.mjs';
 import {syncIdentities,updateProfilePortrait} from './field-identity.mjs';
 import {captureReview,mountReview,saveLocalReview,finishReview} from './ops-review.mjs';
 import {currentAttempt} from './ops-departures.mjs';
@@ -218,13 +218,14 @@ let trackLibrary=createTrackLibrary({storage,ownerId:trackLibraryOwnerId,include
 let dogsOwnerId=currentUser?.user_id||null;
 let dogsStore=createDogsStore({ownerId:dogsOwnerId,storage});
 let accountNotices=[];
-async function loadAccountNotices(owner){
+async function loadAccountNotices(owner,strict=false){
  try{
   const {data,error}=await accountClient.from('v2_account_notices').select('id,body,created_at').eq('owner_id',owner).order('created_at',{ascending:false}).limit(20);
+  if(error&&strict)throw error;
   if(error||coachingInvitationsOwner!==owner||auth.getSession().user?.user_id!==owner)return;
   accountNotices=data.map(n=>({...n,owner}));
   if(data.length)renderCoachingUpdates();
- }catch{}
+ }catch(error){if(strict)throw error;}
 }
 let coachingInvitations=null,coachingInvitationsOwner=null;
 function reconcileCoachingInvitations(){const owner=auth.assurance==='supabase-auth'?currentUser?.user_id:null;if(owner===coachingInvitationsOwner)return;coachingInvitations?.destroy();coachingInvitations=null;coachingInvitationsOwner=owner;accountNotices=[];if(owner)void loadAccountNotices(owner);if(owner)coachingInvitations=createCoachingInvitations({call:body=>accountApi.call(body),onDetected:rows=>Toast(rows.length===1?'Invitation Coaching reçue · retrouvez-la sur l’accueil.':rows.length+' invitations Coaching reçues · ouvrez l’accueil.'),onChange:()=>{if(coachingInvitationsOwner===owner&&auth.getSession().user?.user_id===owner)renderCoachingUpdates();}});}
@@ -248,7 +249,7 @@ function reconcileSharedIdentity(){const ownerId=currentUser?.user_id||null;if(a
 function sharedOptions(){const sharedSessions=sharedIndex?.list()||[],dogIds=Object.fromEntries(sharedSessions.map(p=>[p.id,sharedIndex.dogId(p.id)]));return {sharedSessions,dogIds,viewerId:currentUser?.user_id,demoRows:auth.assurance!=='supabase-auth'};}
 function refreshSharedCatalog(force=false){
  if(auth.assurance!=='supabase-auth'||!sharedIndex||pisteBusy)return;
- const full=location.pathname==='/tracks',last=full?pisteHistoryReadAt:sharedAttempt;
+ const full=pagePath(location.pathname)==='/tracks'||(force&&/^\/(sessions|tracks)\//.test(location.pathname)),last=full?pisteHistoryReadAt:sharedAttempt;
  if(!force&&Date.now()-last<15000)return;
  sharedAttempt=Date.now();void coachingInvitations?.refresh();
  const index=sharedIndex,generation=pisteHistoryGeneration;
@@ -620,13 +621,14 @@ async function removeAccountDog(id,ownerId){
  const preferred=profileStore.snapshot().primary_dog_id;if(resolveDogId([dog],preferred))profileStore.setPrimaryDog(resolveDefaultTrackingDog(accountDogs())?.id||null);
  jumolfController=makeJumolfController();history.pushState({},'','/dogs');render(true);Toast('Chien supprimé ; historiques conservés.');
 }
-let sessionCloudOwner=null,sessionCloudMap=new Map(),sessionCloudLoading=false,sessionCloudReadAt=0;
+let sessionCloudOwner=null,sessionCloudMap=new Map(),sessionCloudLoading=null,sessionCloudReadAt=0;
 function loadSessionCloudMappings(){
  const ownerId=currentUser?.user_id;if(ownerId!==sessionCloudOwner){sessionCloudOwner=ownerId;sessionCloudMap.clear();sessionCloudReadAt=0;}
- if(auth.assurance!=='supabase-auth'||!ownerId||sessionCloudLoading||Date.now()-sessionCloudReadAt<15000)return;
+ if(sessionCloudLoading)return sessionCloudLoading;
+ if(auth.assurance!=='supabase-auth'||!ownerId||Date.now()-sessionCloudReadAt<15000)return;
  const rows=operationalStore.list().filter(m=>!m.cloudReadOnly&&m.ownerUserId===ownerId);if(!rows.length)return;
- sessionCloudLoading=true;const journal=createPersistenceJournal({ownerId});
- void (async()=>{try{const map=new Map();for(const m of rows){const r=await journal.lookup({kind:'ops',localId:m.id});if(r?.revision>0)map.set(m.id,{cloudBacked:true,cloudId:r.id,cloudRevision:r.revision});}if(currentUser?.user_id===ownerId){sessionCloudMap=map;sessionCloudReadAt=Date.now();}}catch{sessionCloudReadAt=Date.now();}finally{journal.dispose();sessionCloudLoading=false;if(currentUser?.user_id===ownerId&&location.pathname==='/sessions')render();}})();
+ const journal=createPersistenceJournal({ownerId});
+ return sessionCloudLoading=Promise.resolve().then(async()=>{try{const map=new Map();for(const m of rows){const r=await journal.lookup({kind:'ops',localId:m.id});if(r?.revision>0)map.set(m.id,{cloudBacked:true,cloudId:r.id,cloudRevision:r.revision});}if(currentUser?.user_id===ownerId){sessionCloudMap=map;sessionCloudReadAt=Date.now();}return true;}catch{sessionCloudReadAt=Date.now();return false;}finally{journal.dispose();sessionCloudLoading=null;if(currentUser?.user_id===ownerId&&location.pathname==='/sessions')render();}});
 }
 function sessionRecord(id){return operationalStore.get(id)||pisteCloudMission(id)||sessionCatalog.get(id)||sharedIndex?.get(id)||null;}
 function sessionPolicy(id){const record=sessionRecord(id),mapping=sessionCloudOwner===currentUser?.user_id?sessionCloudMap.get(id):null;return sessionRemovalPolicy(mapping?{...record,...mapping}:record,{ownerId:currentUser?.user_id,localOwnerId:coachingHistoryOwnerId,currentSessionId:coachingDraft.session?.id});}
@@ -1310,6 +1312,7 @@ function render(focus=false) {
  const oldMaps=sameCommunity?[...oldCommunity.querySelectorAll('[data-community-map]')]:[];
  const oldForms=sameCommunity?[...oldCommunity.querySelectorAll('[data-community-form]')].map(form=>({sourceType:form.dataset.sourceType,sourceId:form.dataset.sourceId,kind:form.dataset.communityForm,postId:form.dataset.postId,form,values:[...form.elements].filter(f=>f.name).map(f=>({name:f.name,value:f.value,checked:f.checked}))})):[];
  const appRoot=document.querySelector('#app');
+ appRoot.toggleAttribute('data-pull-list',pullButtons(route,'ontouchstart' in window||navigator.maxTouchPoints>0)&&canPullPage(route));
  const videoOwner=auth.assurance==='supabase-auth'?currentUser?.user_id:null;
  const previousReview=captureReview(appRoot,videoOwner);
  if(!retainLiveScreen(appRoot,shellMarkup,videoOwner))appRoot.innerHTML=shellMarkup;
@@ -2608,21 +2611,39 @@ window.addEventListener('online',()=>{void communityAutoPublication?.retry();});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')void communityAutoPublication?.retry();});
 
 
+function canPullPage(path){
+ if(auth.assurance!=='supabase-auth'||!currentUser?.user_id||pisteBusy||
+    opsGps.view().running||tracerGps.view().running||driverGps.view().running)return false;
+ if(path.startsWith('/sessions/')){
+  const target=resolveConsultationRoute(path);
+  if(target?.type==='session-detail')return finishedSession(sessionRecord(target.id));
+  return pagePath(path)==='/sessions';
+ }
+ if(pagePath(path)==='/admin')return adminStore.real&&adminStore.accessFor(currentUser).allowed;
+ return true;
+}
 attachPullRefresh({
- enabled:()=>auth.assurance==='supabase-auth'&&!!currentUser?.user_id&&!pisteBusy&&
-  !opsGps.view().running&&!tracerGps.view().running&&!driverGps.view().running,
+ enabled:()=>canPullPage(location.pathname),
  async refresh(path){
   const id=currentUser.user_id,url=location.href;
-  const stillHere=()=>location.href===url&&auth.getSession().user?.user_id===id&&!document.querySelector('[data-sync-dirty="true"],dialog[open],[data-gps-live]');
+  const stillHere=()=>location.href===url&&auth.getSession().user?.user_id===id&&canPullPage(path)&&!document.querySelector('[data-sync-dirty="true"],dialog[open],[data-gps-live],[data-personal-cloud-form] input:checked,[data-piste-select]:checked,form:focus-within');
   const requests=[];
-  if(['/','/live','/notifications'].includes(path)){
-   requests.push(tickFriendLive(true),opsLiveRemote?.refresh({auxiliaryInterval:0}),loadAccountNotices(id));
-   if(path!=='/')requests.push(coachingInvitations?.refresh());
+  const live=['/','/live','/notifications'].includes(path);
+  const detail=/^\/(sessions|tracks|dogs)\//.test(path);
+  const catalog=detail||['/','/tracks','/sessions','/statistics','/dogs','/profile/dogs','/operational','/jumolf','/scientific','/community/search'].includes(path);
+  if(live){
+   requests.push(tickFriendLive(true),opsLiveRemote?.refresh({auxiliaryInterval:0}),loadAccountNotices(id,true));
   }
-  if(['/','/tracks','/sessions','/statistics','/dogs'].includes(path)){
-   requests.push(refreshSharedCatalog(true));
-   if(path!=='/')requests.push(accountAuto?.cycle({forcePull:true}));
+  if(live||catalog)requests.push(coachingInvitations?.refresh());
+  if(catalog)requests.push(refreshSharedCatalog(true));
+  if((catalog&&path!=='/')||path==='/profile/sync'){
+   requests.push(Promise.resolve(accountAuto?.cycle({forcePull:true})).then(checkSync));
   }
+  if(path==='/tracks'||path==='/sessions'||path.startsWith('/sessions/')){
+   sessionCloudReadAt=0;
+   requests.push(loadSessionCloudMappings());
+  }
+  if(path==='/admin')requests.push(adminStore.refresh(path,true));
   if(path.startsWith('/community')){
    const target=resolveCommunityRoute(path);
    requests.push(persistentFeed?.refresh(target?.type==='post'?{postId:target.id}:{}));
@@ -2631,7 +2652,7 @@ attachPullRefresh({
     if(stillHere()&&instance===persistentCommunity&&target?.type==='profile'&&target.id!=='self'&&target.id!==id)return instance.store.resolveProfile(target.id);
    }));
   }else if(['/','/live','/notifications'].includes(path))requests.push(tickFriendshipNotifications(true));
-  if(path.startsWith('/profile')||path.startsWith('/community')||path==='/live'||path==='/notifications'||path==='/'){
+  if(['/profile','/profile/account'].includes(path)||path.startsWith('/community')||live){
    const portraits=syncIdentities(accountClient,id,true).then(p=>{
     if(p?.id===id&&stillHere())auth.setVerifiedProfilePhoto(id,p.photo);
    });
@@ -2639,8 +2660,13 @@ attachPullRefresh({
    else void portraits.catch(()=>{});
   }
   const results=await Promise.allSettled(requests);
-  if(!stillHere())return;
+  if(!stillHere())return false;
+  const failed=results.some(r=>r.status==='rejected'||r.value===false)
+   ||(catalog&&sharedIndex?.error())
+   ||((live||catalog)&&coachingInvitations?.view().error)
+   ||(live&&(friendLive?.view().error||['offline','paused','forbidden','disconnected'].includes(opsLiveRemote?.view().connection)))
+   ||(path==='/admin'&&adminStore.snapshot(currentUser).loadError);
   render();
-  if(results.some(r=>r.status==='rejected'))throw Error('Actualisation incomplète');
+  if(failed)throw Error('Actualisation incomplète');
  }
 });
