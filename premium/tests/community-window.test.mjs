@@ -76,3 +76,37 @@ test('Window API rejects anonymous requests before contacting the feed',async()=
  await api({method:'POST',headers:{},body:{operation:'community-feed-snapshot',window:{limit:5}}},{setHeader(){},status(n){code=n;return this},json(){}});
  assert.equal(code,401);
 });
+
+import handler from '../api/community-window.mjs';
+test('Verified feed commands use a bounded reply, validated actor, and no retry on error',async t=>{
+ const owner='ab123456-1234-4234-8123-123456789012';
+ const commandId='cd123456-1234-4234-8123-123456789012';
+ const calls=[];
+ const previous={...process.env};
+ t.after(()=>{for(const k of ['PISTE_FEED_COMMAND_V2','SUPABASE_V2_SERVICE_ROLE_KEY']){
+  if(previous[k]===undefined)delete process.env[k];else process.env[k]=previous[k];
+ }});
+ process.env.PISTE_FEED_COMMAND_V2='1';
+ process.env.SUPABASE_V2_SERVICE_ROLE_KEY='test-only';
+ let denied=false,broken=false;
+ t.mock.method(globalThis,'fetch',async(url,params)=>{
+  if(url.endsWith('/auth/v1/user'))return Response.json({id:owner},{status:denied?401:200});
+  calls.push({url,params:JSON.parse(params.body)});
+  return broken?Response.json({code:'42501'},{status:403}):Response.json({...feed([]),ownerId:owner,createdPostId:commandId});
+ });
+ const send=async extra=>{
+  const res={setHeader(){},status(code){this.code=code;return this;},json(data){this.data=data;}};
+  await handler({method:'POST',headers:{authorization:'Bearer test'},body:{operation:'community-feed-command',commandId,action:'toggle-like',postId:owner,actorId:commandId,window:{limit:5},...extra}},res);
+  return res;
+ };
+ assert.equal((await send({})).data.ownerId,owner);
+ assert.ok(calls[0].url.endsWith('/rpc/community_feed_command_window_v2'));
+ assert.deepEqual(calls[0].params,{p_actor:owner,p_limit:5,p_body:{action:'toggle-like',commandId,postId:owner}});
+ const ack=await send({action:'create-post',post:{type:'text',text:'bonjour'},ackOnly:true});
+ assert.deepEqual(ack.data,{createdPostId:commandId});
+ assert.equal(calls[1].params.p_limit,0);
+ assert.equal((await send({postId:'invalid'})).code,400);
+ denied=true;assert.equal((await send({})).code,401);denied=false;
+ broken=true;assert.equal((await send({})).code,403);
+ assert.equal(calls.length,3);
+});
