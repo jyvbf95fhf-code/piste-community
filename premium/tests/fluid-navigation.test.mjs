@@ -41,7 +41,7 @@ test('Deux actualisations simultanées partagent la lecture des photos',async t=
  await Promise.all([syncIdentities(client,'me'),syncIdentities(client,'me',true)]);
  assert.equal(count,1);
 });
-test('Quatre publications au départ puis la suite dans l’ordre sans doublon',async()=>{
+test('Cinq publications au départ puis la suite dans l’ordre sans doublon',async()=>{
  const feed=createCommunityFeed({baseStore,ownerId:'me',call:async()=>response(Array.from({length:11},(_,i)=>post(String(i))))});
  const props={route:{type:'feed'},store:feed.store};
  const win=createFeedWindow();
@@ -49,7 +49,7 @@ test('Quatre publications au départ puis la suite dans l’ordre sans doublon',
  await feed.refresh();
  const expected=CommunityScreen(props);
  const first=CommunityScreen({...props,feedWindow:win});
- assert.equal(first.match(/bonjour/g).length,4);
+ assert.equal(first.match(/bonjour/g).length,5);
  let extra='',next;
  const root={isConnected:true,lastElementChild:{},insertAdjacentHTML(pos,html){extra+=html;this.lastElementChild={}}};
  class Observer{
