@@ -14,10 +14,22 @@ export function createRemoteAdminStore({actor,call,onChange=()=>{},loadRoutingQu
   if(!action.startsWith('read')&&!(data.member_management_version>=2))return {allowed:false,reason:'forbidden_action'};
   return ['gift_premium','revoke_gift_premium'].includes(action)?{allowed:true}:canAdminAct(who,action,{roleAssignments:{[who.user_id]:who.admin_role}});
  };
- async function refresh(nextKey,force=false){const who=scope();if(!accessFor(who).allowed)return;if(loading){await loading;if(force)return refresh(nextKey,true);return;}if(!force&&key===nextKey&&Date.now()-last<30000)return;key=nextKey;const id=owner;
-  loading=(async()=>{try{const params=new URL(nextKey||'/admin','https://piste.invalid').searchParams;const result=await call({operation:'admin-snapshot',codesPage:Number(params.get('page')||0),codesHistoryPage:Number(params.get('historyPage')||0)});if(actor()?.user_id!==id)return;data={...empty(),...result,quotas:adminQuotas};if(typeof loadRoutingQuotas==='function'){try{data.routingQuotas=await loadRoutingQuotas();}catch{data.routingQuotas={error:'Données de quotas temporairement indisponibles'};}}error='';last=Date.now();}catch(e){if(actor()?.user_id===id){data=empty();error=e.message;last=Date.now();}}finally{loading=null;if(actor()?.user_id===id)onChange();}})();return loading;
+ async function hub(op,payload={}){
+  const who=scope(),id=who?.user_id;
+  if(!accessFor(who).allowed)throw Error('Accès propriétaire requis.');
+  const result=await call({operation:'admin-hub',op,payload});
+  if(actor()?.user_id!==id||!accessFor(actor()))throw Error('Compte modifié.');
+  return result;
  }
- return {real:true,accessFor,canAct,assertAction(who,action){if(!canAct(who,action).allowed)throw Error('forbidden_action');},snapshot,refresh,
+ async function refresh(nextKey,force=false){const who=scope();if(!accessFor(who).allowed)return;if(loading){await loading;if(force)return refresh(nextKey,true);return;}if(!force&&key===nextKey&&Date.now()-last<30000)return;key=nextKey;const id=owner;
+  loading=(async()=>{try{const params=new URL(nextKey||'/admin','https://piste.invalid').searchParams;const result=await call({operation:'admin-snapshot',codesPage:Number(params.get('page')||0),codesHistoryPage:Number(params.get('historyPage')||0)});if(actor()?.user_id!==id)return;
+  let extra=null;
+  try{extra=await hub('overview');}catch{}
+  if(actor()?.user_id!==id)return;
+  data={...empty(),...result,hub:extra,quotas:adminQuotas};
+  for(const m of data.members)m.totals=extra?.counts?.[m.user_id]||(extra?.sampled?[0,0]:null);if(typeof loadRoutingQuotas==='function'){try{data.routingQuotas=await loadRoutingQuotas();}catch{data.routingQuotas={error:'Données de quotas temporairement indisponibles'};}}error='';last=Date.now();}catch(e){if(actor()?.user_id===id){data=empty();error=e.message;last=Date.now();}}finally{loading=null;if(actor()?.user_id===id)onChange();}})();return loading;
+ }
+ return {real:true,hub,reload:()=>refresh(key,true),accessFor,canAct,assertAction(who,action){if(!canAct(who,action).allowed)throw Error('forbidden_action');},snapshot,refresh,
  listMembers(who,query={}){const rows=snapshot(who).members,q=String(query.query||'').toLocaleLowerCase();return rows.filter(m=>!q||[m.display_name,m.email,m.user_id].some(v=>String(v).toLocaleLowerCase().includes(q)));},
  getMember:(who,id)=>snapshot(who).members.find(m=>m.user_id===id)||null,listCodes:who=>snapshot(who).codes,listAudit:who=>snapshot(who).audit,
  async perform(action,payload){scope();const id=actor()?.user_id;if(!accessFor(actor()).allowed)throw Error('not_admin');const result=await call({operation:'admin-command',action,targetId:payload.targetId||payload.id,payload:{...payload,...(['gift-premium','create-code'].includes(action)&&!payload.requestId?{requestId:crypto.randomUUID()}:{} )}});if(actor()?.user_id!==id)throw Error('Compte modifié.');await refresh(key,true);if(actor()?.user_id!==id)throw Error('Compte modifié.');if(action==='create-code'){data.revealed_code=result.revealed_code||null;data.code_notice=result.notice||'';}return result;},codeCatalog:()=>null};
