@@ -1,4 +1,4 @@
-import {attachPullRefresh,pagePath,finishedSession,checkSync,pullButtons} from './pull-refresh.mjs';
+import {attachPullRefresh,refreshPage,pagePath,finishedSession,checkSync,pullButtons} from './pull-refresh.mjs';
 import {syncIdentities,updateProfilePortrait} from './field-identity.mjs';
 import {captureReview,mountReview,saveLocalReview,finishReview} from './ops-review.mjs';
 import {currentAttempt} from './ops-departures.mjs';
@@ -1312,7 +1312,9 @@ function render(focus=false) {
  const oldMaps=sameCommunity?[...oldCommunity.querySelectorAll('[data-community-map]')]:[];
  const oldForms=sameCommunity?[...oldCommunity.querySelectorAll('[data-community-form]')].map(form=>({sourceType:form.dataset.sourceType,sourceId:form.dataset.sourceId,kind:form.dataset.communityForm,postId:form.dataset.postId,form,values:[...form.elements].filter(f=>f.name).map(f=>({name:f.name,value:f.value,checked:f.checked}))})):[];
  const appRoot=document.querySelector('#app');
- appRoot.toggleAttribute('data-pull-list',pullButtons(route,'ontouchstart' in window||navigator.maxTouchPoints>0)&&canPullPage(route));
+ const touchRefresh=('ontouchstart' in window||navigator.maxTouchPoints>0)&&refreshPage(route)&&canPullPage(route);
+ appRoot.toggleAttribute('data-pull-page',touchRefresh);
+ appRoot.toggleAttribute('data-pull-list',pullButtons(route,touchRefresh));
  const videoOwner=auth.assurance==='supabase-auth'?currentUser?.user_id:null;
  const previousReview=captureReview(appRoot,videoOwner);
  if(!retainLiveScreen(appRoot,shellMarkup,videoOwner))appRoot.innerHTML=shellMarkup;
@@ -2628,7 +2630,14 @@ attachPullRefresh({
  enabled:()=>canPullPage(location.pathname),
  async refresh(path){
   const id=currentUser.user_id,url=location.href;
-  const stillHere=()=>location.href===url&&auth.getSession().user?.user_id===id&&canPullPage(path)&&!document.querySelector('[data-sync-dirty="true"],dialog[open],[data-gps-live],[data-personal-cloud-form] input:checked,[data-piste-select]:checked,form:focus-within');
+  const stillHere=()=>location.href===url&&auth.getSession().user?.user_id===id&&canPullPage(path)&&!document.querySelector('[data-sync-dirty="true"],dialog[open],[data-gps-live],[data-personal-cloud-form] input:checked,[data-piste-select]:checked,[data-web-push]:disabled,form:focus-within');
+  if(path==='/profile/notifications'||path==='/notifications/preferences'){
+   // Re-read local preferences and the current device without changing consent.
+   if(!stillHere())return false;
+   render();
+   if(path==='/profile/notifications')await syncPushDeviceStatus();
+   return stillHere();
+  }
   const requests=[];
   const live=['/','/live','/notifications'].includes(path);
   const detail=/^\/(sessions|tracks|dogs)\//.test(path);
