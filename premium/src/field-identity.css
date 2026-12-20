@@ -78,3 +78,18 @@
  #app .profile-home .profile-identity:has(.pc-face){column-gap:10px;padding-inline:12px}
  #app .profile-home .profile-identity:has(.pc-face)>.button{padding-inline:8px}
 }
+
+/* Distinction du créateur, indépendante du palier terrain. */
+.pc-face.pc-creator{
+ --metal:conic-gradient(from 25deg,#6321ad,#d1b3ff 13%,#8c48e6 25%,#421679 43%,#aa6cff 61%,#efdfff 72%,#9043eb 84%,#6321ad);
+ grid-template:100% / 100%;padding:3px;box-shadow:0 0 0 1px #e6ceff66,0 3px 12px #29104870
+}
+.pc-creator.pc-lg{padding:5px}
+.pc-creator .pc-photo{box-shadow:0 0 0 1px #ffe4a0}
+.pc-creator .pc-medal{background:#301454;color:#ffdf88;box-shadow:0 0 0 1px #f4cd74,0 2px 4px #150a2a77}
+#app .pc-creator .pc-medal svg{display:block;width:76%;height:76%;color:#ffdf88}
+.pc-rank.pc-creator-label:not([hidden]){background:#331952;color:#ead4ff;border-color:#bf92f377;letter-spacing:.04em}
+#app .profile-home .profile-identity .pc-rank.pc-creator-label{color:#dcbaff;text-shadow:0 0 12px #b266ff55}
+#app .header-actions a.avatar:has(.pc-creator){overflow:visible;background:none;border:0;padding:0}
+#app .header-actions a.avatar:has(.pc-creator)::after{display:none}
+.pc-header.pc-creator{--size:41px}
