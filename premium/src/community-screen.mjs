@@ -218,20 +218,64 @@ function searchScreen({store,dogs,tracks,query}){
  }).join('');
  return `<section class="community-page community-search-page" data-community-route="search"><a class="back-link" href="/community">← Communauté</a>${pageHeader('DÉCOUVERTE','Rechercher','Membres, chiens, disciplines, publications et pistes partagées.') }<form class="community-search-form" data-community-form="search"><label for="community-search-query">Rechercher dans Communauté</label><input id="community-search-query" type="search" name="q" value="${e(query)}" placeholder="Nom, chien, discipline, piste…"><button class="button community-contact-search-submit" type="submit">Rechercher</button></form><section class="community-search-results" aria-live="polite">${items||EmptyState(query?'Aucun résultat visible':'Lancez une recherche','Seuls les contenus visibles pour votre compte sont proposés.','search')}</section></section>`;
 }
-function feedScreen(store,dogs){
+export function createFeedWindow(){
+ let limit=4,more=null,observer=null;
+ function disconnect(){
+  observer?.disconnect();
+  observer=null;
+  more=null;
+ }
+ return {
+  reset(){disconnect();limit=4;},
+  start(cards,render){
+   disconnect();
+   let index=Math.min(limit,cards.length);
+   if(index<cards.length)more=()=>{
+    const batch=cards.slice(index,index+4).map(render).join('');
+    index+=4;
+    limit=Math.max(limit,index);
+    if(index>=cards.length)more=null;
+    return batch;
+   };
+   return cards.slice(0,index).map(render).join('');
+  },
+  mount(root,onAppend,Observer=globalThis.IntersectionObserver){
+   if(!root||!more){disconnect();return;}
+   const append=()=>{
+    root.insertAdjacentHTML('beforeend',more());
+    onAppend(root);
+   };
+   if(!Observer){while(more)append();return;}
+   const watch=new Observer(entries=>{
+    if(observer!==watch||!root.isConnected||!more)return;
+    if(!entries.some(entry=>entry.isIntersecting&&entry.target===root.lastElementChild))return;
+    watch.disconnect();
+    append();
+    if(more)watch.observe(root.lastElementChild);
+    else disconnect();
+   },{rootMargin:'900px 0px'});
+   observer=watch;
+   watch.observe(root.lastElementChild);
+  }
+ };
+}
+function feedScreen(store,dogs,feedWindow){
+ const card=({post,team})=>postCard(post,store,dogs,{team});
+ const renderCards=cards=>feedWindow?feedWindow.start(cards,card):cards.map(card).join('');
  const posts=store.getFeed(),notifications=store.getNotifications(),isDemo=!store.getFriendshipStatus;
+ if(!posts.length)feedWindow?.reset();
  const actions=`<nav class="community-header-actions" aria-label="Actions Communauté"><a class="button community-friends-entry" href="/community/contacts">${store.getFriendshipStatus?'Mes amis':'Contacts'} <span>${store.getContactRequests().contacts.length}</span></a><a class="button button-subtle" href="/community/profile/me">Mon profil</a><a class="button button-gold" href="/community/new">Publier une piste</a>${store.refreshFeed?htmlButton('refresh-feed','Actualiser'):''}</nav>`;
  const notificationItems=notifications.map(item=>`<li>${e(item.type==='contact_request'?'Nouvelle demande de contact':item.type==='contact_accepted'?'Demande de contact acceptée':item.type==='follow'?'Nouvel abonnement':item.type==='like'?'Nouveau J’aime':'Nouveau commentaire')}</li>`).join('');
- return `<section class="community-page community-feed-page" data-community-route="feed">${pageHeader('PISTAGE · CHIENS · TERRAIN','Communauté','Des retours de terrain, des chiens et des traces partagées avec maîtrise.',actions)}${!isDemo?'<p class="community-local-note">Vos prochaines pistes OPS et Coaching terminées apparaissent ici pour vos amis. Menu ··· : rendre privée ou supprimer.</p>':''}${isDemo?'<p class="community-prototype-note">Prototype · publications et profils de démonstration.</p>':''}<details class="community-notifications"><summary>Notifications <span>${notifications.length}</span></summary>${notificationItems?`<ul>${notificationItems}</ul>`:EmptyState('Aucune notification','Les nouvelles interactions apparaîtront ici.','users')}</details>${store.getFeedStatus?.().error?`<p role="status">${e(store.getFeedStatus().error)}</p>`:''}<section class="community-feed" aria-label="Fil communautaire">${posts.length?sharedCoachingCards(posts).map(({post,team})=>postCard(post,store,dogs,{team})).join(''):EmptyState('Le fil est calme','Les publications visibles apparaîtront ici.','users')}</section></section>`;
+ return `<section class="community-page community-feed-page" data-community-route="feed">${pageHeader('PISTAGE · CHIENS · TERRAIN','Communauté','Des retours de terrain, des chiens et des traces partagées avec maîtrise.',actions)}${!isDemo?'<p class="community-local-note">Vos prochaines pistes OPS et Coaching terminées apparaissent ici pour vos amis. Menu ··· : rendre privée ou supprimer.</p>':''}${isDemo?'<p class="community-prototype-note">Prototype · publications et profils de démonstration.</p>':''}<details class="community-notifications"><summary>Notifications <span>${notifications.length}</span></summary>${notificationItems?`<ul>${notificationItems}</ul>`:EmptyState('Aucune notification','Les nouvelles interactions apparaîtront ici.','users')}</details>${store.getFeedStatus?.().error?`<p role="status">${e(store.getFeedStatus().error)}</p>`:''}<section class="community-feed" aria-label="Fil communautaire">${posts.length?renderCards(sharedCoachingCards(posts)):store.getFeedStatus?.().loading?'<p role="status">Chargement des publications…</p>':EmptyState('Le fil est calme','Les publications visibles apparaîtront ici.','users')}</section></section>`;
 }
 function postScreen(route,store,dogs,shareMode){
  const post=store.getVisiblePost(route.id);if(!post)return `<section class="community-page community-post-detail" data-community-route="post">${EmptyState('Publication indisponible','Elle est privée ou n’est pas disponible pour ce profil.','users')}<a class="button button-dark" href="/community">Retour au fil</a></section>`;
  return `<section class="community-page community-post-detail" data-community-route="post" data-share-mode="${shareMode==='track'?'track':'post'}"><a class="back-link" href="/community">← Communauté</a>${pageHeader(shareMode==='track'?'PISTE PARTAGÉE · LECTURE SEULE':'PUBLICATION COMMUNAUTÉ','Retour de terrain','Les données visibles sont celles choisies par l’auteur.')}${postCard(post,store,dogs,{detail:true,shareMode})}</section>`;
 }
 
-export function CommunityScreen({route,store,dogs=[],tracks=[],source=null,sourceOptions=[],query='',shareMode='post'}={}){
+export function CommunityScreen({route,store,feedWindow,dogs=[],tracks=[],source=null,sourceOptions=[],query='',shareMode='post'}={}){
  if(!route||!store)return '<section class="community-page"><h1>Communauté indisponible</h1></section>';
- if(route.type==='feed')return feedScreen(store,dogs);
+ if(route.type==='feed')return feedScreen(store,dogs,feedWindow);
  if(route.type==='profile')return profileScreen(route,store,dogs);
  if(route.type==='contacts')return contactsScreen(store,query);
  if(route.type==='new')return newPostScreen({store,dogs,source,sourceOptions});
