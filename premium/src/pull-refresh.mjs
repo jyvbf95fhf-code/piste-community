@@ -36,9 +36,13 @@ export function attachPullRefresh({refresh,enabled,doc=document,win=window}){
  hint.hidden=true;
  doc.body.append(hint);
  let drag=null,busy=false,timer;
- const eligible=()=>refreshPage(win.location.pathname)&&enabled()&&!doc.querySelector('dialog[open],[aria-modal="true"],[data-sync-dirty="true"],[data-gps-live],.live-observer-view,.terrain-stream,video,form:focus-within,[data-personal-cloud-form] input:checked,[data-piste-select]:checked,[data-web-push]:disabled');
+ function visibleOverlay(){
+  const nodes=doc.querySelectorAll?.('[aria-modal="true"],video')||[];
+  return Array.from(nodes).some(node=>node.getClientRects().length&&!node.closest('[hidden],dialog:not([open])'));
+ }
+ const eligible=()=>!visibleOverlay()&&refreshPage(win.location.pathname)&&enabled()&&!doc.querySelector('dialog[open],[data-sync-dirty="true"],[data-gps-live],.live-observer-view,.terrain-stream,form:focus-within,[data-personal-cloud-form] input:checked,[data-piste-select]:checked,[data-web-push]:disabled');
  function clear(){
-  doc.removeEventListener('touchmove',move);drag=null;hint.hidden=true;hint.textContent='';clearTimeout(timer);
+  drag=null;hint.hidden=true;hint.textContent='';clearTimeout(timer);
  }
  function show(state,label){
   hint.hidden=false;
@@ -50,12 +54,12 @@ export function attachPullRefresh({refresh,enabled,doc=document,win=window}){
   clear();
   if(event.touches.length!==1||win.scrollY>3||!eligible())return;
   const target=event.target;
-  if(!target.closest?.('#app')||target.closest('.leaflet-container,.gps-map,.maplibregl-map,[data-real-map-reader],canvas,svg.leaflet-zoom-animated,label,input,button[disabled],button[type="submit"],[data-web-push],select,textarea,[contenteditable],.bottom-nav,[role="slider"]'))return;
+  if((target!==doc.body&&!target.closest?.('#app'))||target.closest?.('.leaflet-container,.gps-map,.maplibregl-map,[data-real-map-reader],canvas,svg.leaflet-zoom-animated,label,input,button[disabled],button[type="submit"],[data-web-push],select,textarea,[contenteditable],.bottom-nav,[role="slider"]'))return;
   for(let n=target;n&&n!==doc.body;n=n.parentElement)if(n.scrollTop>3)return;
   const {clientX:x,clientY:y}=event.touches[0];
   if(x<14||x>win.innerWidth-14)return;
   drag={x,y,href:win.location.href,ready:false,claimed:false};
-  doc.addEventListener('touchmove',move,{passive:false});
+
  }
  function move(event){
   if(!drag)return;
@@ -63,9 +67,13 @@ export function attachPullRefresh({refresh,enabled,doc=document,win=window}){
   const t=event.touches[0],dy=t.clientY-drag.y;
   const dx=t.clientX-drag.x;
   const state=pullState(dx,dy);
-  if(state==='cancel'||!event.cancelable)return clear();
+  // WebKit may own the bounce already. We can still track a pull at the top.
+  if(state==='cancel'){
+   if(!drag.claimed&&Math.abs(dx)<12&&Math.abs(dy)<8)return;
+   return clear();
+  }
   if(state==='wait'){if(!hint.hidden)clear();return;}
-  event.preventDefault();
+  if(event.cancelable)event.preventDefault();
   drag.claimed=true;
   drag.ready=state==='ready'||(drag.ready&&dy>=threshold-7);
   hint.style.setProperty('--pull-progress',Math.min(1,dy/threshold)*360+'deg');
@@ -76,7 +84,7 @@ export function attachPullRefresh({refresh,enabled,doc=document,win=window}){
   if(!drag)return;
   if(drag.claimed&&event.cancelable)event.preventDefault();
   if(!drag.ready||win.scrollY>3||event.touches.length||win.location.href!==drag.href||!eligible())return clear();
-  doc.removeEventListener('touchmove',move);
+  
   const url=drag.href;
   drag=null;busy=true;
   show('busy','Actualisation…');
@@ -92,9 +100,19 @@ export function attachPullRefresh({refresh,enabled,doc=document,win=window}){
    else timer=setTimeout(clear,hint.dataset.state==='done'?1000:2400);
   }
  }
- doc.addEventListener('touchstart',start,{passive:false});
- 
- doc.addEventListener('touchend',end,{passive:false});
- doc.addEventListener('touchcancel',clear,{passive:true});
+ // Install before the first finger lands, and capture before child widgets.
+ let listening=false;
+ function syncPage(){
+  const active=refreshPage(win.location.pathname);
+  if(active===listening)return;
+  listening=active;
+  if(!active)clear();
+  for(const [name,handler,passive] of [['touchstart',start,true],['touchmove',move,false],['touchend',end,false],['touchcancel',clear,true]]){
+   if(active)doc.addEventListener(name,handler,{passive,capture:true});
+   else doc.removeEventListener(name,handler,true);
+  }
+ }
  win.addEventListener('pagehide',clear);
+ syncPage();
+ return syncPage;
 }
