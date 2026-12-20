@@ -215,8 +215,17 @@ let trackLibraryOwnerId=currentUser?.user_id||null,trackLibraryWarningShown='';
 let trackLibrary=createTrackLibrary({storage,ownerId:trackLibraryOwnerId,includeDemo:auth.assurance!=='supabase-auth'});
 let dogsOwnerId=currentUser?.user_id||null;
 let dogsStore=createDogsStore({ownerId:dogsOwnerId,storage});
+let accountNotices=[];
+async function loadAccountNotices(owner){
+ try{
+  const {data,error}=await accountClient.from('v2_account_notices').select('id,body,created_at').eq('owner_id',owner).order('created_at',{ascending:false}).limit(20);
+  if(error||coachingInvitationsOwner!==owner||auth.getSession().user?.user_id!==owner)return;
+  accountNotices=data.map(n=>({...n,owner}));
+  if(data.length)renderCoachingUpdates();
+ }catch{}
+}
 let coachingInvitations=null,coachingInvitationsOwner=null;
-function reconcileCoachingInvitations(){const owner=auth.assurance==='supabase-auth'?currentUser?.user_id:null;if(owner===coachingInvitationsOwner)return;coachingInvitations?.destroy();coachingInvitations=null;coachingInvitationsOwner=owner;if(owner)coachingInvitations=createCoachingInvitations({call:body=>accountApi.call(body),onDetected:rows=>Toast(rows.length===1?'Invitation Coaching reçue · retrouvez-la sur l’accueil.':rows.length+' invitations Coaching reçues · ouvrez l’accueil.'),onChange:()=>{if(coachingInvitationsOwner===owner&&auth.getSession().user?.user_id===owner)renderCoachingUpdates();}});}
+function reconcileCoachingInvitations(){const owner=auth.assurance==='supabase-auth'?currentUser?.user_id:null;if(owner===coachingInvitationsOwner)return;coachingInvitations?.destroy();coachingInvitations=null;coachingInvitationsOwner=owner;accountNotices=[];if(owner)void loadAccountNotices(owner);if(owner)coachingInvitations=createCoachingInvitations({call:body=>accountApi.call(body),onDetected:rows=>Toast(rows.length===1?'Invitation Coaching reçue · retrouvez-la sur l’accueil.':rows.length+' invitations Coaching reçues · ouvrez l’accueil.'),onChange:()=>{if(coachingInvitationsOwner===owner&&auth.getSession().user?.user_id===owner)renderCoachingUpdates();}});}
 // Background updates must never replace an in-progress form or terrain screen.
 function availableLiveCount(){if(auth.assurance==='supabase-auth'&&!hasLivePremium(jumolfAccess()))return 0;const remote=opsLiveRemote?.view();return new Set([...(remote?.sessions||[]).filter(r=>!opsLiveRemote.isOwn(r.id)&&opsLiveRemote.projection(r.id)?.gpsTrack?.phase!=='finished'&&opsLiveRemote.projection(r.id)?.activity?.state!=='disconnected').map(r=>'ops:'+r.id),...(remote?.invitations||[]).filter(r=>!opsLiveRemote.isOwn(r.id)).map(r=>'ops:'+r.id),...(friendLive?.view().sessions||[]).filter(r=>!r.isOwner&&r.ownerId!==currentUser?.user_id&&r.activity?.state!=='disconnected').map(r=>'coaching:'+r.id)]).size;}
 function updateLiveBadge(){const link=document.querySelector('.bottom-nav a[href="/live"]');if(!link)return;const count=availableLiveCount();link.querySelector('[data-live-badge]')?.remove();link.setAttribute('aria-label',count?'Live, '+count+' session(s) disponible(s)':'Live');if(count){const badge=document.createElement('span');badge.dataset.liveBadge='';badge.className='live-nav-badge';badge.textContent=String(count);link.append(badge);}}
@@ -500,6 +509,7 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 function notificationGroups(){
  const prefs=communityStore.getNotificationStore().getPreferences(communityStore.viewerId);
  return [
+  {source:'notice',items:accountNotices.filter(n=>n.owner===currentUser?.user_id)},
   {source:'community',items:selectedCommunityNotifications()},
   {source:'ops',items:prefs.notify_live_in_app?opsLiveRemote?.view().notifications||[]:[]},
   {source:'friend-live',items:(friendLive?.view().sessions||[]).filter(r=>!r.isOwner&&r.ownerId!==currentUser?.user_id)},
@@ -516,7 +526,8 @@ function renderPisteNotifications(){
  notificationReceipts.open(owner,groups);
  void notificationReadSync?.flush();
  const rows=groups.filter(g=>['community','ops'].includes(g.source)).flatMap(({source,items})=>notificationReceipts.project(owner,source,items));
- return coachingInvitationCards()+liveNotices()+NotificationsScreen(rows,rows.filter(n=>!n.read).length);
+ const notices=groups.find(g=>g.source==='notice').items.map(n=>`<article class="card notification-card"><span class="eyebrow">PISTE COMMUNITY · MISE À JOUR</span><p>${escapeHTML(n.body)}</p><time>${new Date(n.created_at).toLocaleDateString('fr-FR')}</time></article>`).join('');
+ return notices+coachingInvitationCards()+liveNotices()+(notices&&!rows.length?'':NotificationsScreen(rows,rows.filter(n=>!n.read).length));
 }
 let profileOwnerId=currentUser?.user_id||null;
 let profileStore=createProfileStore({}, {ownerId:profileOwnerId,storage});
