@@ -1,3 +1,4 @@
+import {syncIdentities} from './field-identity.mjs';
 import {captureReview,mountReview,saveLocalReview,finishReview} from './ops-review.mjs';
 import {currentAttempt} from './ops-departures.mjs';
 import {mountOpsTeamChat,OpsTeamChatSlot} from './ops-team-chat.mjs';
@@ -1191,7 +1192,7 @@ function render(focus=false) {
  if (!entry) return render(focus);
  const {route, scientificEntry} = entry;
  if(!route.startsWith('/live/coaching/')&&friendLive?.view().selected)friendLive.close();
- currentUser=auth.getSession().user;reconcileCommunityFriendships(route);syncJumolfVerifiedEntitlement();reconcileSharedIdentity();reconcileCoachingInvitations();restoreProfileForUser();refreshSharedCatalog();
+ currentUser=auth.getSession().user;syncIdentities(accountClient,auth.assurance==='supabase-auth'?currentUser?.user_id:null);reconcileCommunityFriendships(route);syncJumolfVerifiedEntitlement();reconcileSharedIdentity();reconcileCoachingInvitations();restoreProfileForUser();refreshSharedCatalog();
  restoreTrackLibraryForUser();
  restoreOperationalGpsForUser();
  reconcileAccountAutoSync();
@@ -1623,9 +1624,9 @@ function renderLive(route){
  const ownSessions=[];
  if(coachingDraft.session?.id&&['LAYING','SEARCH_RUNNING'].includes(searchState.phase)&&communityLiveStore.getSessionPolicy('coaching',coachingDraft.session.id).share_live)ownSessions.push({sessionId:coachingDraft.session.id,sessionType:'coaching',title:coachingDraft.dogs.find(dog=>dog.id===coachingDraft.dogId)?.name||'Coaching en cours',ownerDisplayName:communityStore.getProfile(communityStore.viewerId)?.displayName||currentUser.name,state:searchState.phase});
  for(const mission of operationalStore.list())if(mission.status==='En cours'&&opsLivePolicy(mission.id).share_live)ownSessions.push({sessionId:mission.id,sessionType:'ops',title:mission.dog?.name||'Pistage en cours',ownerDisplayName:communityStore.getProfile(communityStore.viewerId)?.displayName||currentUser.name,state:mission.trackingState==='paused'?'Pause':'En cours'});
- const row=item=>({sessionId:item.id,sessionType:'ops',title:opsLiveRemote.projection(item.id)?.dogName||'Pistage partagé',state:opsLiveRemote.projection(item.id)?.state,activity:opsLiveRemote.projection(item.id)?.activity,ownerDisplayName:opsLiveRemote.projection(item.id)?.handlerName});
+ const row=item=>({sessionId:item.id,ownerId:item.ownerId||opsLiveRemote.projection(item.id)?.ownerId,sessionType:'ops',title:opsLiveRemote.projection(item.id)?.dogName||'Pistage partagé',state:opsLiveRemote.projection(item.id)?.state,activity:opsLiveRemote.projection(item.id)?.activity,ownerDisplayName:opsLiveRemote.projection(item.id)?.handlerName});
  for(const item of remote?.sessions||[])if(item.ownerId===opsLiveRemoteOwner&&!ownSessions.some(s=>opsLiveRemote.publicationId(s.sessionId)===item.id))ownSessions.push(row(item));
- for(const item of friendLive?.view().sessions||[])if(item.isOwner||item.ownerId===currentUser?.user_id)ownSessions.push({sessionId:item.id,sessionType:'coaching',title:item.title,state:item.phase,activity:item.activity,mode:item.mode});
+ for(const item of friendLive?.view().sessions||[])if(item.isOwner||item.ownerId===currentUser?.user_id)ownSessions.push({sessionId:item.id,ownerId:item.ownerId,sessionType:'coaching',title:item.title,state:item.phase,activity:item.activity,mode:item.mode});
  const contacts=[...(remote?.sessions||[]).filter(item=>!opsLiveRemote.isOwn(item.id)&&opsLiveRemote.projection(item.id)?.ended!==true).map(row),...(friendLive?.view().sessions||[]).filter(item=>!item.isOwner&&item.ownerId!==currentUser?.user_id).map(item=>({sessionId:item.id,sessionType:'coaching',title:item.title,state:item.phase,activity:item.activity,mode:item.mode,ownerDisplayName:liveOrganizer(item),canHide:item.canHide}))];
  return retryControls+LiveScreen({ownSessions,contactSessions:contacts,refreshing:friendLive?.view().loading,error:friendLive?.view().error,invitations:(remote?.invitations||[]).filter(i=>!opsLiveRemote.isOwn(i.id)).map(i=>({sessionId:i.id,sessionType:'ops',title:'Invitation Live OPS',state:'À accepter'}))});
 }
