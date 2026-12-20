@@ -1,5 +1,27 @@
-const routes=new Set(['/','/community','/community/contacts','/live','/sessions','/tracks','/dogs','/notifications','/profile','/profile/account','/statistics']);
-export const refreshPage=path=>routes.has(path)||/^\/community\/(profile|post)\/[a-zA-Z0-9_-]+$/.test(path);
+export const pagePath=path=>path.replace(/\/+$/,'')||'/';
+const routes=new Set(['/','/community','/community/search','/community/contacts','/live','/sessions','/tracks','/dogs','/notifications','/profile','/profile/account','/statistics','/profile/dogs','/profile/sync','/operational','/admin','/jumolf','/scientific']);
+export function refreshPage(path){
+ const page=pagePath(path);
+ if(routes.has(page))return true;
+ const match=page.match(/^\/(community\/(?:profile|post)|dogs|sessions|tracks)\/([^/]+)$/);
+ if(!match)return false;
+ try{
+  const id=decodeURIComponent(match[2]);
+  return !!id&&!id.includes('/')&&!['new','edit','.','..'].includes(id);
+ }catch{return false;}
+}
+export function finishedSession(record){
+ const phase=record?.searchState?.phase??record?.phase??record?.preparationState?.phase;
+ if(['active','paused'].includes(record?.trackingState)||record?.status==='En cours')return false;
+ if(['SEARCH_RUNNING','SEARCH_PAUSED','LAYING','PREPARATION','LAYING_WAIT','SEARCH_READY'].includes(phase))return false;
+ return ['DEBRIEF','ARCHIVED'].includes(phase)||['Terminée','Archivée'].includes(record?.status);
+}
+export function checkSync(result){
+ if(!result||result.errors?.length||['error','offline','conflict','deferred','pending','syncing'].includes(result.state))throw Error('Synchronisation incomplète');
+}
+export function pullButtons(path,enabled){
+ return enabled&&['/','/notifications','/community','/sessions','/tracks','/live','/profile/sync'].includes(pagePath(path));
+}
 export function pullState(dx,dy){
  if(Math.max(Math.abs(dx),Math.abs(dy))<8)return 'wait';
  if(dy<=0||Math.abs(dx)>.7*dy)return 'cancel';
@@ -13,7 +35,7 @@ export function attachPullRefresh({refresh,enabled,doc=document,win=window}){
  hint.hidden=true;
  doc.body.append(hint);
  let drag=null,busy=false,timer;
- const eligible=()=>refreshPage(win.location.pathname)&&enabled()&&!doc.querySelector('dialog[open],[aria-modal="true"],[data-sync-dirty="true"],[data-gps-live],.live-observer-view,.terrain-stream,video,form:focus-within');
+ const eligible=()=>refreshPage(win.location.pathname)&&enabled()&&!doc.querySelector('dialog[open],[aria-modal="true"],[data-sync-dirty="true"],[data-gps-live],.live-observer-view,.terrain-stream,video,form:focus-within,[data-personal-cloud-form] input:checked,[data-piste-select]:checked');
  function clear(){
   doc.removeEventListener('touchmove',move);drag=null;hint.hidden=true;hint.textContent='';clearTimeout(timer);
  }
@@ -55,12 +77,13 @@ export function attachPullRefresh({refresh,enabled,doc=document,win=window}){
   show('busy','Actualisation…');
   try{
    if(win.navigator.onLine===false)throw Error();
-   await refresh(win.location.pathname);
+   const complete=await refresh(pagePath(win.location.pathname));
+   if(complete===false||win.location.href!==url)return clear();
    show('done','Actualisé');
-  }catch{show('failed',win.navigator.onLine===false?'Hors connexion':'Actualisation impossible');}
+  }catch{show('failed',win.navigator.onLine===false?'Hors connexion':'Actualisation incomplète');}
   finally{
    busy=false;
-   if(win.location.href!==url)clear();
+   if(hint.hidden||win.location.href!==url)clear();
    else timer=setTimeout(clear,hint.dataset.state==='done'?1000:2400);
   }
  }
