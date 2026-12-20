@@ -1,3 +1,4 @@
+import {portrait,friend,tier} from './field-identity.mjs';
 import {formatTrackAge} from './coaching-time.mjs';
 import {escapeHTML as e,StatusBadge,EmptyState} from './components.mjs';
 import {DogPhotoMarkup} from './dogs-screen.mjs';
@@ -10,12 +11,10 @@ const typeLabels=Object.freeze({training:'Entraînement',session:'Session termin
 const visibilityLabels=Object.freeze({private:'Privé',contacts:'Contacts',community:'Communauté'});
 const dogUrl=id=>`/dogs/${encodeURIComponent(id)}`;
 const htmlButton=(action,label,attrs='')=>`<button type="button" class="button button-subtle" data-community-action="${e(action)}" ${attrs}>${e(label)}</button>`;
-function communityAvatar(person){
- const photo=person.profilePhoto;
- if(typeof photo==='string'&&photo.length<=120000&&/^data:image\/jpeg;base64,\/9j\/[a-z0-9+/]+=*$/i.test(photo))return `<img class="profile-avatar-photo" src="${e(photo)}" alt="" loading="lazy">`;
- return e((person.displayName||'?').trim().slice(0,1).toLocaleUpperCase('fr'));
+
+function profileLink(person,role){
+ return `<a class="community-author pc-author" href="/community/profile/${encodeURIComponent(person.id)}">${portrait(person.id,person.displayName,person.profilePhoto,'md')}<span><strong>${e(person.displayName||'Membre')}</strong><small>${tier(person.id)}${e(role||person.role||person.specialty||'')}</small></span></a>`;
 }
-function profileLink(person){return `<a class="community-author" href="/community/profile/${encodeURIComponent(person.id)}"><span class="community-avatar" aria-hidden="true">${communityAvatar(person)}</span><span><strong>${e(person.displayName||'Membre')}</strong><small>${e(person.role||person.specialty||'Membre Communauté')}</small></span></a>`;}
 function formatDate(value){const date=new Date(value);return Number.isFinite(date.getTime())?new Intl.DateTimeFormat('fr-FR',{day:'numeric',month:'short',year:'numeric'}).format(date):'Date indisponible';}
 function selectedDog(dogs,id){return dogs.find(item=>item.id===id)||null;}
 function dogCard(dog){
@@ -40,7 +39,8 @@ function coachingMetricMarkup(metrics){
 function attachmentMarkup(attachment,metrics){
  if(!attachment?.fields)return '';
  const fields=attachment.fields,entries=[];
- for(const field of ['title',...COMMUNITY_SHARE_FIELDS]){const value=fields[field];if(value===undefined||field==='distance'&&Number.isFinite(metrics?.completedDistanceM))continue;
+ for(const field of ['title',...COMMUNITY_SHARE_FIELDS]){const value=fields[field];if(field==='title'&&fields.dog?.name&&value==='Coaching · '+fields.dog.name){entries.push('<span><b>Coaching</b> · '+e(fields.dog.name)+'</span>');continue;}
+  if(field==='dog'&&value?.name&&fields.title==='Coaching · '+value.name)continue;if(value===undefined||field==='distance'&&Number.isFinite(metrics?.completedDistanceM))continue;
   const legacyMinutes=field==='trackAge'&&typeof value==='string'?value.match(/^(\d+) min$/):null;
   if(legacyMinutes){entries.push(`<span><b>Âge de piste</b> · ${e(formatTrackAge(Number(legacyMinutes[1])*60))}</span>`);continue;}
   if(field==='dog')entries.push(`<span><b>Chien</b> · ${e(value.name||'Aucune donnée disponible')}</span>`);else if(field!=='map'&&field!=='points')entries.push(`<span><b>${e(fieldLabels[field]||field)}</b> · ${e(String(value))}</span>`);}
@@ -94,10 +94,11 @@ function sharedCoachingCards(posts){
 function coachingTeamMarkup(team,showReason){
  const participants=team.participants.map(member=>{
   const roles=member.roles.map(role=>teamRoles[role]).filter(Boolean);
-  return `<li><strong>${e(member.name)}</strong> · ${e(roles.join(' et '))}</li>`;
+  return `<li><strong>${friend(member.id,member.name)}</strong> · ${e(roles.join(' et '))}</li>`;
  }).join('');
  const friends=new Intl.ListFormat('fr',{style:'long',type:'conjunction'}).format(team.via);
  const reason=showReason&&friends?`<small>Visible dans ton fil grâce à ${e(friends)}.</small>`:'';
+ if(!participants&&!reason)return '';
  return `<div class="community-coaching-team"><ul class="community-session-team" aria-label="Participants à la séance">${participants}</ul>${reason}</div>`;
 }
 function postCard(post,store,dogs,{detail=false,shareMode='post',team=[]}={}){
@@ -106,13 +107,18 @@ function postCard(post,store,dogs,{detail=false,shareMode='post',team=[]}={}){
  const photo=post.photo?`<img class="community-post-photo" src="${e(post.photo)}" alt="Photo terrain partagée" loading="lazy">`:'';
  const text=post.text?`<p class="community-post-text">${e(post.text)}</p>`:'';
  const coachingTeam=post.coachingTeam;
- const authorLabel=coachingTeam?.initiator
-  ?`<div class="community-coaching-credit"><div>Séance initiée par <strong>${e(coachingTeam.initiator)}</strong></div><small>Partagée par <a href="/community/profile/${encodeURIComponent(person.id)}">${e(person.displayName||'Membre')}</a></small></div>`
-  :profileLink(person);
+ const sameName=coachingTeam?.participants.filter(m=>m.name===person.displayName)||[];
+ const author=sameName.length===1?sameName[0]:null;
+ const ownRole=author?.roles.map(r=>teamRoles[r]).filter(Boolean).join(' et ');
+ const distinct=coachingTeam?.initiator&&coachingTeam.initiator!==person.displayName;
+ const authorLabel=distinct
+  ?`<div class="community-coaching-credit"><div>Séance initiée par ${friend(null,coachingTeam.initiator)}</div><small>Partagée par</small>${profileLink(person,ownRole)}</div>`
+  :profileLink(person,ownRole);
+ const others=coachingTeam&&{...coachingTeam,participants:coachingTeam.participants.filter(m=>m!==author),via:coachingTeam.via.filter(n=>n!==person.displayName)};
  const legacyTeam=team.length>1?team:(teamRoles[post.attachment?.role]?[post]:[]);
- const teamLinks=coachingTeam?coachingTeamMarkup(coachingTeam,post.visibility==='contacts'&&team.length>0&&post.authorId!==store.viewerId):legacyTeam.length?`<ul class="community-session-team" aria-label="Participants ayant partagé la piste">${legacyTeam.map(entry=>{
+ const teamLinks=coachingTeam?coachingTeamMarkup(others,post.visibility==='contacts'&&team.length>0&&post.authorId!==store.viewerId):legacyTeam.length?`<ul class="community-session-team" aria-label="Participants ayant partagé la piste">${legacyTeam.map(entry=>{
   const member=store.getProfile(entry.authorId),role=teamRoles[entry.attachment.role];
-  return `<li><a href="/community/post/${encodeURIComponent(entry.id)}">${e(member?.displayName||'Membre')}${role?` · ${e(role)}`:''}</a></li>`;
+  return `<li><a href="/community/post/${encodeURIComponent(entry.id)}">${friend(entry.authorId,member?.displayName||'Membre')}${role?` · ${e(role)}`:''}</a></li>`;
  }).join('')}</ul>`:'';
  const body=`${photo}${text}${dog?dogCard(dog):''}${teamLinks}${attachmentMarkup(post.attachment,coachingTeam?.metrics)}`;
  const menu=`<details class="community-post-menu"><summary aria-label="Actions de modération">···</summary><div>${htmlButton('report-post','Signaler',`data-post-id="${e(post.id)}"`)}${htmlButton('hide-post','Masquer',`data-post-id="${e(post.id)}"`)}${post.authorId===store.viewerId&&post.attachment?.type==='session'&&post.visibility!=='private'&&store.makeOwnPostPrivate?htmlButton('make-private','Rendre privée',`data-post-id="${e(post.id)}"`):''}${post.authorId===store.viewerId?htmlButton('delete-post','Supprimer ma publication',`data-post-id="${e(post.id)}"`):''}</div></details>`;
@@ -158,8 +164,8 @@ function profileScreen(route,store,dogs){
   <a class="back-link" href="/community">← Communauté</a>
   <article class="community-profile-card community-profile-hero">
    <div class="community-profile-identity">
-    <span class="community-avatar community-avatar-large" aria-hidden="true">${communityAvatar(person)}</span>
-    <div><h1>${e(person.displayName)}</h1>${details?`<p>${details}</p>`:''}</div>
+    ${portrait(person.id,person.displayName,person.profilePhoto,'lg')}
+    <div><h1>${e(person.displayName)}</h1>${tier(person.id)}${details?`<p>${details}</p>`:''}</div>
    </div>
    ${person.bio?`<p class="community-profile-bio">${e(person.bio)}</p>`:''}
    <div class="community-profile-actions">${actions}</div>
