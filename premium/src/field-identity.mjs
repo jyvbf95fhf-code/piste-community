@@ -68,10 +68,12 @@ export function syncIdentities(client,id,force=false){
  if(owner!==id){
   owner=id;epoch++;photoRevision=0;lastSavedPhoto=undefined;watch?.disconnect();byId.clear();byName.clear();pending=false;requestAt=0;
  }
- if(!owner||!force&&(pending||requestAt&&Date.now()-requestAt<300000))return;
- pending=true;requestAt=Date.now();
+ if(!owner)return;
+ if(pending)return force?pending:undefined;
+ if(!force&&requestAt&&Date.now()-requestAt<300000)return;
+ requestAt=Date.now();
  const gen=++epoch,revision=photoRevision;
- return (async()=>{
+ pending=(async()=>{
   const {data}=await client.auth.getSession();
   if(gen!==epoch||data?.session?.user?.id!==id)return;
   const items=[];
@@ -92,5 +94,6 @@ export function syncIdentities(client,id,force=false){
   watch.observe(document.body,{childList:true,subtree:true});
   hydrate(document);
   return byId.get(owner);
- })().catch(err=>{if(gen===epoch)requestAt=Date.now()-240000;if(force)throw err;}).finally(()=>{if(gen===epoch)pending=false;});
+ })().catch(err=>{if(gen===epoch)requestAt=Date.now()-240000;throw err;}).finally(()=>{if(gen===epoch)pending=false;});
+ return force?pending:pending.catch(()=>{});
 }
