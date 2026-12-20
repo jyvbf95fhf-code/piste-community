@@ -13,7 +13,7 @@ export function createCoachingRemoteTransport({client,queue=null,sessionId=null,
    if(closed)throw Error('Connexion partagée fermée.');
    if(cursor)body={...body,gpsCursor:cursor};
   }
-  let response;try{response=await request(config.endpoint,{method:'POST',headers:{apikey:config.publishableKey,Authorization:'Bearer '+data.session.access_token,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});}catch{onStatus('Hors connexion · points conservés sur ce téléphone.');throw Object.assign(Error('Serveur injoignable · réessayez.'),{unavailable:true});}let value=await response.json();
+  let response;try{response=await request((body.window||body.ackOnly)&&['community-feed-snapshot','community-feed-command'].includes(body.operation)?'/api/community-window':config.endpoint,{method:'POST',headers:{apikey:config.publishableKey,Authorization:'Bearer '+data.session.access_token,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});}catch{onStatus('Hors connexion · points conservés sur ce téléphone.');throw Object.assign(Error('Serveur injoignable · réessayez.'),{unavailable:true});}let value=await response.json();
   let invalidDelta=false;
   if(response.ok&&value?.gpsDelta!==undefined){
    try{value=await restoreGps(value,base);}
