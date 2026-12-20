@@ -1,3 +1,4 @@
+import {MobileAdmin} from './admin-mobile.mjs';
 import {AccountDeletionForm} from './admin-account-deletion.mjs';
 import {RealPremiumCodesPage} from './admin-premium-codes.mjs';
 import {MemberGiftActions,MemberPremiumGrants} from './admin-member-gifts.mjs';
@@ -64,7 +65,9 @@ export function AdminScreen({route,model}){
  if(!route)return '';
  if(model?.data?.real&&(model.data.loading||model.data.loadError))return `<section class="admin-page"><h2>Administration</h2><p role="status">${e(model.data.loadError||'Chargement des comptes V2…')}</p></section>`;
  if(!model?.access?.allowed)return `<section class="admin-restricted"><span class="admin-eyebrow">ESPACE PRIVÉ</span><h2>Accès restreint</h2><p>Ce profil mock ne dispose pas d’un rôle Admin.</p></section>`;
- const data=model.data||{};const pages={dashboard:dashboard(data),members:membersPage(data),member:memberPage(data,model.access.role),premium:premiumPage(data),codes:codesPage(data),scientific:scientificPage(data),services:servicesPage(data),deployments:deploymentsPage(data),errors:errorsPage(data),audit:auditPage(data),unknown:'<section class="admin-page"><h2>Page Admin introuvable</h2></section>'};
+ const data=model.data||{};
+ if(data.real&&['dashboard','members','member','codes'].includes(route.type))return MobileAdmin(route,data);
+ const pages={dashboard:dashboard(data),members:membersPage(data),member:memberPage(data,model.access.role),premium:premiumPage(data),codes:codesPage(data),scientific:scientificPage(data),services:servicesPage(data),deployments:deploymentsPage(data),errors:errorsPage(data),audit:auditPage(data),unknown:'<section class="admin-page"><h2>Page Admin introuvable</h2></section>'};
  let content=pages[route.type]||pages.unknown;
  if(data.real){
   if(route.type==='codes')content=RealPremiumCodesPage(data);
@@ -76,5 +79,6 @@ export function AdminScreen({route,model}){
   if(route.type==='member'&&data.member)content+=`<section class="admin-panel"><h3>Historique des modifications</h3><p>Actions concernant ce membre parmi les 200 dernières opérations du journal serveur.</p>${table(['Date','Administrateur','Action','Motif'],data.audit.filter(a=>a.target_id===data.member.user_id).map(a=>`<tr><td>${e(a.timestamp)}</td><td>${e(a.actor_id)}</td><td>${e(a.action)}</td><td>${e(a.reason)}</td></tr>`))}</section>`;
   if(route.type==='member'&&data.member)content+=`<p class="admin-note">Inventaire réel : ${data.member.profile_count} profil(s), ${data.member.dog_count} chien(s), ${data.member.session_count} dossier(s) Coaching/OPS, ${data.member.track_count} tracé(s). QA : ${data.member.qa?'oui':'non'}. Les données sensibles des dossiers ne sont pas affichées ici.</p>`;
  }
+ if(data.real)return MobileAdmin(route,data,content);
  return AdminShell(content,route,data.navigation||[],{real:data.real});
 }
