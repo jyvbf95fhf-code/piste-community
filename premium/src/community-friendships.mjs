@@ -3,7 +3,7 @@ import {planLocalFriendshipRecovery} from './community-friendship-recovery.mjs';
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v);
 // Only passive navigation can reuse the last validated projection. New routes
 // default to a fresh read, as do notifications, manual actions and Live.
-const passiveRoutes=new Set(['/','/statistics','/dogs','/tracks','/jumolf','/scientific']);
+const passiveRoutes=new Set(['/','/profile','/profile/account','/sessions','/statistics','/dogs','/tracks','/jumolf','/scientific']);
 // Account-bound projection, not a second friendship database. Other Community state stays intact.
 export function createCommunityFriendships({baseStore,ownerId,ownerName='Moi',getOwnerId=()=>ownerId,call,onChange=()=>{},afterRemove=()=>{},getLivePermission=id=>baseStore.getContactPermissions(id)?.live_access_authorized===true,setLivePermission=(id,value)=>baseStore.setContactPermission(id,'live_access_authorized',value)}={}){
  if(!uuid(ownerId))throw Error('Compte réel requis.');
