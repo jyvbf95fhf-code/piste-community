@@ -29,6 +29,14 @@ export function identityBadge(p,verifiedId){
  return {title:rankTitle(p.rank,p.premium),style:'pc-r'+p.rank,icon:['','P','É','Pt','◆','M','★'][p.rank]};
 }
 let owner=null,byId=new Map(),byName=new Map(),watch,epoch=0,requestAt=0,pending=false;
+let photoRevision=0,lastSavedPhoto;
+export function updateProfilePortrait(id,photo){
+ if(!id||owner!==id||photo!==null&&!safePhoto(photo))return;
+ photoRevision++;
+ lastSavedPhoto=photo;
+ const item=byId.get(id);
+ if(item)item.photo=photo;
+}
 function hydrate(host){
  const nodes=host.matches?.('[data-pc-id],[data-pc-tier],[data-pc-progress],[data-pc-header]')?[host]:host.querySelectorAll?.('[data-pc-id],[data-pc-tier],[data-pc-progress],[data-pc-header]')||[];
  for(const el of nodes){
@@ -48,19 +56,22 @@ function hydrate(host){
   el.classList.add(style);
   el.title=title;el.setAttribute('role','img');el.setAttribute('aria-label',title);
   const photo=el.querySelector('.pc-photo');
-  if(photo&&safePhoto(p.photo)&&photo.querySelector('img')?.getAttribute('src')!==p.photo)photo.innerHTML=inside(p.name,p.photo);
+  if(photo&&!el.closest('[data-photo-preview]')){
+   if(safePhoto(p.photo)&&photo.querySelector('img')?.getAttribute('src')!==p.photo)photo.innerHTML=inside(p.name,p.photo);
+   else if(p.id===owner&&p.photo===null&&photo.querySelector('img'))photo.innerHTML=inside(p.name,null);
+  }
   if(icon)el.insertAdjacentHTML('beforeend','<span aria-hidden="true" class="pc-medal">'+icon+'</span>');
  }
 }
-export function syncIdentities(client,id){
+export function syncIdentities(client,id,force=false){
  if(typeof document==='undefined'||typeof MutationObserver==='undefined')return;
  if(owner!==id){
-  owner=id;epoch++;watch?.disconnect();byId.clear();byName.clear();pending=false;requestAt=0;
+  owner=id;epoch++;photoRevision=0;lastSavedPhoto=undefined;watch?.disconnect();byId.clear();byName.clear();pending=false;requestAt=0;
  }
- if(!owner||pending||requestAt&&Date.now()-requestAt<300000)return;
+ if(!owner||!force&&(pending||requestAt&&Date.now()-requestAt<300000))return;
  pending=true;requestAt=Date.now();
- const gen=++epoch;
- (async()=>{
+ const gen=++epoch,revision=photoRevision;
+ return (async()=>{
   const {data}=await client.auth.getSession();
   if(gen!==epoch||data?.session?.user?.id!==id)return;
   const items=[];
@@ -73,11 +84,13 @@ export function syncIdentities(client,id){
    if(!page.more)break;
   }
   if(gen!==epoch)return;
+  if(revision!==photoRevision)for(const item of items)if(item.id===owner)item.photo=lastSavedPhoto;
   byId=new Map(items.map(p=>[p.id,p]));byName=new Map();
   for(const p of byId.values())byName.set(p.name,byName.has(p.name)?null:p);
   watch?.disconnect();
   watch=new MutationObserver(records=>{for(const r of records)for(const n of r.addedNodes)if(n.nodeType===1)hydrate(n);});
   watch.observe(document.body,{childList:true,subtree:true});
   hydrate(document);
- })().catch(()=>{if(gen===epoch)requestAt=Date.now()-240000;}).finally(()=>{if(gen===epoch)pending=false;});
+  return byId.get(owner);
+ })().catch(err=>{if(gen===epoch)requestAt=Date.now()-240000;if(force)throw err;}).finally(()=>{if(gen===epoch)pending=false;});
 }
