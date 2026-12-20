@@ -1,0 +1,50 @@
+.am-console{--mint:#9ae7ce;--line:#354d5d;--panel:#112535;display:grid;gap:15px;width:100%;max-width:780px;margin:0 auto;padding:10px 0 calc(110px + env(safe-area-inset-bottom));color:#f4fafc;line-height:1.45;overflow-wrap:anywhere}
+.am-console *{box-sizing:border-box;min-width:0}
+.am-console :is(h1,h2,h3,p,fieldset){margin:0}
+.am-console h1{font-size:clamp(25px,6vw,32px)}
+.am-console h2{font-size:21px}
+.am-console h3{font-size:18px}
+.am-console header small{color:var(--mint);letter-spacing:.18em;font-size:11px;font-weight:800}
+.am-console small,.am-console p{display:block;color:#bfd0de;font-size:14px}
+.am-console>nav,.am-console .am-duration{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+.am-console>nav{border:1px solid var(--line);border-radius:16px;background:#0b1c2b;padding:4px}
+.am-console a,.am-console summary{color:var(--mint);text-decoration:none;font-weight:650;cursor:pointer;min-height:44px;padding:10px 0;display:block}
+.am-console>nav a,.am-console .am-duration span{display:grid;place-items:center;min-height:44px;padding:4px 1px;text-align:center;border-radius:11px;font-size:clamp(12px,3.3vw,15px);color:#e1ebef}
+.am-console>nav a[aria-current],.am-console .am-duration input:checked+span,.am-console button{background:var(--mint);color:#082433}
+.am-console :is(.am-box,details,.am-stats>div){border:1px solid var(--line);background:var(--panel);border-radius:18px;padding:16px}
+.am-console details{padding:5px 15px}
+.am-console summary{color:#f3f8fa}
+.am-console summary::before{content:'＋';color:var(--mint);margin-right:8px}
+.am-console details[open]>summary::before{content:'−'}
+.am-console details[open]{padding-bottom:15px}
+.am-console :is(.am-box,form,fieldset,section:not(.admin-panel)){display:grid;gap:13px}
+.am-console :is(.am-stats,.am-actions){display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.am-console .am-stats strong{font-size:26px;font-variant-numeric:tabular-nums}
+.am-console .am-actions a{background:#203e51;padding:12px 6px;text-align:center;border-radius:12px;font-size:14px}
+.am-console .am-actions a:first-child{color:#ffe2a5;background:#3a3125}
+.am-console .am-find{grid-template-columns:1fr auto;gap:7px}
+.am-console label,.am-console legend{display:grid;gap:6px;color:#e3edf4;font-size:15px;font-weight:600}
+.am-console fieldset{border:0;padding:0}
+.am-console legend{padding:0 0 7px}
+.am-console :is(input:not([type=checkbox],[type=radio]),select,button){border:1px solid var(--line);border-radius:12px;width:100%;min-height:46px;padding:10px;font:inherit;font-size:16px}
+.am-console :is(input:not([type=checkbox],[type=radio]),select){background:#091a28;color:#fff}
+.am-console button{cursor:pointer;font-weight:750}
+.am-console .am-find button{font-size:14px}
+.am-console button:disabled{opacity:.55}
+.am-console .admin-confirm{display:flex;align-items:center;gap:10px;padding:8px 0;font-size:14px}
+.am-console input[type=checkbox]{flex:0 0 22px;width:22px;height:22px;margin:0;accent-color:var(--mint)}
+.am-console .am-duration label{position:relative;cursor:pointer}
+.am-console .am-duration input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.am-console .am-duration span{border:1px solid var(--line);font-size:13px}
+.am-console .am-duration input:focus-visible+span{outline:2px solid white}
+.am-console .am-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.am-console .am-tags>*{background:#214354;color:#c0f6ee;border-radius:9px;padding:4px 8px;font-size:13px}
+.am-console .am-tags a{padding:11px 8px}
+.am-console .am-row{display:flex;justify-content:space-between;align-items:center;gap:10px;border-top:1px solid var(--line);color:white}
+.am-console .am-row>span{font-size:24px;color:var(--mint)}
+.am-console [data-admin-form^=revoke] button,.am-console [data-admin-form*=delete] button,.am-console [data-admin-form=suspend-account] button{background:#532635;color:#ffd9df}
+.am-console form+form{border-top:1px solid var(--line);padding-top:14px;margin-top:14px}
+.am-console .admin-table-wrap{overflow:auto;max-width:100%}
+.am-console .am-reveal{border-color:var(--mint)}
+@media(max-width:410px){.am-console .am-duration,.am-console .am-actions{grid-template-columns:1fr 1fr}}
+@media(min-width:650px){.am-console .am-stats{grid-template-columns:repeat(4,1fr)}}
