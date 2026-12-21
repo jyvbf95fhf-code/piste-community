@@ -157,7 +157,8 @@ import {accountCommunitySourceOptions,communitySourceOptions as buildCommunitySo
 import {createJumolfStore} from './jumolf-store.mjs';
 import {resolveJumolfAccess} from './jumolf-entitlement.mjs';
 import {createJumolfController} from './jumolf-controller.mjs';
-import {JumolfShell} from './jumolf-shell.mjs';
+import {pausedJumolf} from './jumolf-pause.mjs';
+import {consentFields} from './jumolf-screen.mjs';
 import {resolveJumolfRoute} from './jumolf-routes.mjs';
 import {generateJumolfSyntheticDataset} from './jumolf-synthetic-dataset.mjs';
 import {buildJumolfSyntheticAnalytics,detectJumolfSyntheticAnomalies} from './jumolf-synthetic-analytics.mjs';
@@ -1334,7 +1335,10 @@ function render(focus=false) {
  });
  document.title=`${title} · PISTE Community`;
  const operationalTerrain=operationalUI.terrainMissionId===operationalMission?.id&&operationalRoute?.type==='mission';
- const jumolfContent=jumolfRoute?JumolfShell(jumolfRoute+location.search,(jumolfStore.snapshot().preferences_warning?`<p class="jumolf-unavailable" role="alert">${escapeHTML(jumolfStore.snapshot().preferences_warning)}</p>`:'')+jumolfController.screen(`${jumolfRoute}${location.search}`),{realMode:auth.assurance==='supabase-auth',...jumolfController.navigationContext()}):null;
+ const jumolfContent=jumolfRoute?pausedJumolf(resolveJumolfRoute(jumolfRoute).type,{
+  settings:()=>consentFields(jumolfStore.snapshot().consents),
+  utility:()=>jumolfController.screen(jumolfRoute+location.search)
+ }):null;
  const scientificScreen=auth.assurance==='supabase-auth'&&scientificRoute?.startsWith('/scientific/corpus')?scientificController.screen('/scientific/sessions'+location.search):scientificRoute?.startsWith('/scientific/corpus')?scientificCorpusController.screen(`${scientificRoute}${location.search}`):scientificRoute?scientificController.screen(`${scientificRoute}${location.search}`):null;
  const scientificContent=scientificRoute?ScientificShell(scientificRoute,scientificScreen,currentUser,{realMode:auth.assurance==='supabase-auth',...jumolfController.navigationContext()}):null;
  if(coachingWizardState?.draft?.jumolfPreparation){const current=jumolfController.currentTrainingPreparation(coachingWizardState.draft.jumolfPreparation);if(current)coachingWizardState={...coachingWizardState,draft:{...coachingWizardState.draft,jumolfPreparation:current}};else{const {jumolfPreparation,...draft}=coachingWizardState.draft;coachingWizardState={...coachingWizardState,draft};remoteCoachingRoot?.querySelector('.jumolf-training-brief')?.remove();}}
