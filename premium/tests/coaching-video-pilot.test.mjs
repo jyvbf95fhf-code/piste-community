@@ -158,9 +158,11 @@ test('the endpoint distinguishes Coaching team roles from read-only Live contact
  });
  let identity=guest,member=null,liveAllowed=true,cameraBusy=false,premiumActive=true;
  let opsOwner=guest,opsShared=true,opsClosed=false,opsAllowed=true;
+ let grants=[];
  const calls=[];
  t.mock.method(globalThis,'fetch',async(input,options)=>{
   const url=new URL(input);
+  if(url.pathname==='/rest/v1/rpc/v2_video_publishers')return Response.json(grants);
   if(url.pathname==='/auth/v1/user')return Response.json({id:identity});
   if(url.pathname==='/rest/v1/ops_live_publications'){
    const allowed=url.searchParams.get('owner_id').slice(4,-1).split(',');
@@ -196,6 +198,13 @@ test('the endpoint distinguishes Coaching team roles from read-only Live contact
  member={...base,mode:'full_blind',role:'driver'};
  assert.equal((await request('viewer')).status,403);
  member={...base,role:'coach'};
+ assert.equal((await request('camera')).status,403);
+ grants=[guest];
+ assert.equal((await request('camera')).status,200);
+ premiumActive=false;
+ assert.equal((await request('camera')).status,403);
+ premiumActive=true;
+ grants=[];
  assert.equal((await request('camera')).status,403);
  identity=owner;
  member=null;
@@ -245,6 +254,16 @@ test('the endpoint distinguishes Coaching team roles from read-only Live contact
  assert.equal((await request('camera',undefined,'check','ops')).body.code,'publisher-unavailable');
  premiumActive=false;
  assert.equal((await request('camera')).status,403);
+ process.env[serviceKey]='mock-service-key';
+ premiumActive=true;
+ grants=[guest];
+ assert.equal((await request('camera',undefined,'join','ops')).status,200);
+ identity=owner;
+ assert.equal((await request('viewer',undefined,'join','ops')).status,200);
+ grants=[];
+ assert.equal((await request('viewer',undefined,'join','ops')).status,403);
+ identity=guest;
+ assert.equal((await request('camera',undefined,'join','ops')).status,403);
  process.env[opsKey]=guest;
  process.env[serviceKey]='mock-service-key';
  premiumActive=true;

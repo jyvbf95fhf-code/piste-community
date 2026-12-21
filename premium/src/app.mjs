@@ -51,6 +51,7 @@ import {createCommunityFeed} from './community-feed.mjs';
 import {mountCommunityMaps} from './community-map.mjs';
 import {createCommunityFriendships} from './community-friendships.mjs';
 import {DataExportsPanel,createDataExportController} from './data-exports-client.mjs';
+import {mountCameraPanel} from './admin-camera.mjs';
 import {createRemoteAdminStore} from './admin-remote-store.mjs';
 import {mountSyncLifecycle} from './app-sync-lifecycle.mjs';
 import {readJumolfSources} from './jumolf-app-sources.mjs';
@@ -1426,6 +1427,8 @@ function render(focus=false) {
   if(settings)settings.open=true;
  }
  retainArchiveRender({...archiveIdentity,root:document.querySelector('.tracks-page')});
+ if(location.pathname.startsWith('/admin/member/')&&adminStore.real&&adminStore.accessFor(currentUser).allowed)
+  void mountCameraPanel(document,accountClient,currentUser.user_id,()=>auth.getSession().user?.user_id);
  mountArchiveMaps({document,getOwnerId:()=>auth.getSession().user?.user_id});
  void startPlaces.mount(document);
  const reportArticle=document.querySelector('.dossier-report');if(reportArticle){const dossier=reportArticle.closest('[data-session-dossier]');restoreReportDraft({article:reportArticle,ownerId:currentUser?.user_id,sessionId:dossier?.dataset.sessionDossier,storage});}
