@@ -65,3 +65,11 @@
 dialog.am-console{color:white;background:#102537;width:min(92vw,460px);padding:22px;border:1px solid #416174;border-radius:20px;margin:auto}
 .am-console::backdrop{background:#04101cc9}
 .am-console [data-hub-out]:not(:empty){border-radius:14px;padding:12px;background:#1f4255}
+.am-console .eco,.am-console [data-simulator]{display:grid;gap:12px}
+.am-console .eco strong{font-size:23px;color:var(--mint);font-variant-numeric:tabular-nums}
+.am-console progress{display:block;width:100%;height:12px;margin:6px 0}
+.am-console [data-video-row][hidden],.am-console [data-video-empty][hidden]{display:none}
+.am-console [data-video-row]+[data-video-row]{border-top:1px solid var(--line)}
+.am-console .eco-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.am-console [data-simulator] output{display:block;padding:14px;background:#082433;border-radius:14px}
+.am-console .eco-grid label{display:flex;flex-direction:column;justify-content:space-between;font-size:14px}

@@ -1,9 +1,12 @@
+import {bindEconomics} from './admin-economics.mjs';
 import {livePane} from './admin-tools.mjs';
 import {safePhoto} from './field-identity.mjs';
 
 export function collect(form){
  const data=new FormData(form),p=Object.fromEntries(data),op=form.dataset.hub;
  p.ids=data.getAll('ids');p.confirmed=data.has('confirmed');p.push=data.has('push');
+ if(op==='videoAllowance')p.unlimited=data.has('unlimited');
+ if(op==='budget'&&Number(p.fixed)>Number(p.spend))throw Error('Le forfait fixe ne peut pas dépasser le cumul.');
  if(!p.confirmed)throw Error('Confirmation requise.');
  if(['bulk','group','renew'].includes(op)&&!p.ids.length)throw Error('Sélectionnez au moins un membre.');
  if(op==='group'&&p.ids.length>Number(p.seats))throw Error('Le nombre de membres dépasse les places prévues.');
@@ -34,6 +37,7 @@ function reveal(codes){
  document.body.append(dialog);dialog.showModal();
 }
 export function bindHub(store,{demo=false}={}){
+ bindEconomics();
  let root=null,busy=false,photos;
  const send=(op,p)=>store.hub(op,p);
  const message=t=>{const output=document.querySelector('[data-hub-out]');if(output){output.textContent=t;output.scrollIntoView({block:'center'});}};

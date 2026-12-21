@@ -1,3 +1,4 @@
+import {memberVideo} from './admin-economics.mjs';
 import {face,watch,tools} from './admin-tools.mjs';
 import {escapeHTML as e} from './components.mjs';
 import {AccountDeletionForm} from './admin-account-deletion.mjs';
@@ -75,7 +76,7 @@ function member(d){
    (m.scientific_role?action('revoke-scientific-role','Retirer l’accès scientifique'):''));
   if(p.manageAdminRoles)rights+=group('Rôle administratif',action('set-admin-role','Modifier le rôle','<p>La console reste réservée au propriétaire.</p>'+select('Rôle',['','readonly_admin','support_admin','admin'],m.admin_role)));
  }
- return head+(locked?'<p>Compte protégé · droits non modifiables.</p>':rights)+
+ return head+memberVideo(d,m,locked)+(locked?'<p>Compte protégé · droits non modifiables.</p>':rights)+
  group('Compte et activité',`<p>Inscription · ${date(m.joined_at)}<br>Dernière connexion · ${date(m.last_access_at)}<br>Dernière sauvegarde · ${date(m.last_data_activity_at)}</p><p>JUMOLF · ${m.jumolf_entitlement?.source?'Accès accordé':'Aucun accès'}</p><p>${e(m.dog_count)} chiens · ${e(m.track_count)} tracés · ${e(m.profile_count)} profils</p><small>${e(m.user_id)}</small>`+MemberPremiumGrants(m))+
  group('Historique des droits',history||'<p>Aucune action pour ce membre parmi les 200 dernières.</p>')+
  (!locked&&(p.manageAccount||p.deleteAccount)?group('Suspension et suppression',

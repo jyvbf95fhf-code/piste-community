@@ -290,4 +290,9 @@ if(typeof window!=='undefined')window.addEventListener('pagehide',()=>{
  if(current){const previous=current;current=null;clearInterval(previous.statusTimer);void close(previous);}
 });
 
+export function videoObservation(){
+ const camera=broadcastingCamera();
+ const watching=!!(current?.room&&current.kind==='viewer'&&current.videoTrack&&current.media&&!current.media.paused);
+ return {camera,watching,viewers:camera?current.room.remoteParticipants?.size||0:0};
+}
 export const broadcastingCamera=()=>Boolean(current?.room&&current.kind==='camera'&&current.cameraTrack?.readyState==='live');

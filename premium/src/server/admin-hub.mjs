@@ -16,7 +16,7 @@ export async function makeCampaign(p){
 }
 export async function adminHub(admin,uid,body,push,background){
  const op=body.op,p=body.payload||{};
- if(!['overview','photos','live','bulk','group','renew','campaign','budget','announce','cancel'].includes(op))reject();
+ if(!['overview','photos','live','bulk','group','renew','campaign','budget','videoAllowance','announce','cancel'].includes(op))reject();
  const batch=op==='campaign'?await makeCampaign(p):null;
  const result=await admin.rpc('v2_admin_hub',{p_actor:uid,p_op:op,p:batch?{items:batch.items,confirmed:true,requestId:p.requestId}:p});
  if(result.error)throw Object.assign(Error(result.error.code==='23505'?'Ce nom ou ce code existe déjà.':'Opération refusée. Vérifiez la sélection et actualisez la page.'),{status:result.error.code==='42501'?403:409});

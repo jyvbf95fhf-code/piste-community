@@ -79,7 +79,7 @@ export function createCoachingHandler({admin,authClient,clock=Date.now,giftCodes
  const token=request.headers.get('authorization')?.match(/^Bearer (.+)$/i)?.[1];if(!token)error('Connexion requise.',401);const result=await authClient.auth.getUser(token);if(result.error||!result.data?.user)error('Connexion expirée.',401);const uid=result.data.user.id;
  const profile=assertResult(await admin.from('coaching_remote_users').select(body.operation==='profile'?'id,display_name,qa,enabled,profile_photo':'id,display_name,qa,enabled').eq('id',uid).eq('enabled',true).maybeSingle());if(!profile)error('Compte non autorisé pour ce pilote.',403);
  if(body.operation==='admin-heartbeat'){
-  return respond(assertResult(await admin.rpc('v2_admin_hub',{p_actor:uid,p_op:'heartbeat',p:{camera:body.camera===true}})));
+  return respond(assertResult(await admin.rpc('v2_admin_hub',{p_actor:uid,p_op:'heartbeat',p:{camera:body.camera===true,watching:body.watching===true,viewers:Number.isInteger(body.viewers)?Math.max(0,Math.min(1000,body.viewers)):0}})));
  }
  if(body.operation==='profile-photo-save'){
   const photo=body.photo;

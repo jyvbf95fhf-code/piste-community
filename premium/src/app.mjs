@@ -6,7 +6,7 @@ import {currentAttempt} from './ops-departures.mjs';
 import {mountOpsTeamChat,OpsTeamChatSlot} from './ops-team-chat.mjs';
 import {createCoachingGuestDemoControls} from './coaching-guest-demo-controls.mjs';
 import {mountFieldMedia} from './field-media.mjs';
-import {broadcastingCamera,liveCameraTrack,syncCoachingVideo} from './coaching-video-pilot.mjs';
+import {videoObservation,liveCameraTrack,syncCoachingVideo} from './coaching-video-pilot.mjs';
 import {retainLiveScreen} from './live-render.mjs';
 import {mountScientificMap} from './scientific-session-map.mjs';
 import {hasLivePremium,LivePremiumGate} from './live-premium.mjs';
@@ -411,7 +411,7 @@ if(adminStore.real){
  const pulse=async()=>{
   if(document.hidden||!currentUser?.user_id||!navigator.onLine||sendingPulse)return;
   sendingPulse=true;
-  try{await accountApi.callForOwner(currentUser.user_id,{operation:'admin-heartbeat',camera:broadcastingCamera()});}
+  try{await accountApi.callForOwner(currentUser.user_id,{operation:'admin-heartbeat',...videoObservation()});}
   catch{}finally{sendingPulse=false;}
  };
  if(location.hostname==='piste-community-v2-premium.vercel.app'){
