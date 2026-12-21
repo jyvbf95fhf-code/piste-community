@@ -69,3 +69,10 @@ test('Unsupported locks keep the existing store usable with a visible warning',a
  const s=fixture().open({writer});
  assert.match(s.storageNotice(),/seul onglet/);assert.ok(draft(s).id);
 });
+test('A rejected lock request never silently grants write access',async()=>{
+ for(const request of [()=>{throw Error('blocked');},async()=>{throw Error('denied');}]){
+  const writer=await acquireOpsWriter(ownerId,{request});
+  assert.equal(writer.writable,false);
+  assert.throws(()=>draft(fixture().open({writer})),/lecture seule/);
+ }
+});
