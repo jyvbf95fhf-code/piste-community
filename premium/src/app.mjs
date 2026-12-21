@@ -51,6 +51,7 @@ import {createCommunityFeed} from './community-feed.mjs';
 import {mountCommunityMaps} from './community-map.mjs';
 import {createCommunityFriendships} from './community-friendships.mjs';
 import {DataExportsPanel,createDataExportController} from './data-exports-client.mjs';
+import {inviteMember} from './admin-invite.mjs';
 import {mountCameraPanel} from './admin-camera.mjs';
 import {createRemoteAdminStore} from './admin-remote-store.mjs';
 import {mountSyncLifecycle} from './app-sync-lifecycle.mjs';
@@ -2337,6 +2338,8 @@ function handleDogForm(event){
 }
 
 document.addEventListener('click',async event=>{
+ const inviteButton=event.target.closest('[data-admin-shell] [data-signup-link]');
+ if(inviteButton){event.preventDefault();await inviteMember(inviteButton);return;}
  if(event.target.closest('[data-admin-shell]')&&adminController.handleClick(event))return;
  if(event.target.closest('[data-ops-diagnostics]')){
   const owner=operationalGpsOwnerId,log=opsDiagnostics;

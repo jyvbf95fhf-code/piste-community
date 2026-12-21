@@ -1,3 +1,4 @@
+import {invitePanel} from './admin-invite.mjs';
 import {cameraPanel} from './admin-camera.mjs';
 import {memberVideo} from './admin-economics.mjs';
 import {face,watch,tools} from './admin-tools.mjs';
@@ -29,6 +30,7 @@ function dashboard(d){
  const alerts=rows.filter(r=>r.quota_day===new Date().toISOString().slice(0,10)&&r.quota_limit>0&&r.used>=.8*r.quota_limit);
  return `<section class="am-box"><h2>Gérer les accès</h2>${search()}
  <div class="am-actions">${link('/admin/codes',d.permissions.manageCodes?'＋ Créer un code':'Voir les codes')}${link('/admin/members','Membres et droits')}</div></section>
+ ${invitePanel()}
  ${watch(d)}<div class="am-stats">${[['Membres',s.members],['Premium¹',s.premium],['Actifs sur 30 j',s.active_users_30d],['Sessions',s.sessions]].map(([k,v])=>`<div><strong>${e(v??'—')}</strong><small>${k}</small></div>`).join('')}</div>
  <small>Hors comptes de test. ¹ Hors propriétaire. Activité mesurée par les sauvegardes.</small>
  <section class="am-box"><h2>À surveiller</h2>
@@ -42,7 +44,7 @@ function dashboard(d){
 function members(d,route){
  const filter=route.query?.filter;
  const list=d.members.filter(m=>filter==='premium'?premium(m):filter==='free'?!premium(m):filter==='science'?m.scientific_role:filter==='suspended'?m.account_status==='suspended':filter==='idle'?m.account_status==='active'&&Date.parse(m.last_data_activity_at||m.joined_at)<Date.now()-30*86400000:true);
- return `<section class="am-box"><h2>Membres et droits</h2>${search(d.query)}
+ return `${invitePanel()}<section class="am-box"><h2>Membres et droits</h2>${search(d.query)}
  <div class="am-tags">${[['','Tous'],['premium','Premium'],['free','Gratuit'],['science','Science'],['suspended','Suspendus'],['idle','Sans sauvegarde depuis 30 j']].map(([key,title])=>link('/admin/members?filter='+key+'&query='+encodeURIComponent(d.query||''),title)).join('')}</div>
  <p>${list.length} résultat${list.length===1?'':'s'}</p>${list.map(m=>row(m)).join('')||link('/admin/members','Réinitialiser la recherche')}</section>`;
 }

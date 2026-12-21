@@ -2,6 +2,7 @@
 set -eu
 node scripts/check-retry-safety.mjs
 node --test \
+  tests/admin-invite.test.mjs \
   tests/admin-camera.test.mjs \
   tests/coaching-video-pilot.test.mjs \
   tests/coaching-planned-overlay.test.mjs \
