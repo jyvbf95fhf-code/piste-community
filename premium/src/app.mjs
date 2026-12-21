@@ -133,6 +133,7 @@ import {pisteSessionRows,pistePreparedRows,pisteVisibleRows,normalizePisteOption
 import {verifyOpsEntry,createOpsRefreshGate} from './ops-connectivity.mjs';
 import {createOpsDiagnostics,openOpsDiagnostics} from './ops-diagnostics.mjs';
 import {createCapacityMonitor} from './ops-capacity.mjs';
+import {acquireOpsWriter} from './ops-write-guard.mjs';
 import {openOpsRescue} from './ops-rescue.mjs';
 import { createOperationalMissionStore } from './operational-missions.mjs';
 import { operationalMissionView, operationalReplayView, resolveOperationalRoute, previousOperationalDraft } from './operational-views.mjs';
@@ -197,12 +198,17 @@ try{
  if(auth.getSession().access==='pending')authNotice='Votre compte est connecté. L’accès au Coaching V2 attend une autorisation.';}catch(error){authNotice=error.message;}
 let currentUser=auth.getSession().user;
 async function prepareOpsRescue(ownerId){
- if(!ownerId||!storage)return null;
+ if(!ownerId)return null;
+ let locks;
+ try{locks=navigator.locks;}catch{}
+ const writer=await acquireOpsWriter(ownerId,locks);
+ let backup=null;
  try{
-  const copy=await openOpsRescue(ownerId,window.indexedDB);
-  if(auth.getSession().user?.user_id===ownerId)return copy;
-  copy?.close();
+  if(writer.writable&&storage)backup=await openOpsRescue(ownerId,window.indexedDB);
  }catch{}
+ const handle={ownerId,writer,backup,close(){writer.close();backup?.close();}};
+ if(auth.getSession().user?.user_id===ownerId)return handle;
+ handle.close();
  return null;
 }
 let opsRescue=await prepareOpsRescue(currentUser?.user_id);
@@ -309,12 +315,53 @@ window.addEventListener('online',()=>noteOpsLifecycle('online'));
 document.addEventListener('visibilitychange',()=>noteOpsLifecycle(document.visibilityState==='visible'?'foreground':'background'));
 window.addEventListener('pagehide',()=>noteOpsLifecycle('pagehide'));
 window.addEventListener('pageshow',e=>{if(e.persisted)noteOpsLifecycle('pageshow');});
+function showOpsSaveNotice(){
+ const owner=auth.getSession().user?.user_id;
+ const store=operationalStore;
+ const active=owner&&owner===operationalGpsOwnerId;
+ const message=active?store.storageNotice():'';
+ const visible=message&&(store.needsLocalSave()||resolveOperationalRoute(location.pathname)||location.pathname.startsWith('/sessions'));
+ let banner=document.getElementById('ops-save-notice');
+ if(!visible){banner?.remove();return;}
+ if(!banner){
+  banner=document.createElement('aside');
+  banner.id='ops-save-notice';
+  banner.setAttribute('role','alert');
+  banner.style.cssText='position:fixed;top:calc(6px + env(safe-area-inset-top));left:3%;right:3%;z-index:10001;padding:10px 12px;border-radius:12px;background:#702012;color:white;font:600 14px/1.35 system-ui;box-shadow:0 2px 12px #0005';
+  document.body.append(banner);
+ }
+ banner.textContent=message;
+ if(opsRescue?.writer.writable&&(store.needsLocalSave()||message.startsWith('Stockage OPS'))){
+  const button=document.createElement('button');
+  button.type='button';button.textContent='Revérifier';
+  button.style.cssText='margin-left:8px;min-height:36px;color:#43150c;background:white;border-radius:8px;padding:4px 10px';
+  button.onclick=()=>{if(store===operationalStore){store.retryLocalSave();showOpsSaveNotice();}};
+  banner.append(button);
+ }
+}
+function retryOpsIfNeeded(){
+ if(operationalGpsOwnerId&&auth.getSession().user?.user_id===operationalGpsOwnerId&&operationalStore.needsLocalSave())
+  operationalStore.retryLocalSave();
+}
+window.addEventListener('beforeunload',event=>{
+ if(operationalStore.needsLocalSave()){event.preventDefault();event.returnValue=true;}
+});
+document.addEventListener('visibilitychange',retryOpsIfNeeded);
+window.addEventListener('pagehide',event=>{
+ retryOpsIfNeeded();
+ if(!event.persisted)opsRescue?.close();
+});
+setInterval(()=>{if(!document.hidden)retryOpsIfNeeded();},15000);
 function makeOpsStore(ownerId){
- const rescue=opsRescue?.ownerId===ownerId?opsRescue:null;
+ const handle=opsRescue?.ownerId===ownerId?opsRescue:null;
+ const rescue=handle?.backup;
+ const writer=handle?.writer||(ownerId&&auth.assurance==='supabase-auth'?{writable:false}:null);
  let previous='';
  const log=opsDiagnostics=ownerId?createOpsDiagnostics({storage,ownerId}):null;
  let rescueStatus=null;
- const store=createOperationalMissionStore({storage,ownerId,rescue,onDiagnostic(code){
+ const store=createOperationalMissionStore({storage,ownerId,rescue,writer,onStorageState(){
+  queueMicrotask(()=>{if(store===operationalStore)showOpsSaveNotice();});
+ },onDiagnostic(code){
   if(!log||opsDiagnostics!==log||auth.getSession().user?.user_id!==ownerId)return;
   log.record(code);
   if(code==='tracking_started'&&navigator.onLine===false)log.record('offline');
@@ -1238,6 +1285,7 @@ function render(focus=false) {
  currentUser=auth.getSession().user;syncIdentities(accountClient,auth.assurance==='supabase-auth'?currentUser?.user_id:null);reconcileCommunityFriendships(route);syncJumolfVerifiedEntitlement();reconcileSharedIdentity();reconcileCoachingInvitations();restoreProfileForUser();refreshSharedCatalog();
  restoreTrackLibraryForUser();
  restoreOperationalGpsForUser();
+ showOpsSaveNotice();
  reconcileAccountAutoSync();
  void communityAutoPublication?.sync(jumolfRawSources());
  reconcileOpsLive();reconcileOpsLiveRoute(route);reconcileFriendLive();void tickOpsLive();updateLiveBadge();
@@ -2347,9 +2395,10 @@ document.addEventListener('click',async event=>{
  if(handleCoachingFieldClick(event))return;
  if(handleCoachingSetupClick(event))return;
  const action=event.target.closest('[data-action]')?.dataset.action;
+ if(action==='logout'&&operationalStore.needsLocalSave()){retryOpsIfNeeded();if(operationalStore.needsLocalSave()&&!window.confirm('Des données OPS ne sont pas sauvegardées. Se déconnecter et risquer de perdre les derniers points ?'))return;}
  if(action==='logout') {communityAutoPublication?.dispose();communityAutoPublication=null;friendLive?.dispose();friendLive=null;friendLiveOwner=null;persistentFeed?.dispose();persistentFeed=null;persistentCommunity?.dispose();persistentCommunity=null;communityOwnerId=null;communityEntryKey='';coachingWizardState=null;opsGps.pause();cleanupCoachingExit();exitSavePending=false;normalCoachingBeforeQa=null;qaInitialized=false;searchState=search.createSearch();searchUI={};debriefUI={tab:'summary'};terrainOpen=false;tracerState=tracer.createTracer();tracerUI={}; refreshPushDevice({ownerId:null});
  await leavePushAccount(pushOptions(auth.getSession().user?.user_id));
- await auth.signOut(); preparationState=null;preparationUI={simulatorOpen:false,feedback:''};coachingDraft=newCoachingDraft();notifiedCoachingStarts=new Set();trackLibraryOwnerId=null;trackLibrary=createTrackLibrary();sessionCatalog.clear();operationalStore.clear();operationalStore=createOperationalMissionStore();operationalUI={mode:'',eventType:'Départ',note:''};trackUI=newTrackUI();dogsStore=createDogsStore();communityStore=createCommunityStore();communityLiveStore=createCommunityLiveStore({communityStore});communityController=makeCommunityController();jumolfStore=createJumolfStore({entitlement:'none',accessCodeCatalog:adminStore.codeCatalog(),currentUserId:null});jumolfController=makeJumolfController(); history.replaceState({},'','/auth'); render(true); return; }
+ await auth.signOut(); opsRescue?.close();opsRescue=null;operationalGpsOwnerId=null;showOpsSaveNotice(); preparationState=null;preparationUI={simulatorOpen:false,feedback:''};coachingDraft=newCoachingDraft();notifiedCoachingStarts=new Set();trackLibraryOwnerId=null;trackLibrary=createTrackLibrary();sessionCatalog.clear();operationalStore.clear();operationalStore=createOperationalMissionStore();operationalUI={mode:'',eventType:'Départ',note:''};trackUI=newTrackUI();dogsStore=createDogsStore();communityStore=createCommunityStore();communityLiveStore=createCommunityLiveStore({communityStore});communityController=makeCommunityController();jumolfStore=createJumolfStore({entitlement:'none',accessCodeCatalog:adminStore.codeCatalog(),currentUserId:null});jumolfController=makeJumolfController(); history.replaceState({},'','/auth'); render(true); return; }
  const sessionRemove=event.target.closest('[data-session-remove]');if(sessionRemove){const id=sessionRemove.dataset.sessionId,scope=sessionRemove.dataset.sessionRemove,ownerId=currentUser?.user_id,confirmation=SessionRemovalConfirmation(sessionPolicy(id),{scope});if(!confirmation){Toast('Suppression indisponible pour cette session.');return;}ConfirmationDialog({...confirmation,onConfirm:()=>{void removeSession(id,scope,ownerId).catch(error=>Toast(error.message));}});return;}
  const dogDefault=event.target.closest('[data-dog-set-default]');if(dogDefault){try{const dog=sessionDog(dogDefault.dataset.dogSetDefault);if(!dog)throw Error('Chien pisteur indisponible.');profileStore.setPrimaryDog(dog.id);jumolfController=makeJumolfController();render();Toast('Chien pisteur par défaut enregistré sur cet appareil.');}catch(error){Toast(error.message);}return;}
  const dogRemove=event.target.closest('[data-dog-remove]');if(dogRemove){const id=dogRemove.dataset.dogRemove,ownerId=currentUser?.user_id,dog=localDog(id);if(!dog||isProtectedDog(dog)){Toast('LOBO et sa démonstration sont protégés.');return;}ConfirmationDialog({title:'Supprimer ce chien ?',description:'Seule cette fiche sera retirée. Les pistes, séances et historiques, y compris partagés, restent conservés. Le prochain chien pisteur disponible deviendra le choix par défaut. Une sauvegarde cloud associée sera également supprimée si elle est identifiée.',onConfirm:()=>{void removeAccountDog(id,ownerId).catch(error=>Toast(error.message));}});return;}

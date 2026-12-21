@@ -1,3 +1,4 @@
+import {createOpsReserve} from './ops-write-guard.mjs';
 import {splitAttempt} from './ops-departures.mjs';
 import {packOps,unpackOps,unpackOpsRecord} from './ops-gps-storage.mjs';
 import {normalizeRetrospective,retrospectiveMetrics} from './operational-retrospective.mjs';
@@ -105,16 +106,35 @@ export function createOperationalMissionStore({
   clock = () => Date.now(),
   storage = null,
   rescue = null,
+  writer = null,
+  onStorageState = () => {},
   onRescueChange = () => {},
   onDiagnostic = null,
   ownerId = null
 } = {}) {
   if(!ownerId||rescue?.ownerId!==ownerId)rescue=null;
+  const reserve=createOpsReserve(storage);
+  const writable=()=>!writer||writer.writable;
+  const busy='OPS en lecture seule. Fermez l’autre onglet PISTE puis rechargez cette page.';
+  function warning(){
+    if(!writable())return busy;
+    if(persistenceError)return persistenceError;
+    if(reserve.low())return 'Stockage OPS presque plein. Libérez de l’espace sans effacer les données de PISTE.';
+    if(writer&&!writer.exclusive)return 'Verrouillage indisponible. Gardez un seul onglet PISTE ouvert.';
+    return '';
+  }
+  let previousNotice='';
+  function notify(){
+    const message=warning();
+    if(message===previousNotice)return;
+    previousNotice=message;
+    try{onStorageState(message);}catch{}
+  }
   function diagnose(code){try{onDiagnostic?.(code);}catch{/* Diagnostics must never block the mission. */}}
   let rescueAttempt=0,recovered=false;
   const records = new Map();
   const persistenceKey=ownerId?'piste-v2-ops-gps:'+ownerId:null;
-  let retryNeeded=false,localBlocked=false,lastSaved=null,unconfirmedWrite=null,persistenceError='',cloudBlocked=false;
+  let conflict=false,retryNeeded=false,localBlocked=false,lastSaved=null,unconfirmedWrite=null,persistenceError='',cloudBlocked=false;
   const cloudKey=ownerId?'piste-v2-ops-cloud:'+ownerId:null;
   function readCloudCopies(){
     if(!storage)throw Error('Stockage local indisponible.');
@@ -156,7 +176,7 @@ export function createOperationalMissionStore({
   if(persistenceKey&&storage)try{
     lastSaved=storage.getItem(persistenceKey)??null;
     let rows=readLocal(lastSaved);
-    const copy=rescue?.take();
+    const copy=writable()?rescue?.take():null;
     if(copy){
       try{
         if(copy.version!==1||copy.ownerId!==ownerId||typeof copy.json!=='string'||!copy.revision)throw Error();
@@ -179,9 +199,13 @@ export function createOperationalMissionStore({
     }
     for(const row of rows)records.set(row.id,row);
   }catch{localBlocked=true;persistenceError='Sauvegarde OPS locale illisible. Écriture suspendue pour préserver les données. Ne videz pas le stockage.';}
-  function requireLocalStorageIntegrity(){if(localBlocked)throw Error(persistenceError);}
+  function requireLocalStorageIntegrity(){if(!writable())throw Error(busy);if(localBlocked)throw Error(persistenceError);}
   let writeFailed=false;
   function persist(allowRescue=true){
+    if(!writable())throw Error(busy);
+    try{return saveSnapshot(allowRescue);}finally{notify();}
+  }
+  function saveSnapshot(allowRescue){
     if(!persistenceKey||localBlocked)return;
     const attempt=++rescueAttempt;
     let json;
@@ -202,7 +226,7 @@ export function createOperationalMissionStore({
         }else if(current===lastSaved){
           unconfirmedWrite=null;
         }else{
-          diagnose('conflict');
+          conflict=true;diagnose('conflict');
           persistenceError='Sauvegarde OPS modifiée dans un autre onglet. Modifications en mémoire uniquement. Gardez cette page ouverte.';
           return;
         }
@@ -210,17 +234,19 @@ export function createOperationalMissionStore({
       if(json!==lastSaved){
         // A second tab may have changed the envelope since we last read it.
         if((storage.getItem(persistenceKey)??null)!==lastSaved){
-          diagnose('conflict');
+          conflict=true;diagnose('conflict');
           persistenceError='Sauvegarde OPS modifiée dans un autre onglet. Modifications en mémoire uniquement. Gardez cette page ouverte.';
           return;
         }
-        storage.setItem(persistenceKey,json);
+        if(missions.some(m=>m.gpsTrack&&m.trackingState!=='stopped'))reserve.prepare();
+        reserve.write(persistenceKey,json);
         unconfirmedWrite=json;
         if(storage.getItem(persistenceKey)!==json)throw Error('Écriture GPS non confirmée.');
         lastSaved=json;
         unconfirmedWrite=null;
         personalChanged(ownerId);
       }
+      conflict=false;
       if(writeFailed){writeFailed=false;diagnose('write_ok');}
       persistenceError='';
       void rescue?.clear();
@@ -234,6 +260,7 @@ export function createOperationalMissionStore({
           persistenceError=ok?'Copie de secours OPS enregistrée sur cet appareil. Libérez de l’espace.':
             'Sauvegardes OPS indisponibles. Gardez cette page ouverte et libérez de l’espace.';
           if(ok)personalChanged(ownerId);
+          notify();
           onRescueChange(persistenceError,ok);
         }).catch(()=>{});
       }
@@ -264,7 +291,7 @@ export function createOperationalMissionStore({
   }
 
   function startTracking(id, { lastKnownPoint } = {}) {
-    const mission = requireMission(records, id);
+    const mission = getMutable(id);
     requireStatus(mission, 'Brouillon', 'Commencer le pistage');
     if (mission.trackingState !== 'ready') throw new Error('Le suivi ne peut être démarré qu’une seule fois.');
     mission.lastKnownPoint = mockPoint(lastKnownPoint);
@@ -286,7 +313,7 @@ export function createOperationalMissionStore({
   }
 
   function pauseTracking(id) {
-    const mission = requireMission(records, id);
+    const mission = getMutable(id);
     requireStatus(mission, 'En cours', 'Mettre le pistage en pause');
     if (mission.trackingState !== 'active') throw new Error('Seul un suivi actif peut être mis en pause.');
     const pausedAt = clock();
@@ -305,7 +332,7 @@ export function createOperationalMissionStore({
   }
 
   function resumeTracking(id, newAttempt=false) {
-    const mission = requireMission(records, id);
+    const mission = getMutable(id);
     requireStatus(mission, 'En cours', 'Reprendre le pistage');
     if (mission.trackingState !== 'paused' || mission.trackingPausedAt === null) throw new Error('Seul un suivi en pause peut être repris.');
     const resumedAt = clock();
@@ -325,7 +352,7 @@ export function createOperationalMissionStore({
   }
 
   function stopTracking(id, trackingStoppedAt = clock(), save = true) {
-    const mission = requireMission(records, id);
+    const mission = getMutable(id);
     requireStatus(mission, 'En cours', 'Arrêter le pistage');
     if (!['active', 'paused'].includes(mission.trackingState)) throw new Error('Le suivi est déjà arrêté.');
     const elapsedMs = trackingElapsedMs(mission, trackingStoppedAt);
@@ -421,6 +448,7 @@ export function createOperationalMissionStore({
     },
 
     remove(id,{ownerId:actorId,currentSessionId=''}={}){
+      if(!writable())return {ok:false,reason:'storage'};
       const mission=records.get(id);
       if(!mission)return {ok:false,reason:'not-found'};
       const policy=sessionRemovalPolicy(mission,{ownerId:actorId,currentSessionId});
@@ -661,7 +689,14 @@ export function createOperationalMissionStore({
       mission.events.push(event);appendJournal(mission,'terrain_event',{eventId:event.id});return snapshot(mission);
     },
     recoveredFromRescue(){return recovered;},
-    retryLocalSave(){if(retryNeeded)persist();},
+    retryLocalSave(){
+      if(!writable()||localBlocked)return;
+      if(retryNeeded)persist();
+      if(!retryNeeded&&reserve.low())reserve.check();
+      notify();
+    },
+    needsLocalSave(){return retryNeeded||!!unconfirmedWrite||conflict;},
+    storageNotice:warning,
     savedCharacters(){return lastSaved?.length||0;},
     persistenceWarning(){return persistenceError;},
 
@@ -673,7 +708,7 @@ export function createOperationalMissionStore({
     stopTracking: id => stopTracking(id),
 
     trackingElapsedMs(id, at = clock()) {
-      return trackingElapsedMs(getMutable(id), at);
+      return trackingElapsedMs(requireMission(records,id), at);
     },
 
     setLiveSharing(id, enabled) {
