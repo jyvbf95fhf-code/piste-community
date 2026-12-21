@@ -2,7 +2,7 @@
 const DB='piste-v2-archive-thumbnails-v1',STORE='images';
 export async function thumbnailCacheKey(segments,width,height){
  if(!Array.isArray(segments)||!segments.length||!segments.every(s=>Array.isArray(s)&&s.length&&s.every(p=>Number.isFinite(p?.latitude)&&Math.abs(p.latitude)<=90&&Number.isFinite(p?.longitude)&&Math.abs(p.longitude)<=180))||!Number.isFinite(width)||!Number.isFinite(height)||width<=0||height<=0||!globalThis.crypto?.subtle)return null;
- const bytes=new TextEncoder().encode(JSON.stringify(['ign-ortho-route-v1',width,height,segments.map(s=>s.map(p=>[p.latitude,p.longitude]))]));
+ const bytes=new TextEncoder().encode(JSON.stringify(['ign-ortho-route-v1',width,height,segments.map(s=>s.map(p=>[p.latitude,p.longitude,p.planned===true]))]));
  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
 }
 export function createArchiveThumbnailCache({indexedDB=globalThis.indexedDB,dbName=DB,maxEntries=120,maxBytes=12*1024*1024}={}){

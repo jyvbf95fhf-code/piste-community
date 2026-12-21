@@ -250,7 +250,7 @@ function updateNotificationBadge(){
 function renderCoachingUpdates(){
  updateNotificationBadge();
  if(document.querySelector('dialog[open][data-piste-owner],[data-search-outcome-form][data-sync-dirty="true"]'))return;
- if(location.pathname!=='/jumolf/rex'&&(['/','/sessions','/tracks','/notifications','/statistics','/dogs'].includes(location.pathname)||location.pathname.startsWith('/sessions/')||location.pathname.startsWith('/jumolf')||location.pathname.startsWith('/scientific'))&&!document.activeElement?.matches('input,textarea,select,[contenteditable="true"]'))render();
+ if(location.pathname!=='/jumolf/rex'&&(['/','/sessions','/tracks','/notifications','/statistics','/dogs'].includes(location.pathname)||location.pathname.startsWith('/sessions/')||location.pathname.startsWith('/jumolf')||location.pathname.startsWith('/scientific')||/^\/community(?:$|\/(?:post|profile)\/)/.test(location.pathname))&&!document.activeElement?.matches('input,textarea,select,[contenteditable="true"]'))render();
 }
 function coachingInvitationCards(options){return coachingInvitations?CoachingInvitations(coachingInvitations.view(),options):'';}
 let sharedIndex=dogsOwnerId?createSharedSessionIndex({ownerId:dogsOwnerId,storage}):null,sharedAttempt=0;
@@ -1178,7 +1178,7 @@ function renderCommunity(route){
   const previous=document.querySelector('[data-community-route]');
   if(previous?.dataset.communityPath!=='/community'&&feedReturn?.owner!==communityOwnerId)feedWindow.reset();
  }
- const content=CommunityScreen({route,feedWindow,store:communityViewStore(),dogs:route.type==='contacts'?[]:dogsStore.list(),tracks:route.type==='search'?trackListView(trackLibrary.list(),sessionCatalog.list(),sharedIndex?.list()||[]):[],source:route.type==='new'?communitySourceFromLocation():null,sourceOptions:route.type==='new'?communitySourceOptions():[],query:new URLSearchParams(location.search).get('q')||'',shareMode:new URLSearchParams(location.search).get('share')||'post'});
+ const content=CommunityScreen({route,feedWindow,sessionIndex:sharedIndex,store:communityViewStore(),dogs:route.type==='contacts'?[]:dogsStore.list(),tracks:route.type==='search'?trackListView(trackLibrary.list(),sessionCatalog.list(),sharedIndex?.list()||[]):[],source:route.type==='new'?communitySourceFromLocation():null,sourceOptions:route.type==='new'?communitySourceOptions():[],query:new URLSearchParams(location.search).get('q')||'',shareMode:new URLSearchParams(location.search).get('share')||'post'});
  if(route.type!=='profile'||!opsLiveRemote||persistentCommunity||!communityStore.getContacts().some(c=>c.id===route.id))return content;
  void opsLiveRemote.loadDirectory().catch(()=>{});const binding=opsLiveBindings.get(route.id);
  return content+`<section class="card"><h2>Compte Live OPS</h2><p>Associez explicitement ce contact à son compte PISTE. Son nom seul ne donne aucun accès distant.</p><form data-ops-account-link="${escapeHTML(route.id)}"><label>Compte réel<select name="userId" required><option value="">Choisir le compte du contact</option>${opsLiveRemote.view().directory.map(p=>`<option value="${escapeHTML(p.id)}" ${binding?.userId===p.id?'selected':''}>${escapeHTML(p.display_name)} · ${escapeHTML(p.id)}</option>`).join('')}</select></label><button class="button button-dark">Associer ce compte et appliquer l’autorisation Live</button></form></section>`;

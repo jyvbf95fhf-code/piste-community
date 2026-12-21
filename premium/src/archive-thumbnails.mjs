@@ -24,7 +24,7 @@ export function mountArchiveMaps({document=globalThis.document,L=globalThis.L,In
   if(key){let saved;try{saved=await cache.get(owner,key);}catch{}if(!current())return;if(saved){if(await paint(saved))return;if(!current())return;try{await cache.remove?.(owner,key);}catch{}}}
   if(!current()||!L)return;
   const map=L.map(el,{zoomControl:false,attributionControl:false,dragging:false,scrollWheelZoom:false,doubleClickZoom:false,boxZoom:false,keyboard:false,touchZoom:false,zoomAnimation:false,fadeAnimation:false,markerZoomAnimation:false});row.map=map;
-  const points=segments.flat().map(p=>[p.latitude,p.longitude]);map.setView(points[0],16);if(points.length>1)map.fitBounds(points,{padding:[7,7],maxZoom:17,animate:false});
+  const points=segments.flat().map(p=>[p.latitude,p.longitude]);const start=segments.find(s=>!s[0].planned)?.[0],origin=start?[start.latitude,start.longitude]:points[0];map.setView(origin,16);if(points.length>1)map.fitBounds(points,{padding:[7,7],maxZoom:17,animate:false});
   const tileUrl='https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&FORMAT=image/jpeg&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}';const tiles=L.tileLayer(tileUrl,{maxZoom:19,...(key?{crossOrigin:'anonymous'}:{})});let failed=false;
   tiles.on('tileerror',()=>{failed=true;});
   if(key)tiles.once('load',async()=>{
@@ -36,15 +36,15 @@ export function mountArchiveMaps({document=globalThis.document,L=globalThis.L,In
     const rect=el.getBoundingClientRect(),left=rect.left+el.clientLeft,top=rect.top+el.clientTop;
     for(const img of images){const tile=img.getBoundingClientRect();ctx.drawImage(img,tile.left-left,tile.top-top,tile.width,tile.height);}
     ctx.strokeStyle='#87e7d7';ctx.lineWidth=3;ctx.lineJoin=ctx.lineCap='round';
-    for(const segment of segments)if(segment.length>1){ctx.beginPath();segment.forEach((p,i)=>{const point=map.latLngToContainerPoint([p.latitude,p.longitude]);if(i)ctx.lineTo(point.x,point.y);else ctx.moveTo(point.x,point.y);});ctx.stroke();}
-    const marker=(p,fill,stroke)=>{const point=map.latLngToContainerPoint(p);ctx.beginPath();ctx.arc(point.x,point.y,3,0,Math.PI*2);ctx.fillStyle=fill;ctx.fill();ctx.strokeStyle=stroke;ctx.lineWidth=1;ctx.stroke();};marker(points[0],'#a5f39d','#091a21');if(points.length>1)marker(points.at(-1),'#ff7676','#fff');
+    for(const segment of segments)if(segment.length>1){ctx.strokeStyle=segment[0].planned?'#63ff70':'#87e7d7';ctx.beginPath();segment.forEach((p,i)=>{const point=map.latLngToContainerPoint([p.latitude,p.longitude]);if(i)ctx.lineTo(point.x,point.y);else ctx.moveTo(point.x,point.y);});ctx.stroke();}
+    const marker=(p,fill,stroke)=>{const point=map.latLngToContainerPoint(p);ctx.beginPath();ctx.arc(point.x,point.y,3,0,Math.PI*2);ctx.fillStyle=fill;ctx.fill();ctx.strokeStyle=stroke;ctx.lineWidth=1;ctx.stroke();};marker(origin,'#a5f39d','#091a21');if(points.length>1)marker(points.at(-1),'#ff7676','#fff');
     const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.86));if(!blob||!current())return;
     if(await paint(blob)){if(current())try{await cache.put(owner,key,blob);}catch{}}
    }catch{/* A tainted canvas or denied storage leaves the geographic map usable. */}
   });
   tiles.addTo(map);
-  for(const segment of segments)if(segment.length>1)L.polyline(segment.map(p=>[p.latitude,p.longitude]),{color:'#87e7d7',weight:3,opacity:1,interactive:false}).addTo(map);
-  L.circleMarker(points[0],{radius:3,color:'#091a21',weight:1,fillColor:'#a5f39d',fillOpacity:1,interactive:false}).addTo(map);if(points.length>1)L.circleMarker(points.at(-1),{radius:3,color:'#fff',weight:1,fillColor:'#ff7676',fillOpacity:1,interactive:false}).addTo(map);
+  for(const segment of segments)if(segment.length>1)L.polyline(segment.map(p=>[p.latitude,p.longitude]),{color:segment[0].planned?'#63ff70':'#87e7d7',weight:3,opacity:1,interactive:false}).addTo(map);
+  L.circleMarker(origin,{radius:3,color:'#091a21',weight:1,fillColor:'#a5f39d',fillOpacity:1,interactive:false}).addTo(map);if(points.length>1)L.circleMarker(points.at(-1),{radius:3,color:'#fff',weight:1,fillColor:'#ff7676',fillOpacity:1,interactive:false}).addTo(map);
  };
  if(IntersectionObserver)observer=new IntersectionObserver(entries=>{for(const entry of entries)if(entry.isIntersecting){observer.unobserve(entry.target);void mount(entry.target).catch(()=>{});}},{rootMargin:'160px'});
  for(const el of document?.querySelectorAll('[data-archive-map]')||[])if(observer)observer.observe(el);else void mount(el).catch(()=>{});

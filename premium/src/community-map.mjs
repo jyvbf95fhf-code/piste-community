@@ -9,11 +9,11 @@ function paint(element,L,geometry,{fullscreen=false}={}){
  let tiles=L.tileLayer(layer.url,{maxZoom:layer.maxZoom,attribution:layer.attribution}).addTo(map);
  const bounds=[];
  const searchBounds=[];
- for(const [segments,color] of [[geometry.poseSegments,'#ef635c'],[geometry.segments,'#36c9f4']]){
+ for(const [segments,color] of [[geometry.plannedSegments,'#63ff70'],[geometry.poseSegments,'#ef635c'],[geometry.segments,'#36c9f4']]){
   for(const segment of segments||[]){
    const coords=segment.filter(p=>Number.isFinite(p.y)&&Number.isFinite(p.x)).map(p=>[p.y,p.x]);
    if(coords.length<2)continue;
-   L.polyline(coords,{color,weight:5}).addTo(map);
+   L.polyline(coords,{color,weight:segments===geometry.plannedSegments?7:5,...(segments===geometry.plannedSegments?{dashArray:'10 6'}:{})}).addTo(map);
    bounds.push(...coords);
    if(segments===geometry.segments)searchBounds.push(...coords);
   }
@@ -55,6 +55,7 @@ function openOverlay(element,L,trigger,original){
   if(!pattern.test(present)){const item=document.createElement('span');item.textContent=label+' : non renseigné';stats.append(item);}
  }
  const corridor=document.createElement('span');corridor.textContent=geometry.corridor?.polygons?.length?'Couloir olfactif estimé · données explicitement partagées':'Couloir olfactif : indisponible dans les données partagées';stats.append(corridor);
+ if(geometry.plannedSegments?.length){const legend=document.createElement('span');legend.textContent='🟢 Parcours prévu · 🔵 Conducteur GPS';stats.append(legend);}
  panel.append(mapElement,toolbar,stats);document.body.append(panel);
  overlay={element:panel,source:element,trigger,row:paint(mapElement,L,geometry,{fullscreen:true})};
  close.focus({preventScroll:true});

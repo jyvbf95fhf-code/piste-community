@@ -36,9 +36,10 @@ function coachingMetricMarkup(metrics){
  return values.filter(([,value])=>Number.isFinite(value)&&value>=0).map(([label,value,format])=>
   `<span><b>${label}</b> · ${e(format(value))}</span>`).join('');
 }
-function attachmentMarkup(attachment,metrics){
+import {communityOverlay,comparisonLegend} from './coaching-planned-overlay.mjs';
+function attachmentMarkup(attachment,metrics,sessionIndex,viewer){
  if(!attachment?.fields)return '';
- const fields=attachment.fields,entries=[];
+ const fields=communityOverlay(attachment,sessionIndex,viewer),entries=[];
  for(const field of ['title',...COMMUNITY_SHARE_FIELDS]){const value=fields[field];if(field==='title'&&fields.dog?.name&&value==='Coaching · '+fields.dog.name){entries.push('<span><b>Coaching</b> · '+e(fields.dog.name)+'</span>');continue;}
   if(field==='dog'&&value?.name&&fields.title==='Coaching · '+value.name)continue;if(value===undefined||field==='distance'&&Number.isFinite(metrics?.completedDistanceM))continue;
   const legacyMinutes=field==='trackAge'&&typeof value==='string'?value.match(/^(\d+) min$/):null;
@@ -51,7 +52,7 @@ function attachmentMarkup(attachment,metrics){
  const map=realMap|| (trace?`<svg class="community-trace-map" viewBox="0 0 360 260" role="img" aria-label="Aperçu de tracé partagé en lecture seule"><path class="community-map-grid" d="M0 65h360M0 130h360M0 195h360M90 0v260M180 0v260M270 0v260"></path><g>${trace}</g></svg>`:'');
  const coachingMetrics=coachingMetricMarkup(metrics);
  if(!entries.length&&!map&&!coachingMetrics)return '';
- return `<section class="community-attachment" aria-label="Données choisies pour le partage"><div class="community-attachment-copy">${entries.join('')}${coachingMetrics}</div>${map}<small>Lecture seule · données explicitement partagées</small></section>`;
+ return `<section class="community-attachment" aria-label="Données choisies pour le partage"><div class="community-attachment-copy">${entries.join('')}${coachingMetrics}</div>${fields.map?.plannedSegments?.length?comparisonLegend:''}${map}<small>Lecture seule · données explicitement partagées</small></section>`;
 }
 const teamRoles={driver:'Conducteur',traceur:'Traceur',coach:'Coach',observer:'Observateur'};
 export function sharedCoachingCards(posts){
@@ -101,7 +102,7 @@ function coachingTeamMarkup(team,showReason){
  if(!participants&&!reason)return '';
  return `<div class="community-coaching-team"><ul class="community-session-team" aria-label="Participants à la séance">${participants}</ul>${reason}</div>`;
 }
-function postCard(post,store,dogs,{detail=false,shareMode='post',team=[]}={}){
+function postCard(post,store,dogs,{detail=false,shareMode='post',team=[],sessionIndex}={}){
  const person=store.getProfile(post.authorId)||{id:post.authorId,displayName:'Membre'},dog=selectedDog(dogs,post.dogId),liked=post.likes.includes(store.viewerId);
  const comments=detail?post.comments.map(comment=>{const author=store.getProfile(comment.authorId)||{displayName:'Membre'};return `<li>${profileLink(author)}<p>${e(comment.text)}</p>${comment.authorId===store.viewerId?htmlButton('delete-comment','Supprimer',`data-post-id="${e(post.id)}" data-comment-id="${e(comment.id)}"`):''}</li>`;}).join(''):'';
  const photo=post.photo?`<img class="community-post-photo" src="${e(post.photo)}" alt="Photo terrain partagée" loading="lazy">`:'';
@@ -120,7 +121,7 @@ function postCard(post,store,dogs,{detail=false,shareMode='post',team=[]}={}){
   const member=store.getProfile(entry.authorId),role=teamRoles[entry.attachment.role];
   return `<li><a href="/community/post/${encodeURIComponent(entry.id)}">${friend(entry.authorId,member?.displayName||'Membre')}${role?` · ${e(role)}`:''}</a></li>`;
  }).join('')}</ul>`:'';
- const body=`${photo}${text}${dog?dogCard(dog):''}${teamLinks}${attachmentMarkup(post.attachment,coachingTeam?.metrics)}`;
+ const body=`${photo}${text}${dog?dogCard(dog):''}${teamLinks}${attachmentMarkup(post.attachment,coachingTeam?.metrics,sessionIndex,store.viewerId)}`;
  const menu=`<details class="community-post-menu"><summary aria-label="Actions de modération">···</summary><div>${htmlButton('report-post','Signaler',`data-post-id="${e(post.id)}"`)}${htmlButton('hide-post','Masquer',`data-post-id="${e(post.id)}"`)}${post.authorId===store.viewerId&&post.attachment?.type==='session'&&post.visibility!=='private'&&store.makeOwnPostPrivate?htmlButton('make-private','Rendre privée',`data-post-id="${e(post.id)}"`):''}${post.authorId===store.viewerId?htmlButton('delete-post','Supprimer ma publication',`data-post-id="${e(post.id)}"`):''}</div></details>`;
  const actions=`<div class="community-post-actions">${htmlButton('like',liked?'Ne plus aimer':'J’aime',`data-post-id="${e(post.id)}" aria-pressed="${liked}"`)}<span class="community-like-count">${post.likes.length} J’aime</span><a class="community-comment-link" href="/community/post/${encodeURIComponent(post.id)}">${post.comments.length} commentaire${post.comments.length===1?'':'s'}</a><button type="button" class="button button-subtle" data-community-action="share-post" data-post-id="${e(post.id)}">Partager la publication</button>${post.attachment?.type==='track'?`<button type="button" class="button button-subtle" data-community-action="share-track" data-post-id="${e(post.id)}">Partager la piste</button>`:''}</div>`;
  const commentBlock=detail?`<section class="community-comments"><h2>Commentaires <span>${post.comments.length}</span></h2>${comments?`<ul>${comments}</ul>`:EmptyState('Pas encore de commentaire','Les retours publiés apparaîtront ici.','users')}<form data-community-form="comment" data-post-id="${e(post.id)}"><label for="community-comment-${e(post.id)}">Ajouter un commentaire</label><textarea id="community-comment-${e(post.id)}" name="text" maxlength="600" required></textarea><button class="button button-gold" type="submit">Publier le commentaire</button></form></section>`:'';
@@ -144,7 +145,7 @@ function contactPermissionControls(store,targetId){
 function pageHeader(kicker,title,description,actions=''){
  return `<header class="community-heading"><span class="eyebrow">${e(kicker)}</span><div><h1>${e(title)}</h1>${actions}</div><p>${e(description)}</p></header>`;
 }
-function profileScreen(route,store,dogs){
+function profileScreen(route,store,dogs,sessionIndex){
  const person=store.getProfile(route.id);if(!person)return `<section class="community-page community-profile-page">${EmptyState('Profil indisponible','Ce profil n’est pas disponible dans cette visite mock.','users')}<a class="button button-dark" href="/community">Retour au fil</a></section>`;
  const own=person.id===store.viewerId,ownDogs=(person.dogIds||[]).map(id=>selectedDog(dogs,id)).filter(Boolean),posts=store.getFeed().filter(post=>post.authorId===person.id);
  const actions=own?`<a class="button button-subtle" href="/community/contacts">Gérer mes contacts</a>`:relationActions(store,person.id);
@@ -173,7 +174,7 @@ function profileScreen(route,store,dogs){
    ${edit}
   </article>
   <section class="community-section community-profile-dogs"><h2>Chiens</h2>${dogsMarkup}</section>
-  <section class="community-section community-profile-publications"><h2>Publications <span>${posts.length}</span></h2>${posts.length?posts.map(post=>postCard(post,store,dogs)).join(''):EmptyState('Aucune publication visible','Les publications partagées par ce profil apparaîtront ici.','users')}</section>
+  <section class="community-section community-profile-publications"><h2>Publications <span>${posts.length}</span></h2>${posts.length?posts.map(post=>postCard(post,store,dogs,{sessionIndex})).join(''):EmptyState('Aucune publication visible','Les publications partagées par ce profil apparaîtront ici.','users')}</section>
  </section>`;
 }
 function contactsScreen(store,query=''){
@@ -265,8 +266,8 @@ export function createFeedWindow(){
   }
  };
 }
-function feedScreen(store,dogs,feedWindow){
- const card=({post,team})=>postCard(post,store,dogs,{team});
+function feedScreen(store,dogs,feedWindow,sessionIndex){
+ const card=({post,team})=>postCard(post,store,dogs,{team,sessionIndex});
  const renderCards=cards=>feedWindow?feedWindow.start(cards,card,store):cards.map(card).join('');
  const posts=store.getFeed(),notifications=store.getNotifications(),isDemo=!store.getFriendshipStatus;
  if(!posts.length)feedWindow?.reset();
@@ -274,18 +275,18 @@ function feedScreen(store,dogs,feedWindow){
  const notificationItems=notifications.map(item=>`<li>${e(item.type==='contact_request'?'Nouvelle demande de contact':item.type==='contact_accepted'?'Demande de contact acceptée':item.type==='follow'?'Nouvel abonnement':item.type==='like'?'Nouveau J’aime':'Nouveau commentaire')}</li>`).join('');
  return `<section class="community-page community-feed-page" data-community-route="feed">${pageHeader('PISTAGE · CHIENS · TERRAIN','Communauté','Des retours de terrain, des chiens et des traces partagées avec maîtrise.',actions)}${!isDemo?'<p class="community-local-note">Vos prochaines pistes OPS et Coaching terminées apparaissent ici pour vos amis. Menu ··· : rendre privée ou supprimer.</p>':''}${isDemo?'<p class="community-prototype-note">Prototype · publications et profils de démonstration.</p>':''}<details class="community-notifications"><summary>Notifications <span>${notifications.length}</span></summary>${notificationItems?`<ul>${notificationItems}</ul>`:EmptyState('Aucune notification','Les nouvelles interactions apparaîtront ici.','users')}</details>${store.getFeedStatus?.().error?`<p role="status">${e(store.getFeedStatus().error)}</p>`:''}<section class="community-feed" aria-label="Fil communautaire">${posts.length?renderCards(sharedCoachingCards(posts)):store.getFeedStatus?.().loading?'<p role="status">Chargement des publications…</p>':EmptyState('Le fil est calme','Les publications visibles apparaîtront ici.','users')}</section></section>`;
 }
-function postScreen(route,store,dogs,shareMode){
+function postScreen(route,store,dogs,shareMode,sessionIndex){
  const post=store.getVisiblePost(route.id);if(!post)return `<section class="community-page community-post-detail" data-community-route="post">${EmptyState('Publication indisponible','Elle est privée ou n’est pas disponible pour ce profil.','users')}<a class="button button-dark" href="/community">Retour au fil</a></section>`;
- return `<section class="community-page community-post-detail" data-community-route="post" data-share-mode="${shareMode==='track'?'track':'post'}"><a class="back-link" href="/community">← Communauté</a>${pageHeader(shareMode==='track'?'PISTE PARTAGÉE · LECTURE SEULE':'PUBLICATION COMMUNAUTÉ','Retour de terrain','Les données visibles sont celles choisies par l’auteur.')}${postCard(post,store,dogs,{detail:true,shareMode})}</section>`;
+ return `<section class="community-page community-post-detail" data-community-route="post" data-share-mode="${shareMode==='track'?'track':'post'}"><a class="back-link" href="/community">← Communauté</a>${pageHeader(shareMode==='track'?'PISTE PARTAGÉE · LECTURE SEULE':'PUBLICATION COMMUNAUTÉ','Retour de terrain','Les données visibles sont celles choisies par l’auteur.')}${postCard(post,store,dogs,{detail:true,shareMode,sessionIndex})}</section>`;
 }
 
-export function CommunityScreen({route,store,feedWindow,dogs=[],tracks=[],source=null,sourceOptions=[],query='',shareMode='post'}={}){
+export function CommunityScreen({route,store,feedWindow,sessionIndex,dogs=[],tracks=[],source=null,sourceOptions=[],query='',shareMode='post'}={}){
  if(!route||!store)return '<section class="community-page"><h1>Communauté indisponible</h1></section>';
- if(route.type==='feed')return feedScreen(store,dogs,feedWindow);
- if(route.type==='profile')return profileScreen(route,store,dogs);
+ if(route.type==='feed')return feedScreen(store,dogs,feedWindow,sessionIndex);
+ if(route.type==='profile')return profileScreen(route,store,dogs,sessionIndex);
  if(route.type==='contacts')return contactsScreen(store,query);
  if(route.type==='new')return newPostScreen({store,dogs,source,sourceOptions});
  if(route.type==='search')return searchScreen({store,dogs,tracks,query});
- if(route.type==='post')return postScreen(route,store,dogs,shareMode);
+ if(route.type==='post')return postScreen(route,store,dogs,shareMode,sessionIndex);
  return `<section class="community-page">${EmptyState('Page Communauté indisponible','Cette route n’existe pas.','users')}<a class="button button-dark" href="/community">Retour au fil</a></section>`;
 }

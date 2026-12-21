@@ -2,6 +2,7 @@
 set -eu
 node scripts/check-retry-safety.mjs
 node --test \
+  tests/coaching-planned-overlay.test.mjs \
   tests/jumolf-pause.test.mjs \
   tests/beta-welcome.test.mjs \
   tests/web-push.test.mjs \

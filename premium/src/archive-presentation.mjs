@@ -1,3 +1,4 @@
+import {plannedSegments} from './coaching-planned-overlay.mjs';
 import {preparedReferenceGeometry} from './coaching-geographic-reference.mjs';
 import {sessionDetailView} from './session-views.mjs';
 const valid=p=>p&&Number.isFinite(p.latitude)&&Math.abs(p.latitude)<=90&&Number.isFinite(p.longitude)&&Math.abs(p.longitude)<=180;
@@ -10,5 +11,5 @@ export function archivePresentation(row,{mission,projection,record}={}){
  const map=projection?{gpsPose:projection.pose,gpsSearch:projection.search}:mission?{gpsTrack:mission.gpsTrack}:record&&['DEBRIEF','ARCHIVED'].includes(record.searchState?.phase)?sessionDetailView(record)?.report?.map||{}:{};
  let segments=recordedSegments(map);
  if(row.points?.length)segments=preparedReferenceGeometry(row.points)?.segments||[];
- return {...row,thumbnailSegments:segments,startPoint:segments[0]?.[0]||null,duration:mission?.retrospective?row.duration:archiveDuration(mission?.trackingElapsedMs??projection?.searchActiveMs??(['DEBRIEF','ARCHIVED'].includes(record?.searchState?.phase)?record?.searchState?.gpsSearch?.elapsedMs:undefined))||row.duration};
+ return {...row,thumbnailSegments:projection&&projection.id===row.id&&deviceSegments(projection.search).length?[...plannedSegments(projection),...segments]:segments,startPoint:segments[0]?.[0]||null,duration:mission?.retrospective?row.duration:archiveDuration(mission?.trackingElapsedMs??projection?.searchActiveMs??(['DEBRIEF','ARCHIVED'].includes(record?.searchState?.phase)?record?.searchState?.gpsSearch?.elapsedMs:undefined))||row.duration};
 }
