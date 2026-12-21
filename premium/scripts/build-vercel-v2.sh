@@ -3,6 +3,7 @@ set -eu
 node scripts/check-retry-safety.mjs
 node --test \
   tests/jumolf-pause.test.mjs \
+  tests/beta-welcome.test.mjs \
   tests/web-push.test.mjs \
   tests/admin-economics.test.mjs \
   tests/admin-hub.test.mjs \

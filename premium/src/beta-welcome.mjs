@@ -24,7 +24,47 @@ export function BetaGuide({page=false,ownerId=null}={}){
  ${page?guide+'<a class="button button-dark" href="/">Retour à l’accueil</a>':`<button type="button" class="button button-gold" data-beta-dismiss data-beta-owner="${e(ownerId||'')}">Commencer</button>
  <details><summary style="padding:12px 0;cursor:pointer">Voir le guide</summary>${guide}<p>Profil → Découvrir l’application</p></details>`}</section>`;
 }
-export function createBetaWelcome({storage=null,getOwnerId,version=BETA_WELCOME_VERSION}={}){const seen=new Set(),key=id=>'piste-v2-beta-welcome:'+encodeURIComponent(id);return {
- visible(){const id=getOwnerId();if(!id||seen.has(id))return false;try{return JSON.parse(storage?.getItem(key(id))||'null')?.version!==version;}catch{return true;}},
- dismiss(id){if(!id||getOwnerId()!==id)return false;seen.add(id);try{storage?.setItem(key(id),JSON.stringify({version}));}catch{}return true;}
-};}
+export function createBetaWelcome({storage,getOwnerId,request,onShow=()=>{}}){
+ const states=new Map();
+ const key=id=>'piste-v2-beta-welcome:'+encodeURIComponent(id);
+ function save(id,pending){
+  try{storage?.setItem(key(id),JSON.stringify({version:BETA_WELCOME_VERSION,pending}));}catch{}
+ }
+ async function refresh(){
+  const id=getOwnerId();
+  if(!id)return;
+  if(!states.has(id)){
+   try{
+    const local=JSON.parse(storage?.getItem(key(id))||'null');
+    if(local?.version===BETA_WELCOME_VERSION)states.set(id,local.pending?'pending':'closed');
+   }catch{}
+  }
+  const state=states.get(id);
+  if(state && state!=='pending' && state!=='retry')return;
+  const closing=state==='pending';
+  states.set(id,'loading');
+  let show;
+  try{
+   show=await request(id,closing);
+   if(typeof show!=='boolean'||(closing&&show))throw Error('Invalid welcome response');
+  }catch{
+   if(closing)states.set(id,'pending');
+   else states.set(id,'retry');
+   return;
+  }
+  states.set(id,show?'open':'closed');
+  if(!show)save(id,false);
+  if(show&&getOwnerId()===id)onShow();
+ }
+ return {
+  refresh,
+  visible(){if(!states.has(getOwnerId()))void refresh();return states.get(getOwnerId())==='open';},
+  dismiss(id){
+   if(!id||getOwnerId()!==id||states.get(id)!=='open')return false;
+   save(id,true);
+   states.set(id,'pending');
+   void refresh();
+   return true;
+  }
+ };
+}

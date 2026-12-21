@@ -631,7 +631,15 @@ let profileController=makeProfileController();
 let personalCloud=null;
 let accountAuto=null,accountAutoOwner=null;
 const premiumWelcome=createPremiumWelcome({storage});
-const betaWelcome=createBetaWelcome({storage,getOwnerId:()=>auth.assurance==='supabase-auth'&&auth.getSession().authenticated?auth.getSession().user?.user_id:null});
+window.addEventListener('online',()=>{void betaWelcome.refresh();});
+const betaWelcome=createBetaWelcome({storage,
+ async request(id,dismiss){
+  const {data,error}=await accountClient.rpc('v2_beta_welcome',{p_owner:id,p_dismiss:dismiss});
+  if(error)throw error;
+  return data;
+ },
+ onShow(){if(location.pathname==='/')render();},
+ getOwnerId:()=>auth.assurance==='supabase-auth'&&auth.getSession().authenticated?auth.getSession().user?.user_id:null});
 function personalSources(){return {profile:profileStore.snapshot(),dogs:dogsStore.list(),tracks:trackLibrary.list(),missions:operationalStore.list().map(m=>({...m,weatherSnapshot:m.weatherSnapshot||opsWeather.snapshot(m)})),associations:[...new Map([...(sharedIndex?.annotations()||[]).filter(a=>a.sessionId.startsWith('ops:')?operationalStore.list().some(m=>'ops:'+(m.originalId||m.id)===a.sessionId):!!sharedIndex.get(a.sessionId)||!!sessionCatalog.get(a.sessionId)),...(sharedIndex?.list()||[]).flatMap(p=>{const dogId=sharedIndex.dogId(p.id);return dogId?[{sessionId:p.id,dogId,...(sharedIndex.training(p.id)?{trainingMemory:sharedIndex.training(p.id)}:{}),...(sharedIndex.outcome(p.id)?{searchOutcome:sharedIndex.outcome(p.id)}:{})}]:[];})].map(a=>[a.sessionId,a])).values()]};}
 async function restorePersonalRecord(record,known,resolveDog,ownerId,beforeCommit=()=>{}){
   if(currentUser?.user_id!==ownerId)throw Error('Compte de restauration changé.');const r=structuredClone(record),field=r.kind==='profile'?'primary_dog_id':['track','ops','session-dog-link'].includes(r.kind)?'dogId':null;const cloudDogId=r.payload.dogId;if(field&&r.payload[field])r.payload[field]=await resolveDog(r.payload[field]);if(r.payload.trainingMemory)r.payload.trainingMemory=remapTrainingMemory(r.payload.trainingMemory,{ownerId,fromDogId:cloudDogId,toDogId:r.payload.dogId});if(currentUser?.user_id!==ownerId)throw Error('Compte de restauration changé.');
