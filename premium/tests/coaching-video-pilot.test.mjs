@@ -47,7 +47,7 @@ test('existing authorized Live spectator gets only a short-lived video subscript
  assert.equal(claims('viewer').exp,160);
  assert.deepEqual(claims('camera').video.canPublishSources,['camera']);
 });
-test('team viewing requires Coach or Traceur membership during the search and blind conductors cannot watch through Live',()=>{
+test('team viewing allows Coach, Traceur and Observer members during the search and blind conductors cannot watch through Live',()=>{
  const projection={...base,role:'observer',readOnly:true};
  for(const mode of ['normal','simple_blind','full_blind']){
   const member={...base,mode,role:'traceur'};
@@ -55,7 +55,12 @@ test('team viewing requires Coach or Traceur membership during the search and bl
   assert.equal(videoPilotAccess(config,guest,local),true);
   assert.equal(videoPilotAccess(config,guest,{...local,projection:{...member,role:'coach'}}),true);
   assert.equal(videoPilotAccess(config,guest,{...local,projection:{...member,phase:'LAYING'}}),false);
-  assert.equal(videoPilotAccess(config,guest,{...local,projection:{...member,role:'observer'}}),false);
+  const observer={...member,role:'observer'};
+  assert.equal(videoPilotAccess(config,guest,{...local,projection:observer}),true);
+  assert.equal(videoPilotAccess(config,guest,{...local,projection:{...observer,readOnly:true}}),false);
+  assert.equal(videoPilotAccess(config,guest,plan('camera',guest,observer)),false);
+  assert.equal(videoPilotAccess(config,owner,plan('camera',owner,observer)),true);
+  assert.equal(videoPilotAccess(config,owner,plan('camera',owner,{...observer,readOnly:true})),false);
   const live={...plan('viewer',guest,{...projection,mode}),member:{...member,role:'driver'}};
   assert.equal(videoPilotAccess(config,guest,live),mode==='normal');
   assert.equal(videoPilotAccess(config,guest,{...live,member:{...member,phase:'LEFT'}}),false);
@@ -88,7 +93,8 @@ test('Coaching shows camera and viewer controls for their corresponding roles',(
   assert.match(premiumCockpit({...p,mode}),/data-field-capture/);
   assert.match(premiumCockpit({...p,mode}),/data-coaching-video="camera"/);
   const observer=premiumCockpit({...p,mode,role:'observer'});
-  assert.match(observer,/data-coaching-video="camera"/);
+  assert.match(observer,/data-coaching-video="viewer"[^>]*data-video-surface="coach"/);
+  assert.doesNotMatch(observer,/data-coaching-video="camera"/);
   assert.doesNotMatch(observer,/data-field-capture/);
   const coach=premiumCockpit({...p,mode,role:'coach'});
   assert.match(coach,/data-coaching-video="viewer"[^>]*data-video-surface="coach"/);
