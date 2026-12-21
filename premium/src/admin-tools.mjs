@@ -23,8 +23,8 @@ export function livePane(h){
 export function watch(d){
  const recent=d.members.filter(m=>!m.qa&&Date.parse(m.joined_at)>=Date.now()-604800000).length;
  const alerts=d.hub?.sampled?budgetSummary(d.hub).alerts:0;
- const near=Object.values(d.hub?.videoMonth||{}).filter(v=>!v.unlimited&&v.sent>=.8*(300+v.bonus)).length;
- return `${alerts?'<a data-admin-nav href="/admin?tool=health">'+alerts+' alerte(s) de budget →</a>':''}${near?'<a data-admin-nav href="/admin?tool=video">'+near+' compte(s) à 80 % du repère vidéo →</a>':''}<div class="am-actions">${Object.entries(menu).map(([k,v])=>`<a data-admin-nav href="/admin?tool=${k}">${v}</a>`).join('')}</div><div data-admin-live>${livePane(d.hub)}</div><p>${recent} inscription(s) sur 7 jours hors tests</p>`;
+ const near=Object.values(d.hub?.videoWeek||{}).filter(v=>!v.unlimited&&v.weekly>=.8*(60+v.bonus)).length;
+ return `${alerts?'<a data-admin-nav href="/admin?tool=health">'+alerts+' alerte(s) de budget →</a>':''}${near?'<a data-admin-nav href="/admin?tool=video">'+near+' compte(s) à 80 % du repère vidéo hebdomadaire →</a>':''}<div class="am-actions">${Object.entries(menu).map(([k,v])=>`<a data-admin-nav href="/admin?tool=${k}">${v}</a>`).join('')}</div><div data-admin-live>${livePane(d.hub)}</div><p>${recent} inscription(s) sur 7 jours hors tests</p>`;
 }
 function picker(d,ids=[]){
  const options=d.members.filter(m=>m.account_status==='active'&&m.admin_role!=='owner_admin'&&m.user_id!==d.currentActorId);

@@ -7,6 +7,7 @@ const days=n=>new Date(Date.now()+n*86400000).toISOString();
 const members=['Créateur','Alice Meyer','Thomas Simon','Camille Benoît','Lou Martin','Luc Dubois','Inès Aubry','Alex Robin'].map((display_name,i)=>({display_name,user_id:'demo'+i,email:`test${i}@example.invalid`,admin_role:i===0?'owner_admin':null,account_status:i===6?'suspended':'active',joined_at:days(i===7?-70:-i*3-1),last_data_activity_at:days(i===7?-50:-i),session_count:i*14,dog_count:1,profile_count:1,track_count:2,premium_entitlement:i<4?{expires_at:i?days(4*i):null}:null,scientific_role:i===2?'researcher':null}));
 const db={members,gift_codes_version:1,member_management_version:2,codes:[],code_history:[],audit:[],summary:{members:8,active_users_30d:7,sessions:392,premium:3}};
 const info={sampled:days(0),online:5,ops:1,coaching:2,video:1,errors:2,bytes:102400000,counts:Object.fromEntries(members.map((m,i)=>[m.user_id,[10*i,4*i]])),campaigns:[{id:'sample',label:'Stage découverte',suffix:'4521',max_uses:10,ids:['demo1','demo2']}],groups:[{id:'club',name:'Club de démonstration',seats:30,ids:['demo1','demo3']}],notices:[],budget:[{provider:'LiveKit',spend:44,ceiling:50,updated:days(0)}]};
+info.videoWeek={demo1:{weekly:52,bonus:0},demo2:{weekly:18,bonus:0}};
 info.videoMonth={demo1:{sent:249,watched:30,peak:4,audience:650,bonus:0},demo2:{sent:18,watched:96,peak:2,audience:27,bonus:0}};
 info.budget=[{provider:'Supabase',spend:27,fixed:25,ceiling:30},{provider:'Vercel',spend:20,fixed:20,ceiling:35},{provider:'LiveKit',spend:0,fixed:0,ceiling:50}].map(r=>({...r,updated:days(0)}));
 const code=()=>`DEMO-${crypto.randomUUID().slice(0,8).toUpperCase()}`;
@@ -34,7 +35,7 @@ async function call({operation,op,payload:p={},action,targetId}){
   for(const x of selected)if(p.right==='science')x.scientific_role=p.role;else gift(x,p.giftDuration);
   return {count:selected.length};
  }else if(op==='videoAllowance'){
-  info.videoMonth[p.target]={...info.videoMonth[p.target],bonus:Number(p.bonus),unlimited:p.unlimited};
+  info.videoWeek[p.target]={...info.videoWeek[p.target],bonus:Number(p.bonus),unlimited:p.unlimited};
  }else if(op==='budget'){
   info.budget=[{...p,spend:Number(p.spend),ceiling:Number(p.ceiling),updated:days(0)},...info.budget.filter(x=>x.provider!==p.provider)];
  }else if(op==='announce'){

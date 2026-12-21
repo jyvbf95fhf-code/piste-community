@@ -3,14 +3,22 @@ create table v2_admin_private.video_month (
  member uuid references public.coaching_remote_users(id) on delete cascade,
  period date not null, sent integer not null default 0, watched integer not null default 0,
  audience bigint not null default 0, peak integer not null default 0,
- last_sample timestamptz, bonus integer not null default 0 check (bonus between 0 and 6000),
- unlimited boolean not null default false, primary key(period,member)
+ last_sample timestamptz, primary key(period,member)
 );
-revoke all on v2_admin_private.video_month from public,anon,authenticated;
+create table v2_admin_private.video_week (
+ member uuid references public.coaching_remote_users(id) on delete cascade,
+ week_start date not null, minutes integer not null default 0, notified boolean not null default false,
+ bonus integer not null default 0 check (bonus between 0 and 6000),
+ unlimited boolean not null default false, primary key(week_start,member)
+);
+revoke all on v2_admin_private.video_month,v2_admin_private.video_week from public,anon,authenticated;
 alter table v2_admin_private.budget add column fixed numeric not null default 0 check (fixed>=0 and fixed<=spend);
 create or replace function public.v2_admin_hub(p_actor uuid,p_op text,p jsonb)
 returns jsonb language plpgsql security definer set search_path='' as $$
-declare req uuid;org_id uuid;member_id uuid;ids uuid[];item jsonb;out_data jsonb;n int;viewers int;period_start date:=date_trunc('month',now() at time zone 'UTC')::date;when_due timestamptz;
+declare req uuid;org_id uuid;member_id uuid;ids uuid[];item jsonb;out_data jsonb;n int;viewers int;
+ week_begin date:=date_trunc('week',now() at time zone 'Europe/Paris')::date;
+ threshold_minutes integer; msg text;
+ period_start date:=date_trunc('month',now() at time zone 'UTC')::date;when_due timestamptz;
 begin
  if p_op='failure' then
   insert into v2_admin_private.failures(status) values((p->>'status')::int);return '{}'::jsonb;
@@ -26,6 +34,19 @@ begin
     on conflict(period,member) do update set sent=v.sent+excluded.sent,watched=v.watched+excluded.watched,
      audience=v.audience+excluded.audience,peak=greatest(v.peak,excluded.peak),last_sample=now()
     where v.last_sample is null or v.last_sample<=now()-interval '55 seconds';
+   if found and p->'camera'='true'::jsonb then
+    insert into v2_admin_private.video_week as w(member,week_start,minutes)
+     values(p_actor,week_begin,1)
+     on conflict(week_start,member) do update set minutes=w.minutes+1;
+    update v2_admin_private.video_week set notified=true
+     where member=p_actor and week_start=week_begin and not unlimited and not notified and minutes>=60+bonus
+     returning 60+bonus into threshold_minutes;
+    if found then
+     msg='Vidéo Live · '||threshold_minutes||' min de diffusion atteintes cette semaine. La vidéo continue sans restriction. Remise à zéro lundi à minuit (Paris).';
+     insert into public.v2_account_notices(owner_id,body,push_state) values(p_actor,msg,'inbox');
+     return jsonb_build_object('weeklyVideoAlert',msg);
+    end if;
+   end if;
   end if;
   return '{}'::jsonb;
  end if;
@@ -43,6 +64,7 @@ begin
   'bytes',pg_database_size(current_database()));
   if p_op='live' then return out_data;end if;
   return out_data||jsonb_build_object(
+   'videoWeek',coalesce((select jsonb_object_agg(member,jsonb_build_object('weekly',minutes,'bonus',bonus,'unlimited',unlimited)) from v2_admin_private.video_week where week_start=week_begin),'{}'::jsonb),
    'videoMonth',coalesce((select jsonb_object_agg(member,to_jsonb(v)-'member'-'last_sample') from v2_admin_private.video_month v where period=period_start),'{}'::jsonb),
    'counts',(with tracks as (
     select state#>>'{session,roles,driver}' uid,'coaching' t,null::text ops_status from public.coaching_remote_sessions where state#>>'{search,phase}' in ('DEBRIEF','ARCHIVED')
@@ -103,9 +125,10 @@ begin
  elsif p_op='videoAllowance' then
   member_id=(p->>'target')::uuid;
   if not exists(select from public.coaching_remote_users where id=member_id and enabled) then raise exception 'invalid_member';end if;
-  insert into v2_admin_private.video_month(member,period,bonus,unlimited)
-   values(member_id,period_start,(p->>'bonus')::integer,(p->>'unlimited')::boolean)
-   on conflict(period,member) do update set bonus=excluded.bonus,unlimited=excluded.unlimited;
+  insert into v2_admin_private.video_week as w(member,week_start,bonus,unlimited)
+   values(member_id,week_begin,(p->>'bonus')::integer,(p->>'unlimited')::boolean)
+   on conflict(week_start,member) do update set bonus=excluded.bonus,unlimited=excluded.unlimited,
+    notified=case when w.minutes<60+excluded.bonus then false else w.notified end;
  elsif p_op='budget' then
   insert into v2_admin_private.budget(provider,spend,ceiling,updated,fixed) values(p->>'provider',(p->>'spend')::numeric,(p->>'ceiling')::numeric,now(),coalesce((p->>'fixed')::numeric,0))
    on conflict(provider) do update set spend=excluded.spend,ceiling=excluded.ceiling,fixed=excluded.fixed,updated=now();
@@ -116,6 +139,7 @@ revoke all on function public.v2_admin_hub(uuid,text,jsonb) from public,anon,aut
 grant execute on function public.v2_admin_hub(uuid,text,jsonb) to service_role;
 
 create function v2_admin_private.purge_video_month() returns void language sql set search_path='' as $$
+ delete from v2_admin_private.video_week where week_start < (date_trunc('week',now() at time zone 'Europe/Paris')-interval '7 days')::date;
  delete from v2_admin_private.video_month where period < (date_trunc('month',now() at time zone 'UTC')-interval '1 month')::date;
 $$;
 revoke all on function v2_admin_private.purge_video_month() from public,anon,authenticated;

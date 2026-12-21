@@ -411,7 +411,11 @@ if(adminStore.real){
  const pulse=async()=>{
   if(document.hidden||!currentUser?.user_id||!navigator.onLine||sendingPulse)return;
   sendingPulse=true;
-  try{await accountApi.callForOwner(currentUser.user_id,{operation:'admin-heartbeat',...videoObservation()});}
+  try{
+   const owner=currentUser.user_id;
+   const result=await accountApi.callForOwner(owner,{operation:'admin-heartbeat',...videoObservation()});
+   if(result?.weeklyVideoAlert&&currentUser?.user_id===owner)Toast(result.weeklyVideoAlert);
+  }
   catch{}finally{sendingPulse=false;}
  };
  if(location.hostname==='piste-community-v2-premium.vercel.app'){
