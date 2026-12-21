@@ -12,8 +12,8 @@ const time=t=>new Date(t).toLocaleString('fr-FR',{dateStyle:'short',timeStyle:'s
 const label=m=>m.display_name+' · '+(m.email||m.user_id);
 const menu={bulk:'Droits groupés',campaign:'Campagnes',announce:'Annonces',groups:'Organismes',health:'Santé et coûts'};
 export function face(m){
- const [c,o]=m.totals||[],rank=fieldRank((c||0)+(o||0),!!m.premium_entitlement),creator=m.admin_role==='owner_admin';
- return `<div class="am-person"><span class="pc-face pc-sm ${creator?'pc-creator':'pc-r'+rank}"><span class="pc-photo" data-admin-photo="${e(m.user_id)}">${e(m.display_name?.[0]||'?')}</span></span><small>${creator?'Propriétaire':c==null?'':e(rankTitle(rank,!!m.premium_entitlement))}${c==null?'':` · ${c} Coaching · ${o} OPS`}</small></div>`;
+ const [c,o,archived,pending]=m.totals||[],rank=fieldRank((c||0)+(o||0),!!m.premium_entitlement),creator=m.admin_role==='owner_admin';
+ return `<div class="am-person"><span class="pc-face pc-sm ${creator?'pc-creator':'pc-r'+rank}"><span class="pc-photo" data-admin-photo="${e(m.user_id)}">${e(m.display_name?.[0]||'?')}</span></span><small>${creator?'Propriétaire':c==null?'':e(rankTitle(rank,!!m.premium_entitlement))}${c==null?'':` · ${c} Coaching · ${e(o)} OPS réalisée${o===1?'':'s'}${archived==null?'':`<br>${e(archived)} archivée${archived===1?'':'s'} · ${e(pending)} à compléter`}`}</small></div>`;
 }
 export function livePane(h){
  if(!h?.sampled)return '<p>Mesures directes indisponibles.</p>';

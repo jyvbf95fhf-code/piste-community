@@ -27,7 +27,7 @@ export function createRemoteAdminStore({actor,call,onChange=()=>{},loadRoutingQu
   try{extra=await hub('overview');}catch{}
   if(actor()?.user_id!==id)return;
   data={...empty(),...result,hub:extra,quotas:adminQuotas};
-  for(const m of data.members)m.totals=extra?.counts?.[m.user_id]||(extra?.sampled?[0,0]:null);if(typeof loadRoutingQuotas==='function'){try{data.routingQuotas=await loadRoutingQuotas();}catch{data.routingQuotas={error:'Données de quotas temporairement indisponibles'};}}error='';last=Date.now();}catch(e){if(actor()?.user_id===id){data=empty();error=e.message;last=Date.now();}}finally{loading=null;if(actor()?.user_id===id)onChange();}})();return loading;
+  for(const m of data.members)m.totals=extra?.counts?.[m.user_id]||(extra?.sampled?[0,0,0,0]:null);if(typeof loadRoutingQuotas==='function'){try{data.routingQuotas=await loadRoutingQuotas();}catch{data.routingQuotas={error:'Données de quotas temporairement indisponibles'};}}error='';last=Date.now();}catch(e){if(actor()?.user_id===id){data=empty();error=e.message;last=Date.now();}}finally{loading=null;if(actor()?.user_id===id)onChange();}})();return loading;
  }
  return {real:true,hub,reload:()=>refresh(key,true),accessFor,canAct,assertAction(who,action){if(!canAct(who,action).allowed)throw Error('forbidden_action');},snapshot,refresh,
  listMembers(who,query={}){const rows=snapshot(who).members,q=String(query.query||'').toLocaleLowerCase();return rows.filter(m=>!q||[m.display_name,m.email,m.user_id].some(v=>String(v).toLocaleLowerCase().includes(q)));},

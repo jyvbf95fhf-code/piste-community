@@ -1,0 +1,90 @@
+create or replace function public.v2_admin_hub(p_actor uuid,p_op text,p jsonb)
+returns jsonb language plpgsql security definer set search_path='' as $$
+declare req uuid;org_id uuid;member_id uuid;ids uuid[];item jsonb;out_data jsonb;n int;when_due timestamptz;
+begin
+ if p_op='failure' then
+  insert into v2_admin_private.failures(status) values((p->>'status')::int);return '{}'::jsonb;
+ end if;
+ if p_op='heartbeat' then
+  insert into v2_admin_private.activity select id,now(),p->'camera'='true'::jsonb from public.coaching_remote_users where id=p_actor and enabled
+   on conflict(member) do update set seen=now(),camera=excluded.camera where v2_admin_private.activity.seen<now()-interval '15 seconds';
+  return '{}'::jsonb;
+ end if;
+ if p_op not in ('overview','live','photos') then perform pg_advisory_xact_lock(175205,5);end if;
+ if not exists(select from auth.users u join public.coaching_remote_users m on m.id=u.id where m.enabled and m.id=p_actor and u.raw_app_meta_data->>'admin_role'='owner_admin') then raise exception 'owner_required' using errcode='42501';end if;
+ if p_op='photos' then
+  return coalesce((select jsonb_object_agg(id,profile_photo) from public.coaching_remote_users where enabled and id in (select value::uuid from jsonb_array_elements_text(p->'ids') limit 16)),'{}');
+ end if;
+ if p_op in ('overview','live') then
+  out_data=jsonb_build_object('sampled',now(),'online',(select count(*) from v2_admin_private.activity where seen>=now()-interval '2 minutes'),
+  'video',(select count(*) from v2_admin_private.activity where camera and seen>=now()-interval '2 minutes'),
+  'ops',(select count(*) from public.ops_live_publications where closed_at is null and stopped_at is null and not mission_finished and active_deadline>now()),
+  'coaching',(select count(*) from public.coaching_remote_sessions where state#>>'{search,phase}'='SEARCH_RUNNING' and updated_at>=now()-interval '2 hours'),
+  'errors',(select count(*) from v2_admin_private.failures where stamp>now()-interval '24 hours'),
+  'bytes',pg_database_size(current_database()));
+  if p_op='live' then return out_data;end if;
+  return out_data||jsonb_build_object(
+   'counts',(with tracks as (
+    select state#>>'{session,roles,driver}' uid,'coaching' t,null::text ops_status from public.coaching_remote_sessions where state#>>'{search,phase}' in ('DEBRIEF','ARCHIVED')
+    and state#>>'{search,gpsSearch,phase}'='finished' and state#>>'{search,gpsSearch,provenance}'='device-geolocation'
+    and state#>>'{search,gpsSearch,actorId}'=state#>>'{session,roles,driver}' and state#>>'{search,gpsSearch,segments,0,0}' is not null
+    union all select owner_id::text,'ops',payload->>'status' from public.v2_personal_records where kind='ops' and deleted_at is null and (payload->>'status'='À compléter' or (payload->>'status' in ('Terminée','Archivée') and payload->>'completedAt' is not null))
+    and payload->>'gpsOwnerId'=owner_id::text and payload#>>'{gpsTrack,phase}'='finished'
+    and payload#>>'{gpsTrack,provenance}'='device-geolocation' and payload#>>'{gpsTrack,segments,0,0}' is not null)
+    select jsonb_object_agg(uid,jsonb_build_array(c,o,archived,pending)) from (select uid,count(*) filter(where t='coaching') c,count(*) filter(where t='ops') o,
+     count(*) filter(where ops_status='Archivée') archived,count(*) filter(where ops_status='À compléter') pending from tracks group by uid) totals),
+   'groups',(select jsonb_agg(to_jsonb(g)||jsonb_build_object('ids',(select coalesce(jsonb_agg(member),'[]') from v2_admin_private.roster where org=g.id)) order by name) from v2_admin_private.organizations g),
+   'campaigns',(select jsonb_agg(to_jsonb(q)) from (select c.id,c.label,c.suffix,c.max_uses,coalesce(jsonb_agg(r.member_id) filter(where r.member_id is not null),'[]') ids from v2_premium_private.codes c left join v2_premium_private.redemptions r on r.code_id=c.id group by c.id order by c.created_at desc) q),
+   'notices',(select jsonb_agg(to_jsonb(t)) from (select id,audience,due,sent,recipients,left(body,70) as preview from v2_admin_private.broadcasts order by due desc limit 50)t),
+   'budget',(select jsonb_agg(to_jsonb(x)) from v2_admin_private.budget x));
+ end if;
+ if p->'confirmed' is distinct from 'true'::jsonb then raise exception 'confirmation_required';end if;
+ req=(p->>'requestId')::uuid;
+ insert into v2_admin_private.hub_requests(actor,id,op) values(p_actor,req,p_op) on conflict do nothing;
+ if not found then return jsonb_build_object('duplicate',true);end if;
+ if p_op='campaign' then
+  if jsonb_typeof(p->'items') is distinct from 'array' or jsonb_array_length(p->'items') not in (1,10,25,50) then raise exception 'invalid_batch';end if;
+  for item in select value from jsonb_array_elements(p->'items') loop
+   out_data=v2_premium_private.catalog(p_actor,'create',null,item);
+   if not (out_data->>'created')::boolean then raise exception 'duplicate_code';end if;
+  end loop;
+ elsif p_op in ('bulk','group','renew') then
+  if p_op='renew' then
+   org_id=(p->>'group')::uuid;
+   select array_agg(member order by member) into ids from v2_admin_private.roster where org=org_id;
+  else
+   select array_agg(distinct value::uuid order by value::uuid) into ids from jsonb_array_elements_text(p->'ids');
+  end if;
+  n=coalesce(cardinality(ids),0);
+  if n not between 1 and 500 or exists(select from unnest(ids) i left join auth.users u on u.id=i left join public.coaching_remote_users m on m.id=i where m.enabled is not true or u.id is null or u.raw_app_meta_data->>'admin_role'='owner_admin') then raise exception 'invalid_recipients';end if;
+  if p_op='group' then
+   if n>(p->>'seats')::integer then raise exception 'capacity';end if;
+   if nullif(p->>'group','') is null then insert into v2_admin_private.organizations(name,seats) values(trim(p->>'name'),(p->>'seats')::integer) returning id into org_id;
+   else
+    org_id=(p->>'group')::uuid;
+    update v2_admin_private.organizations set name=trim(p->>'name'),seats=(p->>'seats')::integer where id=org_id;
+    delete from v2_admin_private.roster where org=org_id;
+   end if;
+   insert into v2_admin_private.roster select org_id,unnest(ids);
+  else
+   if p_op='renew' and (select array_agg(value::uuid order by value::uuid) from jsonb_array_elements_text(p->'ids')) is distinct from ids then raise exception 'roster_changed';end if;
+   foreach member_id in array ids loop
+    perform v2_premium_private.member_command(p_actor,case when p_op='bulk' and p->>'right'='science' then 'assign-scientific-role' else 'gift-premium' end,member_id,p);
+   end loop;
+  end if;
+ elsif p_op='announce' then
+  when_due=coalesce(nullif(p->>'due','')::timestamptz,now());
+  if p->>'audience'='one' and not exists(select from public.coaching_remote_users where id=(p->>'target')::uuid and enabled) then raise exception 'target_required';end if;
+  insert into v2_admin_private.broadcasts(id,actor,audience,target,body,due) values(req,p_actor,p->>'audience',case when p->>'audience'='one' then (p->>'target')::uuid end,trim(p->>'body'),when_due);
+  if when_due<=now() then n=v2_admin_private.dispatch_notice(req);end if;
+ elsif p_op='cancel' then
+  delete from v2_admin_private.broadcasts where id=(p->>'notice')::uuid and sent is null;
+  if not found then raise exception 'already_sent';end if;
+ elsif p_op='budget' then
+  insert into v2_admin_private.budget values(p->>'provider',(p->>'spend')::numeric,(p->>'ceiling')::numeric,now())
+   on conflict(provider) do update set spend=excluded.spend,ceiling=excluded.ceiling,updated=now();
+ else raise exception 'unknown_operation';end if;
+ return jsonb_build_object('ok',true,'count',n);
+end $$;
+revoke all on function public.v2_admin_hub(uuid,text,jsonb) from public,anon,authenticated;
+grant execute on function public.v2_admin_hub(uuid,text,jsonb) to service_role;

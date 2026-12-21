@@ -54,3 +54,12 @@ test('Offline admin demo boots with no external data',async()=>{
  }finally{globalThis.setInterval=saved;}
 });
 
+
+test('Member OPS breakdown preserves the total and supports older snapshots',async()=>{
+ const {face}=await import('../src/admin-tools.mjs');
+ const render=totals=>face({display_name:'QA',totals});
+ assert.match(render([3,2,0,2]),/3 Coaching · 2 OPS réalisées<br>0 archivées · 2 à compléter/);
+ assert.match(render([0,4,1,2]),/4 OPS réalisées<br>1 archivée · 2 à compléter/);
+ assert.doesNotMatch(render([0,1]),/undefined|à compléter/);
+ assert.doesNotMatch(render(null),/OPS/);
+});
