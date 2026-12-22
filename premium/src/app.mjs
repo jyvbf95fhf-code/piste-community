@@ -1,3 +1,4 @@
+import {bindHealth} from './admin-health.mjs';
 import {bindHub} from './admin-hub-ui.mjs';
 import {attachPullRefresh,refreshPage,pagePath,finishedSession,checkSync,pullButtons} from './pull-refresh.mjs';
 import {syncIdentities,updateProfilePortrait} from './field-identity.mjs';
@@ -410,6 +411,12 @@ function syncJumolfVerifiedEntitlement(){
 const dataExportController=createDataExportController({call:body=>accountApi.call(body),getUser:()=>auth.getSession().user,getConsents:()=>jumolfStore.snapshot().consents});
 if(adminStore.real){
  bindHub(adminStore);
+ bindHealth({owner:()=>adminStore.accessFor(currentUser).allowed?currentUser.user_id:null,read:async owner=>{
+  const {data}=await accountClient.auth.getSession();
+  if(data?.session?.user?.id!==owner||!data.session.access_token)return null;
+  const r=await fetch('/api/admin-health',{headers:{authorization:'Bearer '+data.session.access_token},cache:'no-store',signal:AbortSignal.timeout(16000)});
+  return r.ok?r.json():null;
+ }});
  let sendingPulse=false;
  const pulse=async()=>{
   if(document.hidden||!currentUser?.user_id||!navigator.onLine||sendingPulse)return;

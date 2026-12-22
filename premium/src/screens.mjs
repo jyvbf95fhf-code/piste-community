@@ -27,7 +27,7 @@ export function HomeScreen(user = mock.user, activeSessions = mock.activeSession
  ${trackBuilderEntry()}
  ${C.ActiveSessions(otherSessions)}
  <section class="card twin-card" data-jumolf-home-access="paused" aria-label="JUMOLF en cours de développement"><div class="twin-content"><div><h2>JUMOLF</h2><p>En cours de développement</p></div><span class="twin-science" aria-hidden="true"><img src="/src/assets/olfactory-dog-science.png" alt="" width="1536" height="1024" loading="lazy"></span></div></section>
- ${(user.permissions?.research || adminAccess) ? `<section class="explore-section">${C.SectionTitle('Votre espace expert')}${user.permissions?.research ? C.ListItem({title:'Recherche scientifique',description:'La science au service du terrain',href:'/scientific',icon:'science'}) : ''}${adminAccess ? C.ListItem({title:'Admin / Operations',description:'Console de démonstration',href:'/admin',icon:'shield'}) : ''}</section>` : ''}`;
+ ${(user.permissions?.research || adminAccess) ? `<section class="explore-section">${C.SectionTitle('Votre espace expert')}${user.permissions?.research ? C.ListItem({title:'Recherche scientifique',description:'La science au service du terrain',href:'/scientific',icon:'science'}) : ''}${adminAccess ? C.ListItem({title:'Administration',description:'Santé de PISTE et gestion des membres',href:'/admin',icon:'shield'}) : ''}</section>` : ''}`;
 }
 export function PlaceholderScreen(route, user = mock.user, jumolfAccess = null) {
  if(route.startsWith('/auth')) return AuthScreen(route);

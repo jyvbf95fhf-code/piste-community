@@ -1,3 +1,4 @@
+import {bindHealth} from './admin-health.mjs';
 import {createAdminController} from './admin-controller.mjs';
 import {createRemoteAdminStore} from './admin-remote-store.mjs';
 import {bindHub} from './admin-hub-ui.mjs';
@@ -70,6 +71,7 @@ let timer;
 const toast=t=>{const el=document.getElementById('feedback');el.textContent='Simulation · '+t;clearTimeout(timer);timer=setTimeout(()=>el.textContent='',3000);};
 const admin=createAdminController({store,actor,navigate,render,toast});
 bindHub(store,{demo:true});
+if(typeof root.querySelector==='function')bindHealth({demo:true,owner:()=>actor().user_id});
 document.addEventListener('click',event=>{
  if(admin.handleClick(event))return;
  const a=event.target.closest('a[href^="/admin"]');if(a){event.preventDefault();navigate(a.getAttribute('href'));}
