@@ -58,6 +58,6 @@ function health(d){
 export function tools(k,d){
  const view={video,economics,groups,bulk,campaign,announce,health};
  if(!Object.hasOwn(view,k))return '';
- if(k==='health'&&!d.hub?.sampled)return '<div data-ph-page>Vérification de PISTE…</div>';
+ if(k==='health'&&!d.hub?.sampled)return '<p>Suivi des coûts indisponible.</p><div data-ph-page>Vérification de PISTE…</div>';
  return `<h2>${menu[k]}</h2>${d.hub?.sampled?view[k](d):'<p>Module serveur indisponible. Aucune opération effectuée.</p>'}`;
 }
