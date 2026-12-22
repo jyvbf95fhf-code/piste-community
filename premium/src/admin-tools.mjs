@@ -11,7 +11,7 @@ const term=(k='giftDuration')=>select('Durée Premium',k,[['1_month','1 mois'],[
 const reason=input('Motif pour le journal','reason','required minlength="2" maxlength="180"');
 const time=t=>new Date(t).toLocaleString('fr-FR',{dateStyle:'short',timeStyle:'short'});
 const label=m=>m.display_name+' · '+(m.email||m.user_id);
-const menu={video:'Vidéo Live',economics:'Rentabilité',bulk:'Droits groupés',campaign:'Campagnes',announce:'Annonces',groups:'Organismes',health:'Santé et coûts'};
+const menu={video:'Vidéo Live',economics:'Rentabilité',bulk:'Droits groupés',campaign:'Campagnes',announce:'Annonces',groups:'Organismes',health:'Santé de PISTE'};
 export function face(m){
  const [c,o,archived,pending]=m.totals||[],rank=fieldRank((c||0)+(o||0),!!m.premium_entitlement),creator=m.admin_role==='owner_admin';
  return `<div class="am-person"><span class="pc-face pc-sm ${creator?'pc-creator':'pc-r'+rank}"><span class="pc-photo" data-admin-photo="${e(m.user_id)}">${e(m.display_name?.[0]||'?')}</span></span><small>${creator?'Propriétaire':c==null?'':e(rankTitle(rank,!!m.premium_entitlement))}${c==null?'':` · ${c} Coaching · ${e(o)} OPS réalisée${o===1?'':'s'}${archived==null?'':`<br>${e(archived)} archivée${archived===1?'':'s'} · ${e(pending)} à compléter`}`}</small></div>`;
@@ -24,7 +24,7 @@ export function watch(d){
  const recent=d.members.filter(m=>!m.qa&&Date.parse(m.joined_at)>=Date.now()-604800000).length;
  const alerts=d.hub?.sampled?budgetSummary(d.hub).alerts:0;
  const near=Object.values(d.hub?.videoWeek||{}).filter(v=>!v.unlimited&&v.weekly>=.8*(60+v.bonus)).length;
- return `${alerts?'<a data-admin-nav href="/admin?tool=health">'+alerts+' alerte(s) de budget →</a>':''}${near?'<a data-admin-nav href="/admin?tool=video">'+near+' compte(s) à 80 % du repère vidéo hebdomadaire →</a>':''}<div class="am-actions">${Object.entries(menu).map(([k,v])=>`<a data-admin-nav href="/admin?tool=${k}">${v}</a>`).join('')}</div><div data-admin-live>${livePane(d.hub)}</div><p>${recent} inscription(s) sur 7 jours hors tests</p>`;
+ return `<div data-ph-summary>Vérification de PISTE…</div>${alerts?'<a data-admin-nav href="/admin?tool=health">'+alerts+' alerte(s) de budget →</a>':''}${near?'<a data-admin-nav href="/admin?tool=video">'+near+' compte(s) à 80 % du repère vidéo hebdomadaire →</a>':''}<div class="am-actions">${Object.entries(menu).map(([k,v])=>`<a data-admin-nav href="/admin?tool=${k}">${v}</a>`).join('')}</div><div data-admin-live>${livePane(d.hub)}</div><p>${recent} inscription(s) sur 7 jours hors tests</p>`;
 }
 function picker(d,ids=[]){
  const options=d.members.filter(m=>m.account_status==='active'&&m.admin_role!=='owner_admin'&&m.user_id!==d.currentActorId);
@@ -53,10 +53,11 @@ function announce(d){
 }
 function health(d){
  const h=d.hub,providers=['Supabase','Vercel','LiveKit'];
- return box('Serveur PISTE',`<p>Base et API joignables au ${time(h.sampled)}</p><p>${(h.bytes/1e6).toFixed(1)} Mo en base · ${h.errors} réponses 5xx du service Coaching en 24 h</p><small>Mesure depuis l’activation du suivi. Les pannes avant réponse ne sont pas comptées.</small><a data-admin-nav href="/admin/services">Quotas de routage et fournisseurs →</a>`)+budgetCards(h)+details('Mettre à jour un relevé',form('budget',select('Service','provider',providers.map(k=>[k,k]))+input('Cumul du mois ($)','spend','type="number" step="0.01" min="0" required')+input('Dont forfait fixe ($)','fixed','type="number" step="0.01" min="0" value="0" required')+input('Seuil mensuel ($)','ceiling','type="number" step="0.01" min="1" required'),'Enregistrer'));
+ return '<div data-ph-page>Vérification en cours…</div><a data-admin-nav href="/admin/services">Quotas et fournisseurs →</a><h3>Coûts</h3>'+budgetCards(h)+details('Mettre à jour un relevé',form('budget',select('Service','provider',providers.map(k=>[k,k]))+input('Cumul du mois ($)','spend','type="number" step="0.01" min="0" required')+input('Dont forfait fixe ($)','fixed','type="number" step="0.01" min="0" value="0" required')+input('Seuil mensuel ($)','ceiling','type="number" step="0.01" min="1" required'),'Enregistrer'));
 }
 export function tools(k,d){
  const view={video,economics,groups,bulk,campaign,announce,health};
  if(!Object.hasOwn(view,k))return '';
+ if(k==='health'&&!d.hub?.sampled)return '<div data-ph-page>Vérification de PISTE…</div>';
  return `<h2>${menu[k]}</h2>${d.hub?.sampled?view[k](d):'<p>Module serveur indisponible. Aucune opération effectuée.</p>'}`;
 }
