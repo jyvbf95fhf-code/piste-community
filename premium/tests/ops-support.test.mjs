@@ -54,3 +54,27 @@ for(const selector of ['[data-ops-emergency]','[data-operational-unlock]']){
  assert.equal(notes.includes('unlock_backup'),selector==='[data-ops-emergency]');
  });
 }
+
+import {bindOpsGpsUnlock} from '../src/coaching-gps-touch-guard.mjs';
+test('GPS réel OPS · panneau tactile et secours, sans raccourci',async()=>{
+ const {OperationalGpsScreen}=await import('../src/operational-gps-screen.mjs');
+ const html=OperationalGpsScreen({id:'m',trackingState:'active',events:[],time:{},gpsTrack:{distanceM:0,segments:[],sessionId:'ops:m',elapsedMs:0,phase:'active'}},{running:true},{realMode:true});
+ assert.match(html,/PROTECTION TACTILE/);assert.match(html,/data-gps-rescue/);
+ assert.equal(html.match(/data-gps-touch-unlock/g).length,2);assert.doesNotMatch(html,/data-gps-touch-keyboard/);
+});
+for(const rescue of [false,true])test('GPS réel OPS · '+(rescue?'secours par pointeur':'tactile principal'),()=>{
+ const events=()=>({handlers:{},addEventListener(k,f){this.handlers[k]=f;},removeEventListener(k){delete this.handlers[k];}});
+ const button={...events(),dataset:{},textContent:'Maintenir',hasAttribute:()=>rescue,getBoundingClientRect:()=>({left:0,top:0,right:200,bottom:100})};
+ const panel={ownerDocument:events(),isConnected:true,hidden:false,querySelectorAll:()=>[button]};
+ let dialogs=0,unlocked=0,ok=false,fire;
+ const win={...events(),PointerEvent:true,setTimeout(fn,t){assert.equal(t,2000);fire=fn;},clearTimeout(){},confirm(){dialogs++;return ok;}};
+ const guard={unlock(){unlocked++},dispose(){}};
+ bindOpsGpsUnlock(panel,guard,()=>{},win);
+ const ev={pointerType:'touch',pointerId:5,button:0,preventDefault(){},clientX:10,clientY:20,identifier:7};
+ const press=()=>button.handlers[rescue?'pointerdown':'touchstart']({...ev,touches:[ev],timeStamp:20});
+ const release=n=>button.handlers[rescue?'pointerup':'touchend']({...ev,changedTouches:[ev],timeStamp:n+20});
+ press();release(100);press();fire();release(1999);assert.equal(dialogs,0);
+ press();fire();win.handlers.blur();release(2100);assert.equal(dialogs,0);
+ press();fire();assert.equal(dialogs,0);release(2100);assert.equal(dialogs,1);assert.equal(unlocked,0);
+ ok=true;press();fire();release(2200);assert.equal(unlocked,1);guard.dispose();
+});
