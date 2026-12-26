@@ -2,14 +2,15 @@ import {createHoldToUnlockController} from './operational-lock.mjs';
 
 // A completed OPS hold has a short visual transition before returning to the map.
 export function mountSessionUnlockGestures({
-  document, window, searchLocked, unlockSearch, unlockTerrain,
+  document, window, searchLocked, unlockSearch, unlockTerrain, onDiagnostic=()=>{},
   schedule = setTimeout, cancelSchedule = clearTimeout
 }) {
+  function note(code){try{onDiagnostic(code);}catch{}}
   const holds = new Map();
   let transition = null;
 
   function cancel(kind) {
-    holds.get(kind)?.controller.cancel();
+    if(holds.get(kind)?.controller.cancel()&&kind==='terrain')note('unlock_cancel');
     holds.delete(kind);
   }
 
@@ -31,8 +32,16 @@ export function mountSessionUnlockGestures({
     if (!control) return;
     event.preventDefault();
     const kind = search ? 'search' : 'terrain';
-    if (holds.has(kind) || (!search && transition !== null)) return;
+    if (!search && transition !== null) return;
+    if(holds.has(kind)){
+      if(search||event.isPrimary!==true)return;
+      cancel(kind);
+    }
     const missionId = search ? null : control.closest('[data-operational-mission-id]')?.dataset.operationalMissionId;
+    if(!search){
+      note('unlock_press');
+      try{control.setPointerCapture(event.pointerId);}catch{}
+    }
     control.dataset.holdActive = 'true';
     if (!search) control.classList.remove('is-unlocking');
     const controller = createHoldToUnlockController({
@@ -47,7 +56,7 @@ export function mountSessionUnlockGestures({
         if (search) return unlockSearch();
         control.disabled = true;
         control.classList.add('is-unlocking');
-        control.querySelector('[data-operational-unlock-copy]').textContent = 'Déverrouillage…';
+        const copy=control.querySelector('[data-operational-unlock-copy]');if(copy)copy.textContent='Déverrouillage…';
         transition = schedule(() => {
           transition = null;
           unlockTerrain(missionId);
@@ -69,11 +78,21 @@ export function mountSessionUnlockGestures({
     }
   }
 
+  function backup(event){
+    const button=event.target.closest?.('[data-ops-emergency]');
+    if(!button)return;
+    const id=button.closest('[data-operational-mission-id]')?.dataset.operationalMissionId;
+    if(!id)return;
+    event.preventDefault();event.stopPropagation();
+    if(window.confirm('Déverrouiller et revenir à la carte sans arrêter le pistage ?')){
+      reset();note('unlock_backup');unlockTerrain(id);
+    }
+  }
   function visibility() {
     if (document.visibilityState === 'hidden') cancelPresses();
   }
   const listeners = [
-    [document, 'pointerdown', down], [document, 'pointerup', end],
+    [document, 'click', backup], [document, 'pointerdown', down], [document, 'pointerup', end],
     [document, 'pointercancel', end], [document, 'visibilitychange', visibility],
     [window, 'blur', cancelPresses], [window, 'pagehide', cancelPresses]
   ];
