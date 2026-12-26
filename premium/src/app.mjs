@@ -1302,7 +1302,9 @@ function exportPanelForRoute(route){
  return domain||['/profile','/profile/sync'].includes(route)?DataExportsPanel({user:currentUser,domain}):'';
 }
 const retainArchiveRender=createArchiveRenderGuard();
+document.addEventListener('ops-guard-event',event=>noteOpsLifecycle(event.detail));
 function render(focus=false) {
+ const lockedOpsSession=document.querySelector('[data-gps-kind="ops"] .gps-touch-lock-panel:not([hidden])')?.closest('[data-gps-live]')?.dataset.gpsSessionId;
  if(communityFrame!==null){cancelAnimationFrame(communityFrame);communityFrame=null;}
  if(!focus&&location.pathname==='/profile/account'&&profileOwnerId&&profileOwnerId===auth.getSession().user?.user_id&&document.querySelector('form[data-profile-form="account"][data-sync-dirty="true"]'))return;
  const resumeMenuWasOpen=!focus&&document.querySelector('[data-session-resume-more]')?.open===true;
@@ -1476,6 +1478,11 @@ function render(focus=false) {
  trackSmart.reconcile();
  mountRexMaps();
  mountGpsMaps({livePose:ownsOperationalGps(operationalGpsContext())?operationalMission.gpsTrack:ownsDriverGps(gpsContext())?searchState.gpsSearch:ownsTracerGps(gpsContext())?tracerState.gpsPose:null,lastFix:ownsOperationalGps(operationalGpsContext())?opsGps.view().lastFix:ownsDriverGps(gpsContext())?driverGps.view().lastFix:ownsTracerGps(gpsContext())?tracerGps.view().lastFix:null});
+ if(lockedOpsSession){
+  const mapRoot=document.querySelector('[data-gps-kind="ops"]');
+  if(mapRoot?.dataset.gpsSessionId===lockedOpsSession&&mapRoot.querySelector('.gps-touch-lock-panel')?.hidden)
+   mapRoot.querySelector('[data-gps="touch-lock"]')?.click();
+ }
  opsWeather.mount();
  mountReview(appRoot,videoOwner,previousReview,Toast);
  mountTrackEditorMap({
