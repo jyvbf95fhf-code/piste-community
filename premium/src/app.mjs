@@ -190,6 +190,17 @@ try { storage=window.localStorage; } catch {}
 const notificationReceipts=createNotificationReceipts(storage);
 document.querySelector('#app').textContent='Vérification de votre connexion PISTE…';
 const accountClient=createClient(accountConfig.url,accountConfig.publishableKey);
+async function opsSupport(owner,action,payload=null){
+ const {data:session}=await accountClient.auth.getSession();
+ if(!owner||session?.session?.user?.id!==owner||auth.getSession().user?.user_id!==owner)throw Error('Compte indisponible');
+ const r=await fetch(accountConfig.url+'/rest/v1/rpc/v2_ops_support',{
+  method:'POST',headers:{apikey:accountConfig.publishableKey,Authorization:'Bearer '+session.session.access_token,'Content-Type':'application/json'},
+  body:JSON.stringify({p_action:action,p_data:payload}),cache:'no-store',signal:AbortSignal.timeout(15000)
+ });
+ if(auth.getSession().user?.user_id!==owner)throw Error('Compte changé');
+ const result=await r.json();if(!r.ok)throw Error(result?.message==='rate_limit'?'rate_limit':'Indisponible');
+ return result;
+}
 const accountApi=createCoachingRemoteTransport({client:accountClient});
 let pisteHidden=new Set(),pisteCanonical=new Map(),pisteCloudRecords=[],pisteHiddenOwner=null,pisteHistoryGeneration=0,pisteHistoryReadAt=0,pisteReadyOwner=null,pisteOwner=null,pisteMode=false,pisteBusy=false,pisteResults=[],pisteFailed=[];
 const pisteSelection=createPisteSelection();
@@ -411,7 +422,7 @@ function syncJumolfVerifiedEntitlement(){
 const dataExportController=createDataExportController({call:body=>accountApi.call(body),getUser:()=>auth.getSession().user,getConsents:()=>jumolfStore.snapshot().consents});
 if(adminStore.real){
  bindHub(adminStore);
- bindHealth({owner:()=>adminStore.accessFor(currentUser).allowed?currentUser.user_id:null,read:async owner=>{
+ bindHealth({inbox:owner=>opsSupport(owner,'inbox'),owner:()=>adminStore.accessFor(currentUser).allowed?currentUser.user_id:null,read:async owner=>{
   const {data}=await accountClient.auth.getSession();
   if(data?.session?.user?.id!==owner||!data.session.access_token)return null;
   const r=await fetch('/api/admin-health',{headers:{authorization:'Bearer '+data.session.access_token},cache:'no-store',signal:AbortSignal.timeout(16000)});
@@ -744,14 +755,14 @@ let operationalChronoInterval=null;
 let coachingAgeInterval=null;
 let gpsChronoInterval=null;
 const sessionGestures = mountSessionUnlockGestures({
-  document, window, searchLocked: () => searchUI.locked,
+  document, window, onDiagnostic:noteOpsLifecycle, searchLocked: () => searchUI.locked,
   unlockSearch() {
     searchUI = {...searchUI, locked: false};
     render();
   },
   unlockTerrain(missionId) {
     if (operationalUI.terrainMissionId === missionId) {
-      operationalUI = {...operationalUI, terrainMissionId: null};
+      noteOpsLifecycle('unlock_ok');operationalUI = {...operationalUI, terrainMissionId: null};
     }
     render();
   }
@@ -941,6 +952,14 @@ function operationalGpsFeedback(){
  const live=document.querySelector('[data-gps-kind="ops"]'),status=opsGps.view();
  if(operationalGpsOwnerId===c.user.user_id)opsDiagnostics?.gps(status.status);
  if(status.warning&&operationalUI.storageWarning!==status.warning)Toast(status.warning);operationalUI={...operationalUI,storageWarning:status.warning};
+ // Keep the hold target attached while positioning updates arrive.
+ const terrain=document.querySelector('[data-operational-terrain]');
+ if(terrain&&operationalUI.terrainMissionId===c.mission.id&&['active','paused'].includes(c.mission.trackingState)){
+  const distance=terrain.querySelector('[data-terrain-distance]'),gps=terrain.querySelector('[data-terrain-gps]');
+  if(distance)distance.textContent=(c.mission.gpsTrack.distanceM/1000).toFixed(2).replace('.',',')+' km';
+  if(gps)gps.textContent=status.status==='fresh'?'Position reçue':'En attente';
+  return;
+ }
  if(!live&&operationalUI.showDetails)return;
  if(live&&live.dataset.gpsRunning===String(status.running)&&live.dataset.opsRetry===String(status.retryAvailable)){
   const distance=live.querySelector('[data-gps-distance]'),clock=live.querySelector('[data-operational-chrono]'),text=live.querySelector('[data-ops-gps-status]');
@@ -1897,7 +1916,7 @@ function handleOperationalClick(event){
      return;
     }
     else if(action==='stop'){operationalStore.stopTracking(missionId);void opsLiveRemote?.endBroadcast(missionId,{completedMission:operationalStore.get(missionId)}).then(()=>opsLiveRemote?.refresh()).catch(()=>Toast('Fin du Live en attente de reconnexion.'));opsGps.reconcile();operationalUI={...operationalUI,mode:'',terrainMissionId:null};}
-    else if(action==='lock-screen'){operationalUI={...operationalUI,terrainMissionId:missionId};}
+    else if(action==='lock-screen'){noteOpsLifecycle('screen_locked');operationalUI={...operationalUI,terrainMissionId:missionId};}
     else if(action==='complete' && auth.assurance==='supabase-auth'){
      operationalStore.complete(missionId,{archiveNow:true});
      accountAuto?.schedule({changed:true});
@@ -2350,7 +2369,7 @@ document.addEventListener('click',async event=>{
  if(event.target.closest('[data-admin-shell]')&&adminController.handleClick(event))return;
  if(event.target.closest('[data-ops-diagnostics]')){
   const owner=operationalGpsOwnerId,log=opsDiagnostics;
-  openOpsDiagnostics(log,owner,()=>opsDiagnostics===log&&owner===auth.getSession().user?.user_id&&location.pathname.replace(/\/+$/,'')==='/operational');
+  openOpsDiagnostics(log,owner,()=>opsDiagnostics===log&&owner===auth.getSession().user?.user_id&&location.pathname.replace(/\/+$/,'')==='/operational',(action,data)=>opsSupport(owner,action,data));
   return;
  }
  if(event.target.closest('[data-web-push]')){
