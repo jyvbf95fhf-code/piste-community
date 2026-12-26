@@ -32,14 +32,25 @@ test('OPS · GPX de secours conserve les segments et les dates',()=>{
  assert.equal(gpx.match(/<trkseg>/g).length,2);assert.equal(gpx.match(/<trkpt /g).length,3);
  assert.match(gpx,/1970-01-01T00:00:03.000Z/);assert.throws(()=>rescueGpx([['0',null,7,0]]));
 });
-test('OPS · relance après perte de contact et secours confirmé',()=>{
- const events={},calls=[],notes=[],tasks=new Map();let approved=false;
- const target={addEventListener:(k,fn)=>events[k]=fn,removeEventListener(){},confirm:()=>approved};
- const control={dataset:{},closest:()=>({dataset:{operationalMissionId:'m'}}),classList:{add(){},remove(){}},removeAttribute(){},querySelector:()=>null};
- const ev={button:0,pointerId:1,isPrimary:true,target:{closest:k=>k.includes('search')?null:control},preventDefault(){},stopPropagation(){}};
+for(const selector of ['[data-ops-emergency]','[data-operational-unlock]']){
+ test('OPS · double protection '+selector,()=>{
+ const events={},calls=[],notes=[],tasks=new Map();let approved=false,dialogs=0;
+ const target={addEventListener:(k,fn)=>events[k]=fn,removeEventListener(){},confirm:()=>{dialogs++;return approved;}};
+ const control={isConnected:true,dataset:{},closest:()=>({dataset:{operationalMissionId:'m'}}),getBoundingClientRect:()=>({left:0,right:100,top:0,bottom:100}),removeAttribute(){},querySelector:()=>null};
+ const ev={button:0,pointerId:1,isPrimary:true,target:{closest:k=>k===selector?control:null},preventDefault(){},clientX:10,clientY:10,timeStamp:50};
  mountSessionUnlockGestures({document:target,window:target,unlockTerrain:id=>calls.push(id),onDiagnostic:c=>notes.push(c),schedule:(cb,t)=>{tasks.set(t,cb);return t;},cancelSchedule:t=>tasks.delete(t)});
- events.pointerdown(ev);events.pointercancel(ev);assert.equal(tasks.size,0);
- events.pointerdown(ev);events.pointerdown({...ev,pointerId:2});tasks.get(2000)();tasks.get(300)();
- assert.deepEqual(calls,['m']);events.click(ev);assert.equal(calls.length,1);
- approved=true;events.click(ev);assert.deepEqual(calls,['m','m']);assert.ok(notes.includes('unlock_cancel'));assert.ok(notes.includes('unlock_backup'));
-});
+ const start=()=>events.pointerdown(ev),up=ms=>events.pointerup({...ev,type:'pointerup',timeStamp:50+ms});
+ const held=()=>{start();tasks.get(2000)();};
+ assert.equal(events.click,undefined);
+ start();up(120);assert.equal(tasks.size,0);
+ held();up(1999);assert.equal(dialogs,0);
+ for(const name of ['pointercancel','lostpointercapture','blur','pagehide','pointermove']){
+  held();events[name]({...ev,type:name,clientX:150});up(2500);assert.equal(dialogs,0);
+ }
+ held();assert.equal(dialogs,0);up(2000);assert.equal(dialogs,1);assert.equal(calls.length,0);
+ approved=true;start();up(100);assert.equal(calls.length,0);
+ held();assert.equal(calls.length,0);up(2100);up(2300);
+ assert.deepEqual(calls,['m']);assert.equal(dialogs,2);
+ assert.equal(notes.includes('unlock_backup'),selector==='[data-ops-emergency]');
+ });
+}
