@@ -78,7 +78,7 @@ export function openOpsDiagnostics(log,owner,verified){
  let rows=[];
  function draw(){
   rows=log.list();
-  status.textContent=log.limited()?'Stockage indisponible ou incomplet. Certains événements restent en mémoire uniquement.':rows.length?'Du plus récent au plus ancien':'Aucun événement récent.';
+  status.textContent=log.limited()?'Stockage indisponible ou incomplet. Certains événements restent en mémoire uniquement.':rows.length?'Du plus récent au plus ancien':'Aucun événement récent. Rien à télécharger ici. Ouvrez PISTE avec le même compte, sur le téléphone et depuis la même application ou le même navigateur que pendant la mission.';
   list.replaceChildren();
   for(const {at,label} of [...rows].reverse()){
    const p=document.createElement('p');
@@ -86,7 +86,10 @@ export function openOpsDiagnostics(log,owner,verified){
    list.append(p);
   }
   download.disabled=!rows.length;
-  clear.disabled=!rows.length&&!log.limited();
+  download.style.display=rows.length?'':'none';
+  clear.disabled=!rows.length;
+  clear.style.display=clear.disabled?'none':'';
+  if(!rows.length&&log.limited())status.textContent='Journal local indisponible. Aucun fichier à télécharger. Conservez les données de PISTE sur ce téléphone.';
  }
  download.onclick=()=>{
   if(!verified()||!rows.length)return;
