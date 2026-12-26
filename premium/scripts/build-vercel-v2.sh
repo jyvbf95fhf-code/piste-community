@@ -26,6 +26,7 @@ node --test \
   tests/retry-safety-gate.test.mjs \
   tests/business-conflicts.test.mjs \
   tests/ops-live-conflict-status.test.mjs \
+  tests/ops-support.test.mjs \
   tests/ops-privacy.test.mjs \
   tests/backup-integrity.test.mjs \
   tests/gps-live-performance.test.mjs \
