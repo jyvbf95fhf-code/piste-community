@@ -1,3 +1,4 @@
+import {eventLabel} from './ops-diagnostics.mjs';
 import {escapeHTML as e} from './components.mjs';
 
 const titles={ok:'Contrôles réussis',warn:'À surveiller',bad:'Intervention nécessaire',unknown:'Bilan incomplet'};
@@ -84,7 +85,7 @@ export function trend(h,history){
 
 
 
-export function bindHealth({read,owner,demo=false}){
+export function bindHealth({read,owner,inbox,demo=false}){
  let last=null,id=null,flight=null,mode='ok',nextAt=0,previous=null,root=null;
  const app=document.getElementById('app');
  function draw(){
@@ -92,6 +93,28 @@ export function bindHealth({read,owner,demo=false}){
   if(target&&last){
    const open=target.querySelector('details')?.open;
    target.innerHTML=(demo?`<label>Simulation · scénario<select data-ph-mode>${[['ok','Normal'],['warn','Quota élevé'],['bad','Incident OPS'],['missing','Indisponible']].map(([key,title])=>`<option value="${key}" ${mode===key?'selected':''}>${title}</option>`).join('')}</select></label>`:'')+card(last);
+   if(!demo&&inbox&&!target.parentElement.querySelector('[data-ops-inbox]')){
+    const box=document.createElement('section');box.className='am-box';box.dataset.opsInbox='';
+    box.innerHTML='<h3>Diagnostics OPS</h3><p>Envois volontaires des 7 derniers jours · sans positions GPS</p><button class="button" type="button">Consulter les envois</button><div aria-live="polite"></div>';
+    const button=box.querySelector('button'),list=box.querySelector('div');
+    button.onclick=async()=>{
+     const who=owner();button.disabled=true;list.textContent='Chargement…';
+     try{
+      const data=await inbox(who);
+      if(!box.isConnected||who!==owner())return;
+      list.textContent=data.length?'30 derniers envois au maximum':'Aucun diagnostic reçu.';
+      for(const row of data){
+       const entry=document.createElement('details'),head=document.createElement('summary'),body=document.createElement('p');
+       head.textContent=(row.name||'Membre')+' · '+new Date(row.sent).toLocaleString('fr-FR',{timeZone:'Europe/Paris'});
+       body.style.whiteSpace='pre-wrap';
+       body.textContent=row.events.map(([seconds,code])=>'+'+seconds+' s · '+eventLabel(code)).join('\n');
+       entry.append(head,body);list.append(entry);
+      }
+      button.textContent='Actualiser';
+     }catch{list.textContent='Lecture impossible. Réessayez.';}finally{button.disabled=false;}
+    };
+    target.after(box);
+   }
    if(open)target.querySelector('details').open=true;
   }
   if(mini&&last)mini.innerHTML=card(last,true);

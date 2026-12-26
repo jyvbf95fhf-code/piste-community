@@ -5,7 +5,7 @@ import {drawOpsSpeed} from './ops-track-speed.mjs';
 import {mountTrackTerrainDetails} from './track-terrain-details.mjs';
 import {drawRouteEndpointMarkers} from './route-endpoint-markers.mjs';
 import {createGpsCorridorController} from './coaching-corridor-controller.mjs';
-import {createGpsTouchGuard,bindGpsTouchUnlock} from './coaching-gps-touch-guard.mjs';
+import {createGpsTouchGuard,bindGpsTouchUnlock,bindOpsGpsUnlock} from './coaching-gps-touch-guard.mjs';
 import {GpsButton,GpsMapStage,GpsTouchLockMarkup} from './coaching-gps-ui.mjs';
 import {escapeHTML as e} from './components.mjs';
 const labels={idle:'GPS à activer',acquiring:'Acquisition GPS en cours',fresh:'Position GPS reçue',poor:'Point exclu · précision ou date insuffisante',stale:'GPS sans position récente · coupure conservée',hidden:'GPS suspendu · reprendre explicitement',denied:'Localisation refusée · autorisez Safari puis réessayez',unsupported:'Localisation non disponible dans ce navigateur',unavailable:'GPS indisponible · réessayez'};
@@ -183,8 +183,11 @@ function drawPrimaryTrack(row,pose){
 function bindMapControls(root){if(!root||boundControls.has(root))return;boundControls.add(root);syncBaseControls(root,preferredBase);
  const panel=root.querySelector?.('.gps-touch-lock-panel'),unlockButton=root.querySelector?.('[data-gps-touch-unlock]'),keyboard=root.querySelector?.('[data-gps-touch-keyboard]');
  let inert=[],cancelHold=()=>{};
- const guard=panel?createGpsTouchGuard({onLock:()=>{inert=[...root.children].filter(el=>el!==panel).map(el=>[el,el.inert]);for(const [el] of inert)el.inert=true;panel.hidden=false;unlockButton.focus();},onUnlock:()=>{cancelHold();panel.hidden=true;for(const [el,value] of inert)el.inert=value;root.querySelector('[data-gps="touch-lock"]')?.focus();root.dispatchEvent?.(new Event('gps-touch-unlocked',{bubbles:true}));}}):null;
- if(guard){touchGuards.set(root,guard);cancelHold=bindGpsTouchUnlock(unlockButton,guard);keyboard.addEventListener('click',event=>{if(event.detail===0)guard.unlock();});}
+ const realOps=root.dataset?.gpsKind==='ops';
+ const note=code=>{if(realOps)root.dispatchEvent(new CustomEvent('ops-guard-event',{detail:code,bubbles:true}));};
+ const guard=panel?createGpsTouchGuard({onLock:()=>{if(!panel.hidden)return;note('screen_locked');inert=[...root.children].filter(el=>el!==panel).map(el=>[el,el.inert]);for(const [el] of inert)el.inert=true;panel.hidden=false;unlockButton.focus();},onUnlock:()=>{note("unlock_ok");cancelHold();panel.hidden=true;for(const [el,value] of inert)el.inert=value;root.querySelector('[data-gps="touch-lock"]')?.focus();root.dispatchEvent?.(new Event('gps-touch-unlocked',{bubbles:true}));}}):null;
+ if(guard){touchGuards.set(root,guard);if(realOps)cancelHold=bindOpsGpsUnlock(panel,guard,note);
+ else{cancelHold=bindGpsTouchUnlock(unlockButton,guard);keyboard.addEventListener('click',event=>{if(event.detail===0)guard.unlock();});}}
  root.addEventListener?.('click',event=>{
   const attemptChoice=event.target.closest?.('[data-attempt-toggle]');
   if(attemptChoice){
