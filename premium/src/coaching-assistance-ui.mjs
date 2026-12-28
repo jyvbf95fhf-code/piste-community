@@ -3,16 +3,18 @@ import {defaults,settings} from './coaching-assistance.mjs';
 
 export const advice='Utilise une oreillette pour éviter que le chien associe le son à une sortie de piste.';
 export const testButton='<button type="button" class="button button-dark" data-assist-test>Tester l’alerte</button>';
-export function assistPanel(input,ready=true){
+export function assistPanel(input,ready=true,mode="legacy"){
  const c=settings(input||{...defaults,sound:'voice'});
  const toggle=(key,label,on)=>`<label class="da-switch"><span>${label}</span><input type="checkbox" role="switch" data-assist="${key}" ${on?'checked':''}></label>`;
  const slider=(key,label,min,max,unit)=>`<label class="da-range"><span>${label}</span><strong><output>${c[key]}</output> ${unit}</strong><input type="range" min="${min}" max="${max}" step="1" value="${c[key]}" data-assist="${key}" aria-label="${label} (${unit})"></label>`;
  const sound=(value,label)=>`<label><input type="radio" name="assist-sound" value="${value}" data-assist="sound" ${value===c.sound?'checked':''}><span>${label}</span></label>`;
  return `<section class="da-panel" data-assist-panel>
- ${toggle('enabled','Double aveugle assisté',!!input)}
+ ${mode==='driver'?'<input type="hidden" data-assist="enabled" value="1">':toggle('enabled','Double aveugle assisté',!!input)}
  <p>Alerte en cas d’écart, sans montrer la piste ni la direction.</p>
  <div data-assist-body ${input?'':'hidden'}>
  ${ready?'':'<p class="da-preview">Mode essai · Réglages et sons disponibles. Sessions assistées en attente d’activation.</p>'}
+ ${mode==='creator'?toggle('driverChoice','Réglages libres par le conducteur',input?.driverChoice!==false)+'<p data-policy></p>':''}
+ <div data-assist-fields ${mode==='creator'&&input?.driverChoice!==false?'hidden':''}>
  <div class="da-block">
  ${slider('radius','Distance de chaque côté',5,100,'m')}
  ${slider('delay','Délai avant alerte',0,60,'s')}
@@ -25,7 +27,7 @@ export function assistPanel(input,ready=true){
  <p data-assist-feedback role="status"></p></div>
  <div class="da-block">${toggle('repeat','Répéter l’alerte',c.repeat)}
  <div data-assist-interval ${c.repeat?'':'hidden'}>${slider('interval','Intervalle',5,120,'s')}</div></div>
- <p class="da-advice">🎧 ${advice}</p>
+ </div><p class="da-advice">🎧 ${advice}</p>
  <p>Protection GPS automatique · Connexion nécessaire en piste.</p>
  </div></section>`;
 }
@@ -42,7 +44,11 @@ export function editAssist(el){
  panel.querySelector('[data-assist-test=back]').hidden=!values.returnSignal;
  panel.querySelector('[data-assist-body]').hidden=!values.enabled;
  panel.querySelector('[data-assist-interval]').hidden=!values.repeat;
- return values.enabled?settings(values):null;
+ if('driverChoice' in values){
+  panel.querySelector('[data-assist-fields]').hidden=values.driverChoice;
+  panel.querySelector('[data-policy]').textContent=values.driverChoice?'Le conducteur valide ses préférences avant le départ.':'Réglages imposés au conducteur.';
+ }
+ return values.enabled?{...settings(values),...('driverChoice' in values?{driverChoice:values.driverChoice}:{})}:null;
 }
 
 // Two overlapping marimba tones with rounded attacks and decaying harmonics.
@@ -185,4 +191,32 @@ export function createAssistAudio(onState=()=>{}){
    if(previousSession&&session?.type==='playback')session.type=previousSession;
   }catch{}
  }};
+}
+
+export function assistSummary(input){
+ const c=settings(input);
+ return [c.radius+' m de chaque côté',c.delay?'Alerte après '+c.delay+' s':'Alerte immédiate',c.sound==='voice'?'Voix française':'Carillon',c.repeat?'Rappel toutes les '+c.interval+' s':'Sans rappel',c.returnSignal?'Retour signalé':'Retour silencieux'].join(' · ');
+}
+export function driverPreferences(id,initial){
+ try{return settings(JSON.parse(localStorage.getItem('piste.assistance.driver.'+id)))}catch{return settings(initial)}
+}
+export function driverDialog({id,value,audio,confirm}){
+ const dialog=document.createElement('dialog');
+ dialog.className='driver-assist';
+ dialog.setAttribute('aria-label','Mon assistance');
+ dialog.innerHTML='<small>DOUBLE AVEUGLE ASSISTÉ</small><h2>Mon assistance</h2><p>Réglages mémorisés sur cet appareil et verrouillés au départ.</p>'+assistPanel(value,true,'driver')+'<button type="button" class="da-confirm">Valider mes réglages</button>';
+ document.body.append(dialog);
+ dialog.oninput=event=>editAssist(event.target);
+ dialog.onclick=event=>{
+  const test=event.target.closest('[data-assist-test]');
+  if(test)audio.play(editAssist(test),test.dataset.assistTest||'out',dialog.querySelector('[data-assist-feedback]'));
+  if(event.target.closest('.da-confirm')){
+   const c=editAssist(dialog.querySelector('[data-assist-panel]'));
+   try{localStorage.setItem('piste.assistance.driver.'+id,JSON.stringify(c))}catch{}
+   dialog.close();confirm(c);
+  }
+ };
+ dialog.onclose=()=>dialog.remove();
+ dialog.showModal();
+ return dialog;
 }
