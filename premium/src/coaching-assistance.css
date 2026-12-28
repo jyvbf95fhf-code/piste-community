@@ -76,3 +76,10 @@ aside[data-assist-live]{position:fixed;z-index:850;left:max(12px,env(safe-area-i
 aside[data-assist-live] button[data-assist-retry]{display:block;background:#f4d493;color:#14242c;font:700 14px system-ui;min-height:44px;border:0;border-radius:11px;padding:8px 13px;width:100%}
 aside[data-assist-live] button[hidden],.shared-terrain:has(.gps-touch-lock-panel:not([hidden])) aside[data-assist-live] button{display:none!important}
 @media(max-height:500px){aside[data-assist-live]{top:22%;left:25%;max-width:45vw}}
+
+dialog.driver-assist{box-sizing:border-box;width:min(96vw,460px);max-width:96vw;max-height:92dvh;overflow:auto;overscroll-behavior:contain;color:#f7fbff;background:#0d1e2d;border:1px solid #436074;border-radius:22px;padding:20px;margin:auto;font:15px/1.35 system-ui}
+.driver-assist::backdrop{background:#03101ccc}
+.driver-assist small{letter-spacing:.13em;color:#94e1dc}
+.driver-assist h2{margin:6px 0}
+.driver-assist p{margin:4px 0;color:#ccdae4}
+.driver-assist .da-confirm{position:sticky;bottom:0;background:#97e7c7;color:#092636;border:none;border-radius:14px;width:100%;padding:15px;font:bold 16px system-ui}
