@@ -92,7 +92,9 @@ test('OPS retry cannot replace a newer snapshot from another tab',()=>{
 });
 test('A lost finish response never triggers a second finish after confirmation by read',async t=>{
  const x=shared(t),c=await x.open();
- x.lose();await assert.rejects(c.command('finish-pose'));
+ x.lose();await c.command('finish-pose');
+ assert.equal(c.view().projection.phase,'TRACK_FINISHED');
+ assert.equal(x.calls.at(-1).operation,'read');
  await c.command('finish-pose');
  assert.equal(x.calls.filter(b=>b.type==='finish-pose').length,1);
  assert.equal(c.view().projection.phase,'TRACK_FINISHED');
