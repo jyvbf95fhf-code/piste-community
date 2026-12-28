@@ -62,6 +62,7 @@ export function picker(controls,premium,choose,storageKey=key){
  const panel=menu.querySelector('div');
  for(const el of panel.querySelectorAll('[data-editor-terrain-toggle],[data-terrain-legend],[data-gps-terrain-details],[data-gps-terrain-legend],[data-gps-map-status]'))dialog.querySelector('footer').append(el);
  panel.remove();
+ if(premium)namesControl(dialog.querySelector('footer')).dataset.satelliteNames='';
  controls.append(dialog);
  trigger.style.borderRadius='50%';
  for(const el of [trigger,dialog]){
@@ -140,3 +141,128 @@ export async function vector(row,current,ready,fail){
  }catch{abort();if(current())fail()}
 }
 
+
+const namesKey='piste.satellite.names.v1';
+let names=true;
+try{names=localStorage.getItem(namesKey)!=='off'}catch{}
+const viewers=new Set();
+function namesControl(parent){
+ const label=document.createElement('label');
+ label.style.cssText='display:flex;align-items:center;gap:8px;cursor:pointer;padding:9px;font:600 14px system-ui;color:inherit';
+ label.innerHTML='<input type="checkbox" role="switch" style="accent-color:#07849a;width:21px;height:21px;margin:0"> Afficher les noms';
+ const input=label.firstChild;
+ input.checked=names;
+ input.onchange=()=>{
+  names=input.checked;
+  try{localStorage.setItem(namesKey,names?'on':'off')}catch{}
+  for(const view of viewers)view();
+ };
+ parent.append(label);
+ return input;
+}
+const credit='<a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://openmaptiles.org/">OpenMapTiles</a> · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
+export function satelliteStyle(json){
+ const layers=[];
+ function text(id,source,minzoom,size,filter,line=false){
+  const layout={'text-field':['coalesce',['get','name:fr'],['get','name'],['get','ref'],''],'text-font':['Noto Sans Regular'],'text-size':size,'text-padding':5};
+  if(line)Object.assign(layout,{'symbol-placement':'line','symbol-spacing':320,'text-keep-upright':true});
+  layers.push({id,source:'openmaptiles','source-layer':source,type:'symbol',minzoom,layout,...(filter?{filter}:{}),paint:{'text-color':source.startsWith('water')?'#c2f4ff':'#fff','text-halo-color':'rgba(5,16,24,.94)','text-halo-width':1.8}});
+ }
+ const kind=(...values)=>['in','class',...values];
+ text('streams','waterway',13,12,null,true);
+ text('water','water_name',10,13);
+ text('woods','park',11,13);
+ text('forest','poi',13,12,kind('wood','forest','park','nature_reserve'));
+ text('summits','mountain_peak',11,13);
+ text('streets','transportation_name',14,12,null,true);
+ text('roads','transportation_name',9,12,kind('primary','secondary','trunk','motorway'),true);
+ text('localities','place',12,13,kind('locality','isolated_dwelling','hamlet','suburb','neighbourhood'));
+ text('villages','place',10,15,kind('village'));
+ text('towns','place',7,16,kind('town'));
+ text('cities','place',4,17,kind('city'));
+ return {version:8,glyphs:json.glyphs,sources:{openmaptiles:json.sources.openmaptiles},layers};
+}
+export function navOptions(active=true){
+ return {rotate:active,touchRotate:active,dragRotate:false,preventPageGestures:false};
+}
+const bearings=new Map();
+export function navigation(map,L,key){
+ const host=map.getContainer?.();
+ if(!host?.ownerDocument||!map.createPane||!L.DomEvent)return ()=>{};
+ const panel=host.closest('.gps-map-stage')?.querySelector('.gps-layer-options');
+ const mini=document.createElement('div');
+ mini.style.cssText='position:absolute;z-index:650;left:10px;top:44%;display:grid;gap:8px;pointer-events:auto';
+ host.append(mini);
+ L.DomEvent.disableClickPropagation(mini);
+ const north=document.createElement('button');
+ north.type='button';
+ north.title='Remettre le nord en haut';
+ north.setAttribute('aria-label',north.title);
+ north.style.cssText='display:grid;place-items:center;width:42px;height:42px;border-radius:50%;background:#102539ed;color:#fff;border:1px solid #ffffff80;box-shadow:0 2px 6px #0005;padding:0';
+ north.innerHTML='<svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><path fill="#ff6464" d="M16 1L23 18L16 15L9 18Z"/><path fill="#fff" d="M16 31L9 18L16 15L23 18Z"/></svg>';
+ if(map.options.rotate&&map.getBearing){
+  host.style.touchAction='none';
+  mini.append(north);
+  if(map.touchGestures)map.touchGestures._ROTATION_THRESHOLD=7*Math.PI/180;
+  const orient=()=>{
+   const angle=map.getBearing();
+   north.firstChild.style.transform='rotate('+angle+'deg)';
+   if(key){bearings.set(key,angle);if(bearings.size>60)bearings.delete(bearings.keys().next().value)}
+  };
+  if(key&&bearings.has(key))map.setBearing(bearings.get(key));
+  map.on('rotate',orient);orient();
+  north.onclick=()=>{map.touchGestures?._stopRotateInertia?.();map.fire('pistenorth');map.stopHeadingUp?.();map.setBearing(0)};
+ }
+ let photo=false,visible=true,gl,frame,box,observer,disposed=false,pending=false;
+ const fallback=document.createElement('div');
+ fallback.style.cssText='background:#102539ed;color:white;border-radius:12px;max-width:130px';
+ const atlas=host.closest('.gps-map-stage,[data-track-cockpit]')?.querySelector('#creator-atlas');
+ const input=atlas?.querySelector('[data-satellite-names]')||namesControl(panel||fallback);
+ if(!panel&&!atlas)mini.append(fallback);
+ const resize=()=>{gl?.resize();schedule()};
+ function sync(){
+  frame=0;
+  if(!gl)return;
+  const pane=L.DomUtil.getPosition(map.getPane('mapPane'));
+  L.DomUtil.setPosition(box,pane.multiplyBy(-1));
+  const {lng,lat}=map.getCenter();
+  gl.jumpTo({center:[lng,lat],zoom:map.getZoom()-1,bearing:-(map.getBearing?.()||0)});
+ }
+ function schedule(){if(gl&&!frame)frame=requestAnimationFrame(sync)}
+ function clear(){
+  cancelAnimationFrame(frame);frame=0;
+  if(gl){gl.remove();gl=null;map.attributionControl?.removeAttribution(credit)}
+  box?.remove();box=null;
+ }
+ async function refresh(){
+  input.checked=names;
+  fallback.hidden=!photo;
+  if(disposed||!visible||!photo||!names){clear();return}
+  if(gl||pending)return;
+  pending=true;
+  try{
+   const json=await (assets??=style());
+   if(disposed||!visible||!photo||!names)return;
+   box=document.createElement('div');
+   box.style.cssText='position:absolute;left:0;top:0;pointer-events:none;z-index:390;overflow:hidden';
+   (map._norotatePane||map.getPane('mapPane')).append(box);
+   const fit=()=>{const size=map.getSize();box.style.width=size.x+'px';box.style.height=size.y+'px'};
+   fit();
+   const {lng,lat}=map.getCenter();
+   gl=new globalThis.maplibregl.Map({container:box,interactive:false,attributionControl:false,trackResize:false,style:satelliteStyle(json),center:[lng,lat],zoom:map.getZoom()-1,bearing:-(map.getBearing?.()||0),fadeDuration:0});
+   box.style.pointerEvents='none';box.inert=true;
+   map.attributionControl?.addAttribution(credit);
+   sync();
+  }catch{clear()}finally{pending=false}
+ }
+ if(globalThis.IntersectionObserver){
+  visible=false;
+  observer=new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;refresh()});
+  observer.observe(host);
+ }
+ map.on('move zoom rotate viewreset',schedule);
+ map.on('resize',()=>{if(box){const s=map.getSize();box.style.width=s.x+'px';box.style.height=s.y+'px';resize()}});
+ viewers.add(refresh);
+ map.on('unload',()=>{disposed=true;observer?.disconnect();viewers.delete(refresh);clear();mini.remove()});
+ return value=>{photo=value;refresh()};
+}

@@ -1,3 +1,4 @@
+import {navigation,navOptions} from './creator-atlas.mjs';
 // Read-only demo viewer on PISTE's existing Leaflet and basemap definitions.
 // No sensor, GPS state, account API or storage is used here.
 import {GPS_BASE_LAYERS} from './coaching-gps-screen.mjs';
@@ -14,12 +15,13 @@ export function mountRexMaps({document=globalThis.document,L=globalThis.L,Resize
  if(!element||mounted)return;
  const root=element.closest('[data-rex-map-root]'),status=root.querySelector('[data-rex-map-status]');
  if(!L){element.textContent='Carte indisponible : le moteur cartographique n’a pas chargé. Les données fictives restent consultables.';return;}
- const d=buildRexDemo(),map=L.map(element,{zoomControl:false,attributionControl:true,scrollWheelZoom:true}).setView(coordinate(d.sessions[0].trace[0]),17),layers=L.layerGroup().addTo(map);
+ const d=buildRexDemo(),map=L.map(element,{...navOptions(),zoomControl:false,attributionControl:true,scrollWheelZoom:true}).setView(coordinate(d.sessions[0].trace[0]),17),layers=L.layerGroup().addTo(map);
  const row={element,map,root};mounted=row;root.dataset.rexMapReady='true';
  let tiles=null,selected=Math.max(0,Math.min(5,Number(root.dataset.rexSession)||0)),mode=root.dataset.rexCompare==='true'?'both':'single',eventMarkers=new Map(),playback=null;
  const visible=key=>root.querySelector(`[data-rex-layer="${key}"]`)?.checked!==false;
  const fit=()=>map.fitBounds(d.sessions[0].referenceTrace.map(coordinate),{padding:[28,28],maxZoom:17,animate:false});
- const chooseBase=id=>{
+ const names=navigation(map,L);
+ const chooseBase=id=>{names(id==='satellite'||id==='aerial');
   if(!Object.hasOwn(REX_BASE_LAYERS,id))return;
   const def=REX_BASE_LAYERS[id],next=L.tileLayer(def.url,{maxZoom:def.maxZoom,maxNativeZoom:def.maxNativeZoom||def.maxZoom,attribution:def.attribution});
   const old=tiles;tiles=next;root.dataset.rexActiveBase=id;root.querySelector('[data-rex-base]').value=id;next.addTo(map);if(old)map.removeLayer(old);

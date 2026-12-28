@@ -14,7 +14,7 @@ export default async function handler(req,res){
  const headers={apikey:COACHING_REMOTE.publishableKey,Authorization:'Bearer '+token,'Content-Type':'application/json'};
  try{
   const identity=await fetch(COACHING_REMOTE.url+'/auth/v1/user',{headers,signal:AbortSignal.timeout(6000)});
-  if(!identity.ok)return res.status(401).json({error:'Compte non vérifié.'});
+  if(!identity.ok)return res.status(identity.status>=500||identity.status===429?503:401).json({error:'Compte non vérifié.'});
   const {id}=await identity.json();
   const opsViewer=body.sessionType==='ops'&&body.kind==='viewer';
   if(opsViewer||(!isVideoPilotPublisher(pilot,id)&&(body.kind==='camera'||body.surface==='session'))){
@@ -23,11 +23,12 @@ export default async function handler(req,res){
    // Only the OPS viewer check needs the publisher list. Other callers can read only their own grant.
    try{
     const response=await fetch(COACHING_REMOTE.url+'/rest/v1/rpc/v2_video_publishers',{method:'POST',headers:lookup,body:'{}',signal:AbortSignal.timeout(3500)});
+    if(!response.ok&&body.kind==='camera')return res.status(response.status===403?403:503).json({error:'Vérification caméra indisponible.'});
     const ids=response.ok?await response.json():null;
     if(Array.isArray(ids))for(const uid of ids){
      if(typeof uid==='string'&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(uid)&&(opsViewer||uid===id)&&!pilot.publishers.includes(uid))pilot.publishers.push(uid);
     }
-   }catch{ /* No additional grants when unavailable. */ }
+   }catch{if(body.kind==='camera')return res.status(503).json({error:'Vérification caméra indisponible.'});}
   }
   if(body.kind==='camera'&&!isVideoPilotPublisher(pilot,id))return res.status(403).json({error:'Diffusion vidéo non autorisée.',code:'publisher-unavailable'});
   const premium=await fetch(COACHING_REMOTE.endpoint,{method:'POST',headers,

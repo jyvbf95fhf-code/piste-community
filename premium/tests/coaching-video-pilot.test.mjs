@@ -319,3 +319,23 @@ test('guest cleanup removes only guests whose link hash is no longer active',asy
  assert.match(requests[1].path,/RemoveParticipant$/);
  assert.deepEqual(requests[1].body,{room:'piste-ops-pilot-'+id+'-3',identity:'guest-'+staleHash+'-stale',revoke_token_ts:100});
 });
+
+test('Coaching · vérification vidéo brève, bornée, sans relance après révocation',async()=>{
+ const {verifyVideoAccess}=await import('../src/coaching-video-pilot.mjs');
+ for(const code of [401,403,404,409]){
+  let count=0;
+  assert.equal(await verifyVideoAccess(async()=>{count++;return {status:code}},()=>true,()=>assert.fail()),false);
+  assert.equal(count,1);
+ }
+ for(const failure of [503,504,429,'network']){
+  let count=0;
+  const check=async()=>{if(++count===2)return {ok:true};if(failure==='network')throw TypeError();return {status:failure}};
+  assert.equal(await verifyVideoAccess(check,()=>true,()=>{},async()=>{}),true);
+  assert.equal(count,2);
+ }
+ let calls=0,active=true;
+ assert.equal(await verifyVideoAccess(async()=>{calls++;return {status:503}},()=>active,()=>{active=false},async()=>{}),false);
+ assert.equal(calls,1);
+ let time=0;
+ assert.equal(await verifyVideoAccess(async()=>{time+=17500;return {status:503}},()=>true,()=>assert.fail(),async()=>{},()=>time),false);
+});

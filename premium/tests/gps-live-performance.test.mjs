@@ -20,7 +20,7 @@ test('GPS accepts running, a fresh segment and a long interruption',()=>{
  }
 });
 const settle=()=>new Promise(resolve=>setImmediate(resolve));
-async function live(t,phase='LAYING'){
+async function live(t,phase='LAYING',onCommand=()=>{}){
  let fix,signal,tick,delay,version=1,rows=[],conflict=null;
  const calls=[],walked=[],id='s',user={id:'u'};
  const channel={on(_,__,cb){signal=cb;return this;},subscribe(){}};
@@ -30,6 +30,7 @@ async function live(t,phase='LAYING'){
   const body=JSON.parse(init.body);
   calls.push(body.operation);
   if(body.operation==='command'){
+   onCommand();
    if(conflict){phase=conflict;conflict=null;version++;return Response.json({error:'conflict'},{status:409});}
    if(body.expectedVersion!==version)return Response.json({error:'stale'},{status:409});
    version++;
@@ -91,4 +92,19 @@ test('One simulated minute of continuous fixes, without conflicts or broadcasts'
  assert.equal(x.rows().length,0);
  assert.equal(x.calls.length,24);
  assert.ok(x.calls.every(op=>op==='command'));
+});
+
+test('Coaching · ralentissement temporaire et retour à la cadence normale',async t=>{
+ let clock=Date.now();
+ t.mock.method(Date,'now',()=>clock);
+ let latency=1800;
+ const x=await live(t,'SEARCH_RUNNING',()=>{clock+=latency;});
+ x.fix(position(clock,48));x.tick();await settle();
+ latency=0;
+ x.tick();await settle();
+ clock+=1000;x.fix(position(clock,48));x.tick();await settle();
+ assert.deepEqual(x.calls,['command']);assert.equal(x.rows().length,1);
+ x.tick();await settle();assert.equal(x.rows().length,0);
+ clock+=31000;x.fix(position(clock,48));x.tick();await settle();
+ assert.deepEqual(x.calls,['command','command','command']);
 });

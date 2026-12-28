@@ -54,8 +54,8 @@ export function createCoachingRemoteController({client,onChange=()=>{},onWalking
   let intermediate=false,lastSequence=sequence,busy=false,failed=false;
   poller=setInterval(()=>{
    intermediate=!intermediate;
-   if(busy||navigator?.onLine===false||document?.visibilityState==='hidden')return;
-   if(intermediate&&(failed||!sensor.running()||lastSequence===sequence))return;
+   if(busy||pending||navigator?.onLine===false||document?.visibilityState==='hidden')return;
+   if(intermediate&&(failed||!sensor.running()||lastSequence===sequence||transport.congested?.()))return;
    lastSequence=sequence;busy=true;
    void flush(true).then(()=>{failed=false;},()=>{failed=true;}).finally(()=>{busy=false;});
   },2500);
@@ -115,7 +115,20 @@ export function createCoachingRemoteController({client,onChange=()=>{},onWalking
     const completed=type==='finish-pose'
      ? ['TRACK_FINISHED','LAYING_WAIT','SEARCH_READY','SEARCH_RUNNING','DEBRIEF','ARCHIVED']
      : ['DEBRIEF','ARCHIVED'];
-    await target.sendCommand(type,payload,{beforeSend:p=>!completed.includes(p?.phase)});
+    const targetId=projection?.id;
+    const sameSession=()=>!!targetId&&!disposed&&target===transport&&projection?.id===targetId;
+    const finished=()=>sameSession()&&completed.includes(projection.phase);
+    try{
+     await target.sendCommand(type,payload,{beforeSend:p=>!completed.includes(p?.phase)});
+    }catch(error){
+     if(!sameSession()||[401,403].includes(error.status))throw error;
+     if(!finished()&&(error.unavailable||error.status>=500||error.status===409)){
+      try{await target.checkAfterReturn();}catch{throw error;}
+     }
+     if(!finished())throw error;
+    }
+    if(!finished()&&sameSession())await target.checkAfterReturn();
+    if(!finished())throw Error('Fin non confirmée. Gardez cette séance ouverte puis réessayez.');
    }else await target.sendCommand(type,payload);
    note('Synchronisé');}catch(e){note(e.message);throw e;}finally{pending=false;changed();}},flush:()=>flush(),
  destroy(){disposed=true;connectionEpoch++;sensor.destroy();stopPolling();transport?.disconnect();api.disconnect();}
