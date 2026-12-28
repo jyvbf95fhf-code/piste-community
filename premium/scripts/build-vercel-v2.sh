@@ -48,3 +48,36 @@ fi
 node scripts/build-offline-assets.mjs
 
 if [ "${VERCEL_ENV:-}" = production ]; then rm -f admin-essai.html; fi
+
+if [ "${VERCEL_ENV:-}" = preview ]; then cp tests/assistance-preview.html assistance.html; else rm -f tests/assistance-preview.html; fi
+
+if [ "${VERCEL_ENV:-}" = preview ] && [ -f assistance.html ]; then
+node --input-type=module <<'JS'
+import {chromium} from '@playwright/test';
+import binary from '@sparticuz/chromium';
+const browser=await chromium.launch({executablePath:await binary.executablePath(),args:binary.args});
+try{
+ const page=await browser.newPage({viewport:{width:393,height:852},isMobile:true,hasTouch:true});
+ page.setDefaultTimeout(4000);
+ page.on('pageerror',e=>console.log(e.message));
+ await page.route('**/*',r=>r.fulfill({path:'.'+new URL(r.request().url()).pathname}));
+ await page.goto('https://test.local/assistance.html');
+ const click=s=>page.locator(s).tap();
+ for(const free of [true,false]){
+  if(!free)await click('[data-assist=driverChoice]');
+  await click('#join');
+  if(free){
+   await page.locator('dialog [data-assist=radius]').fill('37');
+   await click('.da-confirm');
+   await page.getByText(/37 m de chaque/).waitFor();
+  }else await page.getByText('Réglages imposés').waitFor();
+  await click('#start');
+  await page.getByText('Réglages verrouillés').waitFor();
+  await click('main>button');
+  await page.getByText('Assistance utilisée').waitFor();
+  await click('main>button');
+ }
+ console.log('Mobile assistance OK');
+}finally{await browser.close()}
+JS
+fi
