@@ -201,6 +201,7 @@ export function navigation(map,L,key){
  north.style.cssText='display:grid;place-items:center;width:42px;height:42px;border-radius:50%;background:#102539ed;color:#fff;border:1px solid #ffffff80;box-shadow:0 2px 6px #0005;padding:0';
  north.innerHTML='<svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><path fill="#ff6464" d="M16 1L23 18L16 15L9 18Z"/><path fill="#fff" d="M16 31L9 18L16 15L23 18Z"/></svg>';
  if(map.options.rotate&&map.getBearing){
+  host.style.touchAction='none';
   mini.append(north);
   if(map.touchGestures)map.touchGestures._ROTATION_THRESHOLD=7*Math.PI/180;
   const orient=()=>{
