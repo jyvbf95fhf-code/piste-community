@@ -1,4 +1,4 @@
-import {picker,preferred,vector} from './creator-atlas.mjs';
+import {navigation,navOptions,picker,preferred,vector} from './creator-atlas.mjs';
 import {segmentCoordinates,routeForSegment} from './track-route-segments.mjs';
 import {GPS_BASE_LAYERS} from './coaching-gps-screen.mjs';
 import {mountTrackCommuneSearch} from './track-commune-search.mjs';
@@ -23,7 +23,7 @@ export function mountTrackEditorMap({cartoPremium=false,onBaseChange=()=>{},docu
  disposeTrackEditorMap();const element=document?.querySelector('[data-editor-real-map]');if(!element)return;
  let route=draft;const storedReadOnly=element.dataset.readonly==='true',readOnly=storedReadOnly||previewReadOnly;if(storedReadOnly){try{route=JSON.parse(element.dataset.route);}catch{return;}}
  if(!L){element.textContent='Carte indisponible. Le brouillon reste conservé.';return;}
- const points=route?.points||[],view=route?.mapView;const map=L.map(element,{doubleClickZoom:false,zoomControl:!element.closest?.('[data-track-cockpit]')}).setView(view?.center||[46.6,2.5],view?.zoom||6),layers=L.layerGroup().addTo(map),row={map,layers,L,element,disposed:false};mounted=row;row.routePoints=points;
+ const points=route?.points||[],view=route?.mapView;const map=L.map(element,{...navOptions(),doubleClickZoom:false,zoomControl:!element.closest?.('[data-track-cockpit]')}).setView(view?.center||[46.6,2.5],view?.zoom||6),layers=L.layerGroup().addTo(map),row={map,layers,L,element,disposed:false};mounted=row;row.routePoints=points;
  const notice=message=>{const status=element.parentElement.querySelector('[data-editor-map-status]');if(status)status.textContent=message;};
  const controls=element.closest?.('[data-track-cockpit]');
  const toggle=controls?.querySelector('[data-editor-terrain-toggle]');
@@ -43,6 +43,7 @@ export function mountTrackEditorMap({cartoPremium=false,onBaseChange=()=>{},docu
   }
  }
  const select=controls&&picker(controls,cartoPremium,id=>base(id));
+ const names=navigation(map,L,'editor:'+(route?.id||'draft'));
  const base=requested=>{
   if(controls&&!cartoPremium)requested='standard';
   if(!['night','hybrid','standard','terrain','satellite'].includes(requested))requested='standard';
@@ -50,7 +51,7 @@ export function mountTrackEditorMap({cartoPremium=false,onBaseChange=()=>{},docu
   if(requested==='hybrid')terrainDetails=true;
   else if(row.choice==='hybrid')terrainDetails=false;
   else if(id==='terrain'&&terrainDetails===undefined)terrainDetails=true;
-  row.choice=requested;
+  row.choice=requested;names(id==='satellite');
   select?.(requested);
   if(controls)onBaseChange(requested==='hybrid'?'satelliteTerrain':id);
   if(row.vector){map.removeLayer(row.vector);row.vector=null}
