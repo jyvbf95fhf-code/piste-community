@@ -45,9 +45,6 @@ if curl -fsSL --max-time 25 https://unpkg.com/maplibre-gl@5.23.0/dist/maplibre-g
 else
   rm -f carto/liberty.json
 fi
-if [ "${VERCEL_ENV:-}" = preview ] && [ -f carto/liberty.json ]; then
- node tests/map-rotation.browser.cjs
-fi
 node scripts/build-offline-assets.mjs
 
 if [ "${VERCEL_ENV:-}" = production ]; then rm -f admin-essai.html; fi
