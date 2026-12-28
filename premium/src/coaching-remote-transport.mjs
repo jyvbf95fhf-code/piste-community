@@ -49,7 +49,8 @@ export function createCoachingRemoteTransport({client,queue=null,sessionId=null,
   if(value.projection)accept(value.projection);return value;}
  // Poll against the start of the last successful read, never its completion.
  // Explicit reads (resume, reconnect, conflict handling) always bypass this budget.
- let lastRead=null;
+ let lastRead=null,slowUntil=0;
+ const congested=()=>Date.now()<slowUntil;
  function pollDelay(){
   if(lastRead===null)return 0;
   const age=Date.now()-lastRead;
@@ -62,6 +63,7 @@ export function createCoachingRemoteTransport({client,queue=null,sessionId=null,
    const p=value.projection;
    if(p?.id===sessionId&&Number.isSafeInteger(p.version)){
     lastRead=started;
+    if(Date.now()-started>=1500)slowUntil=Date.now()+30000;
     if(typeof readAgain==='number'&&p.version>=readAgain)readAgain=false;
    }
    return value;
@@ -93,8 +95,10 @@ export function createCoachingRemoteTransport({client,queue=null,sessionId=null,
  }
  async function sendGps(command){
   uploadingVersion=command.expectedVersion+1;
+  const started=Date.now();
   try{return await call(command);}
   finally{
+   if(Date.now()-started>=1500)slowUntil=Date.now()+30000;
    if(!snapshot||snapshot.version>=uploadingVersion||closed)clearEcho();
    uploadingVersion=null;
   }
@@ -129,7 +133,7 @@ export function createCoachingRemoteTransport({client,queue=null,sessionId=null,
       if(closedFor(batch)){retained.add(batch.batchId);break;}
       try{
        await sendGps({operation:'command',sessionId,commandId:batch.batchId,expectedVersion:snapshot.version,type:'gps-batch',payload:{kind:batch.kind,points:batch.points}});
-       refreshed=true;lastRead=Date.now();await queue.acknowledge(batch.batchId);break;
+       refreshed=true;if(congested())lastRead=Date.now();await queue.acknowledge(batch.batchId);break;
       }catch(e){if(e.status===409&&!retried){retried=true;continue;}throw e;}
      }
     }
@@ -161,7 +165,7 @@ export function createCoachingRemoteTransport({client,queue=null,sessionId=null,
   return entry.pending;
  }
  async function perform(type,payload,{beforeSend},commandId){await flush();for(let attempt=0;;attempt++){await read();if(beforeSend?.(snapshot)===false)return {projection:structuredClone(snapshot)};try{return await call({operation:'command',sessionId,commandId,expectedVersion:snapshot.version,type,payload});}catch(error){if(error.status!==409||attempt>=1)throw error;}}}
- return {call,callForOwner:(id,body)=>exchange(body,false,id),pollDelay,getProjection:read,checkAfterReturn,sendCommand,async enqueueGps(batch){if(!queue)throw Error('File GPS absente.');await queue.enqueue(batch);},flush,
+ return {call,congested,callForOwner:(id,body)=>exchange(body,false,id),pollDelay,getProjection:read,checkAfterReturn,sendCommand,async enqueueGps(batch){if(!queue)throw Error('File GPS absente.');await queue.enqueue(batch);},flush,
  async subscribe(){const user=await client.auth.getUser();if(closed)throw Error('Connexion partagée fermée.');if(user.error||!user.data?.user?.id||queue?.ownerId&&user.data.user.id!==queue.ownerId){
    readAgain=false;snapshot=null;onProjection(null);throw accountChanged();
   }
@@ -173,7 +177,7 @@ export function createCoachingRemoteTransport({client,queue=null,sessionId=null,
    if(echoTimer===null)echoTimer=setTimeout(()=>{
     echoTimer=null;
     if(!closed&&snapshot?.version<signal.version)refreshSignal(signal);
-   },2500);
+   },congested()?2500:250);
    return;
   }
   clearEcho();refreshSignal(signal);});channel.subscribe(status=>{if(['CHANNEL_ERROR','TIMED_OUT','CLOSED'].includes(status))onStatus('Suivi direct interrompu · reconnexion nécessaire.');if(status==='SUBSCRIBED')void read().catch(e=>onStatus(e.message));});return ()=>{if(channel)void client.removeChannel(channel);channel=null;};},disconnect(){draft=null;clearEcho();closed=true;readAgain=false;if(channel)void client.removeChannel(channel);channel=null;snapshot=null;onProjection(null);}};
