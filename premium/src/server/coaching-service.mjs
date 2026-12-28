@@ -63,9 +63,9 @@ function append(s,kind,position,now,userId){
  return true;
 }
 function reduceBoundRemoteSession(state,{userId,type,payload={},now},acceptedPoints){const a=actor(state,userId),s=structuredClone(state);
+  if(payload?.assistance!==undefined&&(type!=='start-search'||!s.assist?.driverChoice||a.role!=='driver'||s.search.phase!=='SEARCH_READY'))fail('Réglages verrouillés.');
  if(type==='start-live'){
   if(userId!==s.ownerId)throw Object.assign(Error('Commande non autorisée.'),{status:403});
-  if(payload?.assistance!==undefined&&(type!=='start-search'||!s.assist?.driverChoice||a.role!=='driver'||s.search.phase!=='SEARCH_READY'))fail('Réglages verrouillés.');
  if(!Number.isFinite(now)||departed(s,userId)||!['LAYING','TRACK_FINISHED','LAYING_WAIT','SEARCH_READY','SEARCH_RUNNING'].includes(s.search.phase))fail('Diffusion non disponible.');
   delete s.liveEndedAt;s.liveResumedAt=now;s.version++;return s;
  }
