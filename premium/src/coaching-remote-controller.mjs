@@ -55,7 +55,7 @@ export function createCoachingRemoteController({client,onChange=()=>{},onWalking
   poller=setInterval(()=>{
    intermediate=!intermediate;
    if(busy||pending||navigator?.onLine===false||document?.visibilityState==='hidden')return;
-   if(intermediate&&(failed||!sensor.running()||lastSequence===sequence||sequence-lastSequence<4))return;
+   if(intermediate&&(failed||!sensor.running()||lastSequence===sequence||transport.congested?.()))return;
    lastSequence=sequence;busy=true;
    void flush(true).then(()=>{failed=false;},()=>{failed=true;}).finally(()=>{busy=false;});
   },2500);
@@ -115,8 +115,8 @@ export function createCoachingRemoteController({client,onChange=()=>{},onWalking
     const completed=type==='finish-pose'
      ? ['TRACK_FINISHED','LAYING_WAIT','SEARCH_READY','SEARCH_RUNNING','DEBRIEF','ARCHIVED']
      : ['DEBRIEF','ARCHIVED'];
-    const sameSession=()=>!disposed&&target===transport&&projection?.id===targetId;
     const targetId=projection?.id;
+    const sameSession=()=>!!targetId&&!disposed&&target===transport&&projection?.id===targetId;
     const finished=()=>sameSession()&&completed.includes(projection.phase);
     try{
      await target.sendCommand(type,payload,{beforeSend:p=>!completed.includes(p?.phase)});
