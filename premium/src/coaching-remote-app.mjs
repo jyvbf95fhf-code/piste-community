@@ -1,6 +1,6 @@
 import {portrait,friend,tier} from './field-identity.mjs';
 import {modeBadge,observerStats,updateObserver} from './coaching-observer.mjs';
-import {createAssistAudio,editAssist,testButton,advice} from './coaching-assistance-ui.mjs';
+import {driverDialog,driverPreferences,assistSummary,createAssistAudio,editAssist,testButton,advice} from './coaching-assistance-ui.mjs';
 import {gpsJournal,coachingGpsAlert} from './gps-continuity.mjs';
 import {TeamMessageCard,TeamMessageHeading,unreadTeamMessages} from './coaching-team-messages.mjs';
 import {DepartureNavigation} from './operational-intake.mjs';
@@ -39,7 +39,15 @@ function listen(target,type,fn){target.addEventListener(type,fn);cleanups.push((
 const tracks=(allSources=false)=>profile?(getTracks?getTracks(profile.id):createTrackLibrary({storage:localStorage,ownerId:profile.id}).list()).filter(t=>t.ownerId==='self'&&t.geometry?.points?.every(p=>p.space==='wgs84')&&(allSources||state.projection?.traceType!=='gpx'||t.source==='gpx')):[];
 const roleLabel={traceur:'Traceur',driver:'Conducteur',coach:'Coach',observer:'Observateur'},phaseLabel={PREPARATION:'Session créée · participants attendus',LAYING:'Pose en cours',TRACK_FINISHED:'Pose terminée',SEARCH_READY:'Recherche prête',SEARCH_RUNNING:'Recherche en cours',DEBRIEF:'Débrief partagé',LAYING_WAIT:'Retour au départ attendu',ARCHIVED:'Session archivée',CANCELLED:'Session annulée',INTERRUPTED:'Session interrompue',LEFT:'Participation arrêtée'};
 const audioAssist=createAssistAudio(syncAssistStatus);
-let assistTimer;
+let assistTimer,assistDialog,selectedAssist,shownAssist;
+function chooseAssist(p){
+ const key=profile.id+':'+p.id;
+ shownAssist=key;
+ assistDialog=driverDialog({id:profile.id,value:selectedAssist?.key===key?selectedAssist.config:driverPreferences(profile.id,p.assistance),audio:audioAssist,confirm:config=>{
+  if(state.projection?.id!==p.id||!state.projection.driverChoice)return;
+  selectedAssist={key,config};render();
+ }});
+}
 function syncAssistStatus(){
  clearTimeout(assistTimer);
  const p=state.projection;
@@ -151,6 +159,10 @@ const guestDemo=createCoachingGuestDemoControls({getAccessToken:videoAccessToken
 function render(){
  if(disposed)return;
  renderCockpit();
+ const assist=state.projection;
+ if(!assist?.driverChoice||!profile||opening||shownAssist!==profile.id+':'+assist.id)assistDialog?.close();
+ if(assist?.driverChoice&&assist.role==='driver'&&profile&&!opening&&shownAssist!==profile.id+':'+assist.id)chooseAssist(assist);
+ if(!assist){shownAssist=null;selectedAssist=null}
  syncAssistStatus();
  if(embedded&&root.isConnected)guestDemo.mount(root.querySelector('.shared-session-sheet[data-panel="session"]:not([hidden])'),profile,state.projection);
  if(embedded&&root.isConnected){
@@ -197,7 +209,10 @@ function renderCockpit(){if(root.querySelector('.gps-touch-lock-panel:not([hidde
  }
  let actions='';const poseRecorder=p.poseRecorder??(p.scenario==='external_traceur'?null:'traceur');
  if(p.role===poseRecorder){if(p.phase==='PREPARATION'){const entryView=sharedCoachingEntry(p);if(entryView.action)actions=button(entryView.action,entryView.label);}if(p.phase==='LAYING')actions=button('finish-pose','Terminer la pose de la piste');if(p.phase==='TRACK_FINISHED')actions=button('in-place',poseRecorder==='driver'&&p.scenario!=='self_trace'?'Le traceur est en place':'Je suis en place')+button('return-later','Revenir plus tard');}if(p.scenario==='external_traceur'&&p.phase==='PREPARATION'&&(p.role==='driver'||p.role==='coach'&&p.ownerId===profile.id))actions=button('external-ready','Le traceur est en place');if(p.role==='driver'){if(p.scenario==='self_trace'&&p.phase==='LAYING_WAIT')actions=button('return-start','Je suis revenu au départ');if(p.phase==='SEARCH_READY')actions=button('start-search','Démarrer la recherche');if(p.phase==='SEARCH_RUNNING')actions=button(p.trackingState==='paused'?'resume-search':'pause-search',p.trackingState==='paused'?'Reprendre':'Pause')+button('finish-search','Terminer la recherche');}if(p.role==='coach'&&p.phase==='SEARCH_RUNNING')actions=button(p.trackingState==='paused'?'resume-search':'pause-search',p.trackingState==='paused'?'Reprendre':'Pause');
- if(p.assistance&&p.role==='driver'&&p.phase==='SEARCH_READY')actions+=testButton+'<small data-assist-feedback role="status">'+advice+'</small>';
+ if(p.assistance&&p.role==='driver'){
+  if(p.driverChoice)actions+=button('driver-assist','Mon assistance');
+  else if(p.phase==='SEARCH_READY')actions+=testButton+'<small data-assist-feedback role="status">Réglages imposés · '+assistSummary(p.assistance)+'</small>';
+ }
  actions+=TraceurSourceActions(p,{busy:busy||state.pending});
  if(!state.gpsRunning&&(p.role===poseRecorder&&p.phase==='LAYING'||p.role==='driver'&&p.phase==='SEARCH_RUNNING'))actions+=button('resume-gps','Reprendre le GPS');
  if(state.gpsRunning)actions+=GpsButton('gps','touch-lock','Verrouiller l’écran tactile');
@@ -297,6 +312,9 @@ listen(root,'input',event=>{
  if(wizard&&!state.projection&&event.target.matches('[data-assist]'))wizard.setAssistance(editAssist(event.target));
 });
 listen(root,'click',event=>{
+ if(event.target.closest('[data-remote="driver-assist"],[data-remote="start-search"]')&&state.projection?.driverChoice&&(event.target.closest('[data-remote="driver-assist"]')||selectedAssist?.key!==profile.id+':'+state.projection.id)){
+  event.preventDefault();event.stopPropagation();chooseAssist(state.projection);return;
+ }
  if(event.target.closest('[data-assist-retry]')){
   event.preventDefault();event.stopPropagation();audioAssist.retry();return;
  }
@@ -327,7 +345,7 @@ listen(root,'click',event=>{
  render();
  if(action==='open-messages')root.querySelector('.team-message-heading button')?.focus({preventScroll:true});
  if(action==='close-session'&&closingMessages)root.querySelector('[data-remote="open-messages"]')?.focus({preventScroll:true});
- return;}void run(async()=>{if(action==='logout'){controller.destroy();await auth.signOut();profile=null;state.projection=null;sessionStorage.removeItem('piste.remote.session');location.reload();}else if(action==='choose-direct'){await controller.command('choose-direct-trace');sharedSheet=null;controller.start('pose');}else if(action==='start-pose'||action==='start-search')controller.start(action==='start-pose'?'pose':'search');else if(action==='restart-search'){
+ return;}void run(async()=>{if(action==='logout'){controller.destroy();await auth.signOut();profile=null;state.projection=null;sessionStorage.removeItem('piste.remote.session');location.reload();}else if(action==='choose-direct'){await controller.command('choose-direct-trace');sharedSheet=null;controller.start('pose');}else if(action==='start-pose'||action==='start-search')controller.start(action==='start-pose'?'pose':'search',state.projection.driverChoice?selectedAssist?.config:undefined);else if(action==='restart-search'){
  if(confirm('Démarrer D2 ici ? Le trajet depuis la mise en pause sera exclu. Deux départs maximum.'))controller.restartSearch();
  }else if(action==='resume-gps')controller.resumeGps();else if(action==='start-live'){await flushCoachingLiveEnds({client,ownerId:profile.id,force:true});await controller.command('start-live');notice='Diffusion Live reprise pour vos contacts autorisés.';}else if(['in-place','return-later'].includes(action)){const p=state.projection;if(await performPoseHandoff(action,{projection:p,command:(...args)=>controller.command(...args),flush:()=>controller.flush()})){notice=action==='return-later'?'Tracé enregistré et retour différé confirmé. Vous pouvez fermer l’application. Retrouvez cette session dans Mes sessions, puis appuyez sur « Je suis en place ».':p.scenario==='self_trace'?'Mise en place confirmée. Revenez au départ pour démarrer la recherche.':'Présence confirmée. Le conducteur peut démarrer la recherche.';}}else if(action==='external-ready'){await controller.command(action);notice='Mise en place confirmée. Le Conducteur peut démarrer la recherche.';}else if(action==='refresh')await controller.flush();else if(action==='refresh-team'){await refreshTeam();}else if(action==='refresh-list')sessions=await controller.listSessions();else if(action==='home'){const p=state.projection;if(p?.ownerId===profile?.id&&['LAYING','TRACK_FINISHED','LAYING_WAIT','SEARCH_READY','SEARCH_RUNNING'].includes(p.phase))await requestCoachingLiveEnd({client,ownerId:profile.id,sessionId:p.id});controller.destroy();sessionStorage.removeItem('piste.remote.session');location.assign('/sessions');}else{if(['cancel','interrupt','leave','archive'].includes(action)&&!confirm('Confirmer cette action sur la session ?'))return;if(['finish-pose','finish-search'].includes(action)&&!confirm('Terminer cet enregistrement ? Les points seront synchronisés avant la fin.'))return;
  if(['finish-pose','finish-search'].includes(action)){
@@ -374,6 +392,6 @@ listen(root,'input',event=>{const type=event.target.closest('[data-remote-form]'
 cleanups.push(bindRemotePageLifecycle({window,controller}));
 render();
 const ready=(async()=>{try{if(await auth.getUser()){if(disposed)return;profile=await controller.profile();if(disposed)return;if(opening){await enter(opening.id);}else{if(profile.coaching_team_version===1){await refreshTeam();if(disposed)return;}sessions=await controller.listSessions();if(disposed)return;onSessions(sessions);}}}catch(error){notice=error.message;if(opening)opening.error=error.message;}finally{initializing=false;if(!disposed)render();}
-})();return {ready,endBroadcast(){const p=state.projection;if(!p||p.ownerId!==profile?.id||!['LAYING','TRACK_FINISHED','LAYING_WAIT','SEARCH_READY','SEARCH_RUNNING'].includes(p.phase))return Promise.resolve();return requestCoachingLiveEnd({client,ownerId:profile.id,sessionId:p.id});},refreshReferences(){if(disposed||state.projection||busy||initializing||opening)return;if(pointerActive)deferredRender=true;else render();},destroy(){disposed=true;clearTimeout(assistTimer);audioAssist.close();controller.destroy();for(const cleanup of cleanups)cleanup();authSubscription.data.subscription.unsubscribe();auth.destroy();destroyGpsMaps();}};
+})();return {ready,endBroadcast(){const p=state.projection;if(!p||p.ownerId!==profile?.id||!['LAYING','TRACK_FINISHED','LAYING_WAIT','SEARCH_READY','SEARCH_RUNNING'].includes(p.phase))return Promise.resolve();return requestCoachingLiveEnd({client,ownerId:profile.id,sessionId:p.id});},refreshReferences(){if(disposed||state.projection||busy||initializing||opening)return;if(pointerActive)deferredRender=true;else render();},destroy(){disposed=true;clearTimeout(assistTimer);assistDialog?.close();audioAssist.close();controller.destroy();for(const cleanup of cleanups)cleanup();authSubscription.data.subscription.unsubscribe();auth.destroy();destroyGpsMaps();}};
 }
 const standaloneRoot=document.querySelector('#remote-app');if(standaloneRoot)mountRemoteCoaching({root:standaloneRoot});
