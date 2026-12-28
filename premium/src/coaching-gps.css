@@ -411,3 +411,31 @@ body:has([data-shared-review]){overflow:hidden}
  color:#ffe3a3;background:#242015ed;border:1px solid #c09b50;
  border-radius:12px;font-size:12px;line-height:1.35;pointer-events:none;
 }
+
+/* Coaching conducteur : séparer les commandes de carte du bandeau de fin. */
+@media(max-width: 700px), (max-height:740px){
+ .shared-terrain[data-gps-live][data-coaching-heading="active"] .gps-map-controls:has(>[data-coaching-video="camera"]:not(:empty)){
+  top:clamp(142px,21dvh,184px);right:10px;display:flex;flex-direction:row;align-items:center;
+  gap:clamp(4px,1.4vw,9px);max-width:calc(100% - 20px);
+ }
+ .shared-terrain[data-gps-live][data-coaching-heading="active"] .gps-map-controls:has(>[data-coaching-video="camera"]:not(:empty)) :is(.gps-map-control,.video-camera-toggle){
+  width:44px;height:44px;min-width:44px;min-height:44px;flex-basis:44px;
+ }
+ .shared-terrain[data-gps-live][data-coaching-heading="active"] .gps-map-controls>[data-coaching-video="camera"]{
+  order:-1;position:relative;flex:0 0 44px;
+ }
+ .shared-terrain[data-gps-live][data-coaching-heading="active"] .gps-map-controls>[data-coaching-video="camera"]>small{
+  position:absolute;inset:50px auto auto 0;max-width:min(66vw,240px);width:max-content;
+ }
+ .shared-terrain[data-gps-live] .gps-map-controls>[data-coaching-video="camera"]:has(.piste-self-view)>small{display:none}
+ .shared-terrain[data-gps-live][data-coaching-heading="active"] .gps-map-controls:has(>[data-coaching-video="camera"]) :is(.gps-layer-options,.gps-corridor-info){
+  top:52px;right:0;
+ }
+}
+.shared-terrain .piste-self-view{
+ position:absolute;z-index:2;display:grid;overflow:hidden;border:1px solid #ffffff68;border-radius:14px;
+ box-shadow:0 4px 14px #0005;background:#0b2433;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab;
+}
+.shared-terrain .piste-self-view video{pointer-events:none;width:clamp(96px,29vw,146px);height:clamp(70px,13dvh,125px);object-fit:cover;border-radius:0}
+.shared-terrain .piste-self-view video[hidden]{display:none}
+.shared-terrain .piste-self-view button{background:#102a40;color:#fff;border:0;padding:6px 10px;font-size:13px;min-height:34px;white-space:nowrap}
