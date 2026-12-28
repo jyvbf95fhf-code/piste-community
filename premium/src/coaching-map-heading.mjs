@@ -30,9 +30,9 @@ export function createCoachingHeading(map,root){
   button.title=label;
  };
  const follow=()=>{
-  if(!enabled||!following)return;
+  if(!following||map.touchGestures?._active)return;
   if(fix)map.panTo([fix.latitude,fix.longitude],{animate:false});
-  if(course!==null)map.setHeading(course,{deadzone:2});
+  if(enabled&&course!==null)map.setHeading(course,{deadzone:2});
  };
  const stop=()=>{
   enabled=false;
@@ -45,6 +45,8 @@ export function createCoachingHeading(map,root){
   else{enabled=true;following=true;follow();}
   updateButton();
  });
+ map.on('rotatestart',()=>{enabled=false;updateButton()});
+ map.on('pistenorth',()=>{enabled=false;updateButton()});
  map.on('dragstart',()=>{
   following=false;
   map.stopHeadingUp();
