@@ -6,11 +6,12 @@ try{
 const p=await browser.newPage({viewport:{width:393,height:852},hasTouch:true,isMobile:true});
 p.on('pageerror',e=>console.error(e.message));p.on('console',m=>{if(m.type()==='error')console.log(m.text().slice(0,200))});
 await p.route('**/*',r=>{
-let u=new URL(r.request().url);
+let u=new URL(r.request().url());
 if(u.hostname!=='test.local')return r.fulfill({json:{tiles:['https://test.local/test/{z}/{x}/{y}'],maxzoom:14,minzoom:0}});
 if(u.pathname.startsWith('/test/'))return r.fulfill({status:204});
 if(u.pathname==='/')return r.fulfill({contentType:'text/html',body:'<meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/src/vendor/leaflet.css"><script src="/src/vendor/leaflet.js"></script><script src="/src/vendor/leaflet-rotate.js"></script><style>body{margin:0}.leaflet-rotate-pane,.leaflet-norotate-pane{position:absolute;top:0;left:0}</style><div id="map" style="height:840px"></div>'});
 return r.fulfill({path:'.'+u.pathname})});
+p.setDefaultTimeout(5000);
 await p.goto('https://test.local/');
 await p.evaluate(async()=>{
 const {navOptions,navigation}=await import('/src/creator-atlas.mjs');
