@@ -129,7 +129,7 @@ export function createCoachingRemoteTransport({client,queue=null,sessionId=null,
       if(closedFor(batch)){retained.add(batch.batchId);break;}
       try{
        await sendGps({operation:'command',sessionId,commandId:batch.batchId,expectedVersion:snapshot.version,type:'gps-batch',payload:{kind:batch.kind,points:batch.points}});
-       refreshed=true;await queue.acknowledge(batch.batchId);break;
+       refreshed=true;lastRead=Date.now();await queue.acknowledge(batch.batchId);break;
       }catch(e){if(e.status===409&&!retried){retried=true;continue;}throw e;}
      }
     }
@@ -170,7 +170,10 @@ export function createCoachingRemoteTransport({client,queue=null,sessionId=null,
   const signal=event?.payload;
   if(signal?.sessionId===sessionId&&snapshot?.id===sessionId&&Number.isSafeInteger(signal.version)&&signal.version<=snapshot.version)return;
   if(uploadingVersion!==null&&signal?.sessionId===sessionId&&signal.version===uploadingVersion){
-   if(echoTimer===null)echoTimer=setTimeout(()=>{echoTimer=null;refreshSignal(signal);},250);
+   if(echoTimer===null)echoTimer=setTimeout(()=>{
+    echoTimer=null;
+    if(!closed&&snapshot?.version<signal.version)refreshSignal(signal);
+   },2500);
    return;
   }
   clearEcho();refreshSignal(signal);});channel.subscribe(status=>{if(['CHANNEL_ERROR','TIMED_OUT','CLOSED'].includes(status))onStatus('Suivi direct interrompu · reconnexion nécessaire.');if(status==='SUBSCRIBED')void read().catch(e=>onStatus(e.message));});return ()=>{if(channel)void client.removeChannel(channel);channel=null;};},disconnect(){draft=null;clearEcho();closed=true;readAgain=false;if(channel)void client.removeChannel(channel);channel=null;snapshot=null;onProjection(null);}};
