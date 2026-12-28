@@ -92,3 +92,19 @@ test('One simulated minute of continuous fixes, without conflicts or broadcasts'
  assert.equal(x.calls.length,24);
  assert.ok(x.calls.every(op=>op==='command'));
 });
+
+test('Coaching · ralentissement temporaire et retour à la cadence normale',async t=>{
+ let clock=Date.now();
+ t.mock.method(Date,'now',()=>clock);
+ const x=await live(t,'SEARCH_RUNNING');
+ const send=globalThis.fetch;
+ globalThis.fetch=async(...args)=>{clock+=1800;return send(...args);};
+ x.fix(position(clock,48));x.tick();await settle();
+ globalThis.fetch=send;
+ x.tick();await settle();
+ clock+=1000;x.fix(position(clock,48));x.tick();await settle();
+ assert.deepEqual(x.calls,['command']);assert.equal(x.rows().length,1);
+ x.tick();await settle();assert.equal(x.rows().length,0);
+ clock+=31000;x.fix(position(clock,48));x.tick();await settle();
+ assert.deepEqual(x.calls,['command','command','command']);
+});
