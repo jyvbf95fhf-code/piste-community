@@ -15,7 +15,64 @@ export function liveCameraTrack(sessionId,type){
 }
 
 import {splitVideo,removeSplit} from './terrain-stream.mjs';
+// Keep the last authorization only for the existing 18 s check window.
+// A refusal is final. Retry one transient failure without starting another room.
+export async function verifyVideoAccess(check,active,waiting,delay=ms=>new Promise(r=>setTimeout(r,ms)),now=Date.now){
+ const deadline=now()+18000;
+ for(let attempt=0;attempt<2;attempt++){
+  if(!active()||deadline<=now())return false;
+  try{
+   const response=await check(Math.max(1,deadline-now()));
+   if(!active()||now()>deadline)return false;
+   if(response.ok)return true;
+   if(![408,429,500,502,503,504,520,522,524].includes(response.status))return false;
+  }catch(error){
+   if(!['AbortError','TimeoutError','TypeError','NetworkError'].includes(error?.name))return false;
+  }
+  if(attempt||!active()||deadline-now()<1800)return false;
+  waiting();await delay(850);
+ }
+ return false;
+}
+function cameraPreview(state,slot){
+ const video=state.media;
+ if(!slot.closest?.('.shared-terrain[data-coaching-heading="active"] .gps-map-controls')){slot.append(video);return;}
+ const box=document.createElement('div'),toggle=document.createElement('button');
+ box.className='piste-self-view';toggle.type='button';
+ box.append(video,toggle);slot.append(box);
+ const frame=slot.closest('.gps-map-stage')||slot.closest('.shared-terrain');
+ let drag=null;
+ function place(){
+  const r=frame.getBoundingClientRect(),anchor=slot.getBoundingClientRect();
+  const floor=frame.closest('.shared-terrain')?.querySelector('.gps-actions')?.getBoundingClientRect().top||r.bottom;
+  const x=Math.max(r.left+8,Math.min(r.left+(state.previewX??12),r.right-box.offsetWidth-72));
+  const y=Math.max(r.top+8,Math.min(r.top+(state.previewY??Math.min(246,r.height*.21+62)),floor-box.offsetHeight-12,r.bottom-box.offsetHeight-12));
+  box.style.left=(x-anchor.left)+'px';box.style.top=(y-anchor.top)+'px';
+ }
+ function resize(){
+  video.hidden=!!state.mini;
+  toggle.textContent=state.mini?'Voir mon retour':'Réduire';
+  toggle.setAttribute('aria-expanded',String(!state.mini));place();
+ }
+ toggle.onclick=event=>{event.stopPropagation();state.mini=!state.mini;resize();};
+ box.onpointerdown=event=>{
+  if(event.target===toggle||event.isPrimary===false)return;
+  event.preventDefault();event.stopPropagation();box.setPointerCapture(event.pointerId);
+  const r=box.getBoundingClientRect();drag={x:event.clientX-r.left,y:event.clientY-r.top};
+ };
+ box.onpointermove=event=>{
+  if(!drag)return;
+  const r=frame.getBoundingClientRect();
+  state.previewX=event.clientX-drag.x-r.left;state.previewY=event.clientY-drag.y-r.top;place();
+ };
+ box.onpointerup=box.onpointercancel=box.onlostpointercapture=()=>{drag=null;};
+ resize();
+ if(globalThis.ResizeObserver){
+  state.previewObserver=new ResizeObserver(place);state.previewObserver.observe(frame);state.previewObserver.observe(box);
+ }
+}
 function paint(state){
+ state.previewObserver?.disconnect();
  const slot=state.slot;
  if(!slot?.isConnected)return;
  slot.replaceChildren();
@@ -72,7 +129,7 @@ function paint(state){
  }
  if(!state.media)return;
  if(camera){
-  slot.append(state.media);
+  cameraPreview(state,slot);
   return;
  }
  if(slot.closest?.('.live-observer-view, .shared-terrain')&&!state.requestVideo){splitVideo(state,()=>{state.dismissed=true;void close(state);});return;}
@@ -98,16 +155,17 @@ function paint(state){
  }else slot.append(state.media,resize);
 }
 
-async function request(state,action,kind=state.kind){
+async function request(state,action,kind=state.kind,timeout=18000){
  const surface=state.surface==='coach'?(kind==='viewer'?'session':undefined):state.surface;
  if(state.requestVideo)return state.requestVideo(action,{kind,surface});
  const accessToken=await state.getAccessToken();
  if(!accessToken)throw Error('Connexion requise.');
  return fetch('/api/coaching-video',{method:'POST',headers:{Authorization:'Bearer '+accessToken,'Content-Type':'application/json'},
-  body:JSON.stringify({sessionId:state.sessionId,kind,sessionType:state.sessionType,surface,action,connected:!!state.room&&kind==='camera'}),signal:AbortSignal.timeout(18000)});
+  body:JSON.stringify({sessionId:state.sessionId,kind,sessionType:state.sessionType,surface,action,connected:!!state.room&&kind==='camera'}),signal:AbortSignal.timeout(timeout)});
 }
 
 function detachVideo(state){
+ state.previewObserver?.disconnect();
  removeSplit(state);
  const track=state.videoTrack,media=state.media;
  state.videoTrack=null;state.media=null;
@@ -164,7 +222,7 @@ async function join(state){
   }
   if(!response.ok)throw Error('Accès vidéo indisponible.');
   const {url,token}=await response.json();
-  const {Room,RoomEvent}=await state.loadSdk();
+  const {Room,RoomEvent,DisconnectReason}=await state.loadSdk();
   if(!active())return;
   const room=new Room({adaptiveStream:true,stopLocalTrackOnUnpublish:true});
   state.room=room;
@@ -175,9 +233,11 @@ async function join(state){
    if(checking){checkAgain=true;return;}
    checking=true;
    try{
-    const response=await request(state,'check');
+    const ok=await verifyVideoAccess(ms=>request(state,'check',state.kind,ms),connected,()=>{
+     state.reconnecting=true;state.message='Vérification vidéo en cours…';paint(state);
+    });
     if(!connected())return;
-    if(!response.ok){await close(state,'Accès à la vidéo interrompu.');return;}
+    if(!ok){await close(state,'Accès à la vidéo interrompu.');return;}
     if(state.reconnecting&&!checkAgain){
      state.reconnecting=false;
      state.message=state.media?(state.kind==='camera'?'Caméra active · vidéo diffusée, micro coupé':'Vidéo en direct'):'En attente d’une caméra en direct.';
@@ -199,7 +259,16 @@ async function join(state){
    detachVideo(state);state.expanded=false;state.broadcasting=false;state.message='En attente d’une caméra en direct.';paint(state);
   });
   room.on(RoomEvent.Disconnected,reason=>{
-   if(connected())void close(state,'Vidéo interrompue'+(Number.isInteger(reason)?' · code LiveKit '+reason:'')+'.');
+   if(!connected())return;
+   const network=Number.isInteger(reason)&&[DisconnectReason?.SIGNAL_CLOSE,DisconnectReason?.STATE_MISMATCH,DisconnectReason?.CONNECTION_TIMEOUT].includes(reason);
+   if(network&&state.sessionType==='coaching'&&state.kind==='camera'&&state.cameraTrack&&
+      !state.requestVideo&&Date.now()-(state.lastReconnect||0)>60000&&document.visibilityState==='visible'){
+    state.lastReconnect=Date.now();
+    const nextAttempt=state.attempt+1;
+    void close(state,'Connexion perdue · nouvelle tentative…').then(()=>{
+     if(current===state&&state.attempt===nextAttempt&&state.slot?.isConnected&&document.visibilityState==='visible')void join(state);
+    });
+   }else void close(state,'Vidéo interrompue'+(Number.isInteger(reason)?' · code LiveKit '+reason:'')+'.');
   });
   await room.connect(url,token);
   if(!active()){await room.disconnect();return;}
