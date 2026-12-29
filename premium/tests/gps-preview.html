@@ -42,7 +42,7 @@ function reset(){
  points=Array.from({length:196},(_,i)=>fix(i));kind=role==='driver'?'search':'pose';
  el('demo').dataset.gpsKind=kind;
  for(const id of ['driver','tracer'])el(id).setAttribute('aria-pressed',String((id==='driver')===(role==='driver')));
- confirmed();draw();mountedGpsMap(el('map')).map.setView([48.271,7.4575],16);
+ confirmed();draw();mountedGpsMap(el('map')).map.setView([48.271,7.4575],16,{animate:false});
  el('run').disabled=false;el('stage').textContent='Prêt pour le départ';
 }
 function tick(){
