@@ -44,19 +44,18 @@ export function summarize(rows,end){
  }
  return {recent,total,loop,peak,internal,last,fn,at:end};
 }
-const sql=`WITH concat(event_message,' ',log_attributes['parsed.sql_state_code'],' ',log_attributes['parsed.context'],' ',log_attributes['parsed.query']) AS msg
- SELECT toUnixTimestamp(max(timestamp)) ts, log_attributes['parsed.process_id'] pid,
+const sql=`SELECT toUnixTimestamp(max(timestamp)) ts, log_attributes['parsed.process_id'] pid,
  extract(msg,'(ops_live_read|ops_live_commit|community_friendship_command|community_social_command|v2_history_action|coaching_commit|community_feed_command_window_v2|community_feed_command)') fn,
  count(*) n,countIf(match(msg,'(?i)(version_conflict|Revision conflict)') AND log_attributes['parsed.sql_state_code'] IN ('40001','40P01')) internal
- FROM logs WHERE source='postgres_logs' AND match(msg,'(?i)(version_conflict|Revision conflict|40001|40P01|PT409)')
+ FROM (SELECT timestamp, log_attributes, concat(event_message,' ',log_attributes['parsed.sql_state_code'],' ',log_attributes['parsed.context'],' ',log_attributes['parsed.query']) AS msg FROM logs WHERE source='postgres_logs') WHERE match(msg,'(?i)(version_conflict|Revision conflict|40001|40P01|PT409)')
  GROUP BY toStartOfMinute(timestamp),pid,fn LIMIT 1000`;
 async function logs(){
  const token=process.env.PISTE_HEALTH_LOGS_READ;
- if(!token)return null;
+ if(!token)return {reason:'missing'};
  const end=Math.floor(Date.now()/60000)*60000;
  const params=new URLSearchParams({sql,iso_timestamp_start:new Date(end-86400000).toISOString(),iso_timestamp_end:new Date(end).toISOString()});
- const r=await timed(`https://api.supabase.com/v1/projects/${cfg.projectRef}/analytics/endpoints/logs?${params}`,{headers:{Authorization:'Bearer '+token}},6000);
- if(!r.ok)return null;
+ const r=await timed(`https://api.supabase.com/v1/projects/${cfg.projectRef}/analytics/endpoints/logs?${params}`,{headers:{Authorization:'Bearer '+token}},9000);
+ if(!r.ok)return {reason:[401,403].includes(r.status)?'denied':'unavailable'};
  const body=await r.json();return body.error?null:summarize(body.result,end);
 }
 export default async function handler(req,res){
@@ -83,19 +82,27 @@ export default async function handler(req,res){
   const [outside,home,conflicts,quotas,gps]=await Promise.all([
    cached('providers',300000,async()=>Object.fromEntries(await Promise.all(Object.entries(providers).map(async([name,base])=>[name,await provider(base)])))),
    probe(),cached('logs',60000,logs),
-   cached('quotas',60000,async()=>{
+   cached('quotas-'+new Date().toISOString().slice(0,10),60000,async()=>{
     const r=await timed(cfg.url+'/rest/v1/v2_routing_daily_quotas?select=provider,used,quota_limit&quota_day=eq.'+new Date().toISOString().slice(0,10),{headers});
-    return r.ok?await r.json():null;
+    return r.ok?dailyCredits(await r.json()):null;
    })
    ,cached('gps',60000,()=>gpsSummary(headers))
   ]);
   const limit=Number(process.env.PISTE_DB_LIMIT_MB);
-  return res.json({at:Date.now(),sampled:hub.sampled,authMs,dbMs,gps,home,providers:outside,conflicts,quotas,bytes:hub.bytes,limit:limit>0?limit:null,errors:hub.errors});
+  return res.json({at:Date.now(),sampled:hub.sampled,authMs,dbMs,gps,home,providers:outside,conflicts,quotas,bytes:hub.bytes,limit:limit>0?limit:500,limitDefault:!(limit>0),errors:hub.errors});
  }catch{return deny(503);}
 }
 
 
 // Only transfer timing and counters. No coordinates, names or account identifiers.
+// The reservation RPC creates its first row on first use, at UTC day boundaries.
+export function dailyCredits(rows){
+ if(!Array.isArray(rows))return null;
+ return [['geoapify',3000],['ors',2000]].map(([provider,quota_limit])=>{
+  const row=rows.find(x=>x.provider===provider);
+  return row||{provider,quota_limit,used:0};
+ });
+}
 export function gpsMetrics(points){
  const groups=new Map();
  for(const x of points){
@@ -106,7 +113,7 @@ export function gpsMetrics(points){
   g.count++;g.sum+=lag;g.max=Math.max(g.max,lag);
   const counter=n=>n!=null&&Number.isSafeInteger(Number(n))&&Number(n)>=0&&Number(n)<1000000?Number(n):null;
   if(counter(x.errors)!==null)g.errors=Math.max(g.errors||0,Number(x.errors));
-  if(capture>=g.at){g.at=capture;g.pending=counter(x.pending)}
+  if(capture>=g.at){g.at=capture;g.lastLag=lag;g.pending=counter(x.pending)}
   groups.set(x.kind,g);
  }
  return [...groups.values()].map(({sum,...g})=>({...g,avg:Math.round(sum/g.count)}));
@@ -118,11 +125,11 @@ async function gpsSummary(headers){
   return r.json();
  };
  const since=new Date(Date.now()-86400000).toISOString();
- const sessions=await read('coaching_remote_sessions?select=id&updated_at=gte.'+since+'&order=updated_at.desc&limit=5');
- const reports=await Promise.all(sessions.map(async ({id})=>{
+ const sessions=await read('coaching_remote_sessions?select=id,phase:state->search->>phase&updated_at=gte.'+since+'&order=updated_at.desc&limit=5');
+ const reports=await Promise.all(sessions.map(async ({id,phase})=>{
   if(!/^[a-f0-9-]{36}$/i.test(id))return [];
   const rows=await read('coaching_remote_points?select=kind,server_received_at,captured:point->>capturedAt,pending:point->>pendingBefore,errors:point->>syncErrors&session_id=eq.'+id+'&server_received_at=gte.'+since+'&order=server_received_at.desc,sequence.desc&limit=1000');
-  return gpsMetrics(rows).map(g=>({...g,ref:id.slice(0,8).toUpperCase()}));
+  return gpsMetrics(rows).map(g=>({...g,active:phase===(g.kind==='Pose'?'LAYING':'SEARCH_RUNNING'),ref:id.slice(0,8).toUpperCase()}));
  }));
  return reports.flat().sort((a,b)=>b.at-a.at);
 }
