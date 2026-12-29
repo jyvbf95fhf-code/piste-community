@@ -60,7 +60,7 @@ try{
  const page=await browser.newPage({viewport:{width:393,height:852},isMobile:true,hasTouch:true});
  page.setDefaultTimeout(4000);
  page.on('pageerror',e=>console.log(e.message));
- await page.route('**/*',r=>r.fulfill({path:'.'+new URL(r.request().url()).pathname}));
+ await page.route('**/*',r=>new URL(r.request().url()).hostname==='test.local'?r.fulfill({path:'.'+new URL(r.request().url()).pathname}):r.abort());
  await page.goto('https://test.local/assistance.html');
  const click=s=>page.locator(s).tap();
  for(const free of [true,false]){
