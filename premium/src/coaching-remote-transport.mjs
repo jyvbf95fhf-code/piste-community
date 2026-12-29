@@ -49,12 +49,23 @@ export function createCoachingRemoteTransport({client,queue=null,sessionId=null,
   if(value.projection)accept(value.projection);return value;}
  // Poll against the start of the last successful read, never its completion.
  // Explicit reads (resume, reconnect, conflict handling) always bypass this budget.
- let lastRead=null,slowUntil=0;
+ let lastRead=null,slowUntil=0,signalTimer=null,wanted=0;
+ const spectator=()=>['coach','observer'].includes(snapshot?.role);
+ function scheduleViewer(version){
+  wanted=Math.max(wanted,version);
+  if(signalTimer!==null||closed)return;
+  // Collapse a burst of version events. Unversioned access changes still read immediately.
+  const pause=congested()?5000:1800;
+  signalTimer=setTimeout(()=>{
+   signalTimer=null;
+   if(!closed&&snapshot&&snapshot.version<wanted)refreshSignal({sessionId,version:wanted});
+  },Math.max(0,pause-(Date.now()-(lastRead??0))));
+ }
  const congested=()=>Date.now()<slowUntil;
  function pollDelay(){
   if(lastRead===null)return 0;
   const age=Date.now()-lastRead;
-  return age<0?0:Math.max(0,5000-age);
+  return age<0?0:Math.max(0,(spectator()&&congested()?10000:5000)-age);
  }
  function read(){
   if(reading)return reading;
@@ -180,6 +191,9 @@ export function createCoachingRemoteTransport({client,queue=null,sessionId=null,
    },congested()?2500:250);
    return;
   }
-  clearEcho();refreshSignal(signal);});channel.subscribe(status=>{if(['CHANNEL_ERROR','TIMED_OUT','CLOSED'].includes(status))onStatus('Suivi direct interrompu · reconnexion nécessaire.');if(status==='SUBSCRIBED')void read().catch(e=>onStatus(e.message));});return ()=>{if(channel)void client.removeChannel(channel);channel=null;};},disconnect(){draft=null;clearEcho();closed=true;readAgain=false;if(channel)void client.removeChannel(channel);channel=null;snapshot=null;onProjection(null);}};
+  if(spectator()&&signal?.sessionId===sessionId&&Number.isSafeInteger(signal.version)&&signal.version>0){
+   scheduleViewer(signal.version);return;
+  }
+  clearEcho();refreshSignal(signal);});channel.subscribe(status=>{if(['CHANNEL_ERROR','TIMED_OUT','CLOSED'].includes(status))onStatus('Suivi direct interrompu · reconnexion nécessaire.');if(status==='SUBSCRIBED')void read().catch(e=>onStatus(e.message));});return ()=>{if(channel)void client.removeChannel(channel);channel=null;};},disconnect(){clearTimeout(signalTimer);wanted=0;draft=null;clearEcho();closed=true;readAgain=false;if(channel)void client.removeChannel(channel);channel=null;snapshot=null;onProjection(null);}};
 }
 
