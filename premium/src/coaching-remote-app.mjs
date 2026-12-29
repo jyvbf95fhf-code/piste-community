@@ -30,6 +30,7 @@ import {createCoachingRemoteAuth} from './coaching-remote-auth.mjs';
 import {bindRemotePageLifecycle,remoteIdentityInvalidated} from './coaching-remote-lifecycle.mjs';
 import {createCoachingRemoteController} from './coaching-remote-controller.mjs';
 import {escapeHTML as e} from './components.mjs';
+import {paintProgress} from './coaching-local-progress.mjs';
 import {GpsMapMarkup,mountGpsMaps,destroyGpsMaps,mountedGpsMap} from './coaching-gps-screen.mjs';
 import {GpsMapStage,GpsButton,GpsTouchLockMarkup} from './coaching-gps-ui.mjs';
 export function mountRemoteCoaching({root,client=createClient(config.url,config.publishableKey),preferList=false,embedded=false,dogs=[],getTracks=null,primaryDogId=null,resumeStoredSession=true,entry='create',sessionId=null,openMessages=false,initialTab='summary',initialWizardState=null,onWizardChange=()=>{},onProjection=()=>{},onSessions=()=>{},onCreated=()=>{},onDogLink=()=>{},associationMarkup=()=>'',resolveJumolfPreparation=p=>p}={}){
@@ -128,7 +129,14 @@ function watchMessages(p,{restoreScroll=true}={}){
 }
 
 let profile=null,state={projection:null,status:'',pending:false,gpsRunning:false},sessions=[],invitation=null,notice='',busy=false,rendering=false;
-const controller=createCoachingRemoteController({client,weatherService:createCorridorWeatherService(),onWalkingFix:(sessionId,fix,heading,speed)=>{
+function paintLocal(){
+ if(disposed||!state?.projection)return;
+ const cockpit=root.querySelector('.shared-terrain[data-coaching-heading="active"]');
+ if(!cockpit||cockpit.dataset.gpsSessionId!==state.projection.id)return;
+ const row=mountedGpsMap(cockpit.querySelector('[data-gps-map]'));
+ paintProgress(row,controller.localFrame(),state.gpsRunning);
+}
+const controller=createCoachingRemoteController({client,onLocal:paintLocal,weatherService:createCorridorWeatherService(),onWalkingFix:(sessionId,fix,heading,speed)=>{
  const cockpit=root.querySelector('.shared-terrain[data-coaching-heading="active"]');
  if(cockpit?.dataset.gpsSessionId===sessionId)mountedGpsMap(cockpit.querySelector('[data-gps-map]'))?.heading?.onFix(fix,heading,speed);
 },onChange:view=>{audioAssist.update(view.projection);onProjection(view.projection,state?.projection?.id);state={...view,projectionAt:view.projection?.version===state.projection?.version?state.projectionAt:Date.now()};const editing=!busy&&root.contains(document.activeElement)&&document.activeElement.closest('[data-remote-form]');if(pointerActive||editing)deferredRender=true;else if(!rendering)render();}});
@@ -158,7 +166,7 @@ async function videoAccessToken(){
 const guestDemo=createCoachingGuestDemoControls({getAccessToken:videoAccessToken});
 function render(){
  if(disposed)return;
- renderCockpit();
+ renderCockpit();paintLocal();
  const assist=state.projection;
  if(!assist?.driverChoice||!profile||opening||shownAssist!==profile.id+':'+assist.id)assistDialog?.close();
  if(assist?.driverChoice&&assist.role==='driver'&&profile&&!opening&&shownAssist!==profile.id+':'+assist.id)chooseAssist(assist);
@@ -281,6 +289,7 @@ async function run(fn){if(busy||disposed)return;busy=true;notice='';render();try
 async function enter(id,token=null,retry=false){opening={id,token,error:''};render();try{if(!profile){if(!await auth.getUser())throw Error('Connexion requise pour ouvrir la session.');profile=await controller.profile();}if(token&&retry){try{await controller.connect(id);}catch(error){if(error.status!==403)throw error;await controller.joinSession(id,token);}}else if(token)await controller.joinSession(id,token);else await controller.connect(id);if(disposed)return;sessionStorage.setItem('piste.remote.session',id);if(openMessages&&id===sessionId){sharedSheet='messages';firstUnread=unreadTeamMessages(state.projection)[0]?.id??null;openMessages=false;}opening=null;}catch(error){if(!disposed)opening={id,token,error:error.message};throw error;}finally{if(!disposed)render();}}
 listen(root,'gps-touch-unlocked',()=>{if(deferredRender)queueMicrotask(()=>render());});
 const hudTimer=embedded?setInterval(()=>{
+ paintLocal();
  const warning=root.querySelector('[data-gps-continuity]');
  if(warning&&state.projection){
   const text=coachingGpsAlert(state.projection,{lastGpsAt:controller.lastGpsAt()});

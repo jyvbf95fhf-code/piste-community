@@ -13,7 +13,7 @@ export function createFriendLiveClient({ownerId,call,storage,onChange=()=>{},clo
  async function checkInactiveTraces(rows,ticket){
   const activeIds=new Set(rows.map(s=>s.id));
   for(const id of traceChecks.keys())if(!activeIds.has(id))traceChecks.delete(id);
-  const candidates=rows.filter(s=>s.activity?.state==='disconnected'&&s.mode==='normal');
+  const candidates=selected?[]:rows.filter(s=>s.activity?.state==='disconnected'&&s.mode==='normal');
   const version=s=>s.version??s.updatedAt;
   const cached=s=>{const check=traceChecks.get(s.id);return check?.version===version(s)&&check?.until>clock()?check:null;};
   // Only inspect a few new inactive rows per refresh and retain no coordinates.

@@ -40,3 +40,12 @@ test('Unauthenticated requests are denied before any probes',async()=>{
  await handler({method:'GET',headers:{}},res);assert.equal(res.code,401);
 });
 
+
+import {gpsMetrics} from '../api/admin-health.mjs';
+test('GPS health isolates phase, reports backlogs and omits coordinates',()=>{
+ const row={captured:end-40000,server_received_at:new Date(end).toISOString(),kind:'pose',pending:'18',errors:'2',coords:{latitude:7}};
+ const gps=gpsMetrics([row,{...row,captured:end-1000,pending:'0'}]);
+ assert.equal(gps[0].avg,20500);assert.equal(gps[0].max,40000);assert.equal(gps[0].pending,0);
+ assert.equal(gps[0].errors,2);assert.ok(!JSON.stringify(gps).includes('latitude'));
+ const h=example('ok');h.gps=gps;assert.equal(report(h).level,'bad');
+});

@@ -49,7 +49,7 @@ node scripts/build-offline-assets.mjs
 
 if [ "${VERCEL_ENV:-}" = production ]; then rm -f admin-essai.html; fi
 
-if [ "${VERCEL_ENV:-}" = preview ]; then cp tests/assistance-preview.html assistance.html; else rm -f tests/assistance-preview.html; fi
+if [ "${VERCEL_ENV:-}" = preview ]; then cp tests/assistance-preview.html assistance.html; cp tests/gps-preview.html gps.html; else rm -f tests/assistance-preview.html tests/gps-preview.html; fi
 
 if [ "${VERCEL_ENV:-}" = preview ] && [ -f assistance.html ]; then
 node --input-type=module <<'JS'
@@ -60,7 +60,7 @@ try{
  const page=await browser.newPage({viewport:{width:393,height:852},isMobile:true,hasTouch:true});
  page.setDefaultTimeout(4000);
  page.on('pageerror',e=>console.log(e.message));
- await page.route('**/*',r=>r.fulfill({path:'.'+new URL(r.request().url()).pathname}));
+ await page.route('**/*',r=>new URL(r.request().url()).hostname==='test.local'?r.fulfill({path:'.'+new URL(r.request().url()).pathname}):r.abort());
  await page.goto('https://test.local/assistance.html');
  const click=s=>page.locator(s).tap();
  for(const free of [true,false]){
@@ -78,6 +78,20 @@ try{
   await click('main>button');
  }
  console.log('Mobile assistance OK');
+ await page.route(/^https:\/\/(?:tile.openstreetmap.org|data.geopf.fr)\//,r=>r.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"/>'}));
+ await page.clock.install();
+ await page.goto('https://test.local/gps.html');
+ await page.waitForSelector('[data-local-progress]');
+ for(const role of ['driver','tracer']){
+  await click('#'+role);await click('#run');
+  await page.clock.runFor(9500);
+  const local=await page.locator('[data-local-progress]').textContent();
+  if(!local.includes('en attente')||await page.locator('[data-gps-distance]').textContent()==='0,00 km')throw Error('Local progress missing '+local);
+  await page.clock.runFor(5500);
+  const done=await page.locator('#count').textContent();
+  if(done!=='195 / 195'||await page.locator('[data-local-progress]').textContent()!=='Synchronisé')throw Error('Catch up '+done);
+  console.log('GPS mobile',role,local,done);
+ }
 }finally{await browser.close()}
 JS
 fi

@@ -1,0 +1,65 @@
+<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>PISTE · Essai GPS</title>
+<link rel="stylesheet" href="/src/vendor/leaflet.css"><link rel="stylesheet" href="/src/coaching-gps.css">
+<style>
+body{margin:auto;max-width:560px;background:#091927;color:#edf6fb;font:15px/1.45 system-ui;padding:20px;box-sizing:border-box}
+header{letter-spacing:.16em;color:#90e2d4;font-size:12px;font-weight:bold}h1{font-size:24px;margin:6px 0 14px}
+nav,aside{display:flex;gap:8px}button{border:1px solid #39556b;background:#122d41;padding:12px 8px;color:#e0eaf2;border-radius:14px;flex:1;font:bold 14px system-ui}
+button[aria-pressed=true],#run{background:#96ebce;color:#0c2930}button:disabled{opacity:.55}
+#map{position:relative;height:39dvh;min-height:230px;border-radius:16px;overflow:hidden;background:#264654}
+#demo.shared-terrain[data-gps-live]{position:relative;display:block;height:auto;min-height:0;inset:auto;margin:14px 0;overflow:visible;padding:0}
+#demo .gps-hud{display:flex;align-items:center;justify-content:space-between;margin:9px 0!important}
+#demo strong{font-size:23px}
+#demo [data-local-progress]{margin:0}article{padding:16px;background:#10293b;border:1px solid #345363;border-radius:18px;margin:14px 0}
+#bar{height:5px;background:#324e60;margin:12px 0;border-radius:8px}#fill{height:100%;background:#76e3ca;border-radius:8px}
+small,p{color:#bbceda;font-size:13px}#count{float:right}footer{margin:15px 0 6px}
+</style>
+<script src="/src/vendor/leaflet.js"></script><script src="/src/vendor/leaflet-rotate.js"></script>
+<header>PISTE &nbsp; / &nbsp; SIMULATION GPS</header><h1>Trois minutes sans réseau</h1>
+<nav><button id="driver" aria-pressed="true">Conducteur</button><button id="tracer" aria-pressed="false">Traceur</button></nav>
+<section id="demo" class="shared-terrain" data-gps-live data-gps-kind="search" data-gps-session-id="demo" data-gps-default-base="plan"><div class="gps-hud"><strong data-gps-distance>0,00 km</strong></div><div id="map" data-gps-map></div></section>
+<article><b id="stage">Prêt pour le départ</b><div id="bar"><div id="fill"></div></div><span id="count">0 / 0</span>Points reçus par le serveur</article>
+<aside><button id="run">Lancer l’essai</button><button id="reset">Réinitialiser</button></aside>
+<footer><small>Trajet fictif accéléré 15 fois. La carte continue à avancer pendant la coupure. Au retour du réseau, le serveur simulé rattrape le retard par lots.</small></footer>
+<p>Aucune géolocalisation, aucune séance créée. Le fond de carte utilise ta connexion.</p>
+<script type="module">
+import {selectGpsBaseLayer,mountGpsMaps,mountedGpsMap,destroyGpsMaps} from '/src/coaching-gps-screen.mjs';
+import {localProgress,paintProgress} from '/src/coaching-local-progress.mjs';
+const el=id=>document.getElementById(id);
+let role='driver',local,base,points,index,ack,kind,timer,t0;
+function fix(i){return {timestamp:t0+1000*i,latitude:48.2704+i*.000006,longitude:7.4575+.00052*Math.sin(i/34),accuracy:4}}
+function confirmed(){
+ const track={sessionId:'demo',actorId:'demo',phase:'active',segments:[points.slice(0,ack+1)],distanceM:0};
+ for(let i=1;i<=ack;i++)track.distanceM+=L.latLng(points[i].latitude,points[i].longitude).distanceTo([points[i-1].latitude,points[i-1].longitude]);
+ local.accept({id:'demo',role,phase:role==='driver'?'SEARCH_RUNNING':'LAYING',recorderSequence:ack,[kind]:track});
+ el('map').dataset.gpsPose=JSON.stringify(track);mountGpsMaps();
+}
+function draw(){
+ const row=mountedGpsMap(el('map'));paintProgress(row,local.frame(),true);
+ el('count').textContent=ack+' / '+index;el('fill').style.width=(index/195*100)+'%';
+}
+function reset(){
+ clearInterval(timer);destroyGpsMaps();selectGpsBaseLayer('plan');local=localProgress();index=ack=0;t0=Date.now();
+ points=Array.from({length:196},(_,i)=>fix(i));kind=role==='driver'?'search':'pose';
+ el('demo').dataset.gpsKind=kind;
+ for(const id of ['driver','tracer'])el(id).setAttribute('aria-pressed',String((id==='driver')===(role==='driver')));
+ confirmed();draw();mountedGpsMap(el('map')).map.setView([48.271,7.4575],16,{animate:false});
+ el('run').disabled=false;el('stage').textContent='Prêt pour le départ';
+}
+function tick(){
+ if(index<195){
+  index++;const f=points[index];
+  local.capture(kind,{timestamp:f.timestamp,coords:f,capturedAt:f.timestamp,sequence:index,segmentId:'one'});
+  el('stage').textContent=index<=180?'Hors réseau · '+index+' s':'Serveur ralenti · '+(index-180)+' s';
+ }else{
+  ack=Math.min(index,ack+60);confirmed();
+  el('stage').textContent=ack===index?'Tracé synchronisé':'Envoi des points en attente';
+  if(ack===index){clearInterval(timer);el('run').disabled=false}
+ }
+ draw();
+}
+el('driver').onclick=()=>{role='driver';reset()};
+el('tracer').onclick=()=>{role='traceur';reset()};
+el('reset').onclick=reset;
+el('run').onclick=()=>{reset();el('run').disabled=true;timer=setInterval(tick,1000/15)};
+reset();
+</script></html>
