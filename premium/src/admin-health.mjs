@@ -1,8 +1,8 @@
 import {eventLabel} from './ops-diagnostics.mjs';
 import {escapeHTML as e} from './components.mjs';
 
-const titles={ok:'Contrôles réussis',warn:'À surveiller',bad:'Intervention nécessaire',unknown:'Bilan incomplet'};
-const word={ok:'Normal',warn:'À surveiller',bad:'Incident',unknown:'Non vérifié'};
+const titles={ok:'Opérationnel',past:'Incident passé',warn:'À surveiller',bad:'Intervention nécessaire',unknown:'Bilan incomplet'};
+const word={ok:'Normal',past:'Incident passé',warn:'À surveiller',bad:'Incident',unknown:'Non vérifié'};
 const clock=t=>new Date(t).toLocaleString('fr-FR',{timeZone:'Europe/Paris',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'});
 const providers=['Supabase','Vercel','GitHub','LiveKit'];
 const functions={ops_live_read:'Lecture OPS',ops_live_commit:'Sauvegarde OPS',coaching_commit:'Sauvegarde Coaching',community_friendship_command:'Contacts',community_social_command:'Communauté',community_feed_command:'Publications',community_feed_command_window_v2:'Publications',v2_history_action:'Historique'};
@@ -26,7 +26,11 @@ export function report(h,now=Date.now()){
   if(c.last)notes.push(`Dernier conflit récent le ${clock(c.last)} · ${c.fn}.`);
   if(c.loop)notes.push('Répétition détectée sur deux minutes consécutives.');
   if(c.internal)notes.push('Conflit métier avec code SQL interne à examiner.');
- }else add('Conflits sur 10 min','unknown','Journaux indisponibles');
+ }else {
+  const reason=h.conflicts?.reason;
+  add('Conflits sur 10 min','unknown',reason==='missing'?'Accès aux journaux à configurer':reason==='denied'?'Accès aux journaux refusé':'Journaux indisponibles');
+  if(reason==='missing'||reason==='denied')notes.push('Configurer PISTE_HEALTH_LOGS_READ côté serveur avec un accès en lecture aux journaux du projet.');
+ }
  notes.push(number(h.errors)?`Service Coaching · ${h.errors} réponses serveur en erreur sur 24 h. Ce cumul ne confirme pas une panne actuelle.`:'Erreurs sur 24 h non mesurées.');
  for(const name of providers){
   const item=h.providers?.[name];
@@ -35,46 +39,59 @@ export function report(h,now=Date.now()){
    code&&code!=='none'?`${name} signale une perturbation. Vérifiez son impact sur PISTE.`:null);
   if(code)notes.push(name+' · état fournisseur relevé le '+clock(item.at)+'.');
  }
+ if(h.limitDefault)notes.push('Seuil configuré pour le forfait Free. À modifier si le forfait change.');
  if(number(h.bytes)){
   const mb=h.bytes/1e6,ratio=h.limit>0?mb/h.limit:null;
   add('Base Supabase',ratio>=1?'bad':ratio>=.8?'warn':ratio===null?'unknown':'ok',mb.toFixed(1)+' Mo'+(ratio!==null?' / '+h.limit+' Mo':' · plafond inconnu'),ratio>=.8?'Vérifiez la capacité de la base avant de nouvelles importations.':null);
   if(number(h.days))notes.push('Au rythme mesuré sur cet appareil, plafond estimé dans '+h.days+' jour(s).');
  }
+ notes.push('Itinéraires · crédits réservés par PISTE depuis minuit UTC. Les autres usages des clés ne sont pas inclus.');
  for(const [key,name] of [['geoapify','Geoapify'],['ors','OpenRouteService']]){
   const row=h.quotas?.find(q=>q.provider===key);
   if(!row||!number(row.used)||!(row.quota_limit>0)){add(name,'unknown','Quota non mesuré');continue;}
   const ratio=row.used/row.quota_limit;
   add(name,ratio>=1?'bad':ratio>=.8?'warn':'ok',`${row.used} / ${row.quota_limit}`,ratio>=.8?name+' · '+Math.floor(100*ratio)+' % du quota de routage utilisé. Vérifiez les itinéraires automatiques.':null);
  }
- const gps=[];
+ const gps=[],history=[];
  if(Array.isArray(h.gps)){
   for(const g of h.gps){
-   const incident=g.max>=30000||g.pending>=30;
-   const level=incident?'bad':g.max>=10000||g.errors>0||g.pending>=10?'warn':'ok';
+   const fresh=number(g.at)&&g.at<=now+5000&&now-g.at<=120000;
+   const current=g.active===true&&fresh&&number(g.lastLag);
+   const serious=g.lastLag>=30000||g.pending>=30;
+   const late=g.lastLag>=10000||g.pending>=10;
+   const level=!g.active?'past':!current?'unknown':serious?'bad':late?'warn':'ok';
    const seconds=ms=>(ms/1000).toFixed(1).replace('.',',')+' s';
    const name=g.kind+' · '+g.ref;
-   gps.push({name,level,value:g.count+' pts · moyenne '+seconds(g.avg)+' · max '+seconds(g.max)});
-   gps.push({name:clock(g.at),level,value:'En attente '+(g.pending??'—')+' · échecs '+(g.errors??'—')});
-   if(level!=='ok')alerts.push({level,tip:name+' · Retard ou échec de synchronisation détecté. Vérifiez le dernier relevé.'});
+   if(g.active){
+    gps.push({name,level,value:current?'Dernier délai '+seconds(g.lastLag)+' · file '+(g.pending??'—'):'Aucun relevé récent'});
+    if(level==='bad'||level==='warn')alerts.push({level,tip:name+' · Dernier point à '+clock(g.at)+'. Vérifiez la synchronisation en cours.'});
+   }
+   const incident=g.max>=10000||g.errors>0||g.pending>=10;
+   if(!g.active||incident&&level!=='warn'&&level!=='bad'){
+    history.push({name:name+' · '+clock(g.at),level:incident?'past':'ok',value:g.count+' pts · moyenne '+seconds(g.avg)+' · max '+seconds(g.max)+' · échecs '+(g.errors??'—')});
+   }else if(g.active){
+    gps.push({name:clock(g.at),level,value:'Moyenne '+seconds(g.avg)+' · max '+seconds(g.max)+' · échecs '+(g.errors??'—')});
+   }
   }
-  if(!gps.length)gps.push({name:'Coaching',level:'unknown',value:'Aucun point récent'});
  }else if('gps' in h)gps.push({name:'Coaching',level:'unknown',value:'Relevé indisponible'});
  const level=['bad','warn','unknown'].find(l=>[...rows,...gps].some(r=>r.level===l))||'ok';
  const head=titles[level];
  const body=alerts.find(a=>a.level===level)?.tip||(level==='unknown'?'Aucune anomalie détectée sur les contrôles disponibles. Les lignes grises restent à vérifier.':'Aucune intervention nécessaire sur les services vérifiés.');
  notes.push('Les états des fournisseurs ne confirment pas la réception des notifications, le GPS sur téléphone ni la diffusion vidéo de bout en bout.');
- return {level,head,body,rows,gps,notes,at:h.at};
+ return {level,head,body,rows,gps,history,notes,at:h.at};
 }
 export function diagnosis(r){
- return ['PISTE · '+r.head,clock(r.at)+' (Paris)',r.body,...r.rows.map(x=>`${x.name} · ${word[x.level]} · ${x.value}`),...r.notes].join('\n');
+ return ['PISTE · '+r.head,clock(r.at)+' (Paris)',r.body,...[...r.rows,...(r.gps||[]),...(r.history||[])].map(x=>`${x.name} · ${word[x.level]} · ${x.value}`),...r.notes].join('\n');
 }
 function card(r,compact=false){
  const title=`<span class="ph-dot ${r.level}"></span>${e(r.head)}`;
  if(compact)return `<a class="ph-short" data-admin-nav href="/admin?tool=health">${title} ›<small>${e(r.body)}</small></a>`;
- const line=x=>`<div class="ph-line"><span><i class="ph-dot ${x.level}"></i>${e(x.name)}</span><b>${e(x.value)}</b></div>`;
+ const line=x=>`<div class="ph-line"><span><i class="ph-dot ${x.level==='past'?'warn':x.level}"></i>${x.level==='past'?'Incident passé · ':''}${e(x.name)}</span><b>${e(x.value)}</b></div>`;
  return `<section class="am-box ph-result"><h3>${title}</h3><small>Contrôle du ${clock(r.at)} · Paris</small><p>${e(r.body)}</p>
  ${r.rows.length?['Contrôles PISTE','Fournisseurs','Ressources'].map((l,i)=>`<h4>${l}</h4>`+[r.rows.slice(0,4),r.rows.slice(4,8),r.rows.slice(8)][i].map(line).join('')).join(''):''}
- ${r.gps?.length?'<h4>GPS Coaching · 24 h</h4>'+r.gps.map(line).join('')+'<small>5 séances récemment modifiées, jusqu’à 1 000 derniers points par séance. File avant la dernière capture transmise et échecs signalés depuis la connexion. Un téléphone hors ligne ne peut pas actualiser ces chiffres. — indique une mesure absente.</small>':''}
+ ${r.gps?.length?'<h4>GPS en cours</h4>'+r.gps.map(line).join(''):''}
+ ${r.history?.length?'<h4>Historique GPS · 24 h</h4>'+r.history.map(line).join('')+'<small>Ces relevés ne déclenchent pas d’alerte en cours.</small>':''}
+ ${r.history?.length||r.gps?.length?'<p><small>5 séances récemment modifiées · 1 000 derniers points au maximum par séance. File avant la dernière capture transmise. — indique une mesure absente.</small></p>':''}
  <div class="am-actions"><button type="button" data-ph-refresh>Revérifier</button><button type="button" data-ph-copy>Copier le diagnostic</button></div>
  <output aria-live="polite"></output><details><summary>Détails techniques</summary>${r.notes.map(s=>`<p>${e(s)}</p>`).join('')}<small>Contrôles de l’application toutes les 60 s au premier plan. État fournisseur conservé jusqu’à 5 min.</small></details></section>`;
 }
@@ -82,6 +99,7 @@ export function example(mode){
  const at=Date.now();
  if(mode==='missing')return null;
  const h={at,sampled:new Date(at).toISOString(),home:{status:200,ms:190},authMs:110,dbMs:245,bytes:180e6,limit:500,errors:2,providers:Object.fromEntries(providers.map(k=>[k,{at,code:'none'}])),conflicts:{recent:0,total:4,peak:0,at},quotas:[{provider:'geoapify',used:42,quota_limit:3000},{provider:'ors',used:39,quota_limit:2000}]};
+ if(mode==='ok')h.gps=[{ref:'EXEMPLE',kind:'Pose',active:false,count:980,at:at-5400000,max:164123,lastLag:3206,avg:24941}];
  if(mode==='bad')h.conflicts={recent:124,total:130,loop:true,peak:25,last:at-30000,fn:'ops_live_commit',at};
  if(mode==='warn')h.quotas[0].used=2550;
  return h;
