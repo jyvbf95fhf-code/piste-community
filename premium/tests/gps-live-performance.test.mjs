@@ -143,9 +143,9 @@ for(const phase of ['LAYING','SEARCH_RUNNING'])test('180 seconds offline then sl
  const c=createCoachingRemoteController({client,navigator:nav,onLocal:()=>{localCount=c.localFrame()?.count},storage:{async update(_,fn){return rows=fn(rows)}}});
  t.after(()=>c.destroy());
  await c.connect('s');c.resumeGps();
- const viewers=[];
+ const viewers=[];let reads=0;
  for(let i=0;i<3;i++){
-  const viewer=createCoachingRemoteTransport({client,sessionId:'s',request:async()=>Response.json({projection:{id:'s',phase,version,role:i?'observer':'coach',pose:null,search:null}}),onProjection:p=>{if(p)seen[i]=p.version}});
+  const viewer=createCoachingRemoteTransport({client,sessionId:'s',request:async()=>{reads++;return Response.json({projection:{id:'s',phase,version,role:i?'observer':'coach',pose:null,search:null}})},onProjection:p=>{if(p)seen[i]=p.version}});
   viewers.push(viewer);t.after(()=>viewer.disconnect());await viewer.getProjection();await viewer.subscribe();
  }
  const move=i=>{now+=1000;watch(position(now,48+i/111195))};
@@ -159,7 +159,7 @@ for(const phase of ['LAYING','SEARCH_RUNNING'])test('180 seconds offline then sl
  await c.flush();assert.equal(received.size,195);assert.equal(rows.length,0);
  assert.equal(c.localFrame().count,0);assert.equal(c.view().projection[kind].segments[0].length,196);
  for(const fn of callbacks.slice(1))for(let v=2;v<=version;v++)fn({payload:{sessionId:'s',version:v}});
- await new Promise(r=>setTimeout(r,25));assert.deepEqual(seen,[version,version,version]);
+ await new Promise(r=>setTimeout(r,25));assert.deepEqual(seen,[version,version,version]);assert.equal(reads,6);
 });
 test('No geometry leaks to other roles, clocks or sessions',()=>{
  const l=localProgress();
