@@ -151,7 +151,7 @@ for(const phase of ['LAYING','SEARCH_RUNNING'])test('180 seconds offline then sl
  const move=i=>{now+=1000;watch(position(now,48+i/111195))};
  for(let i=1;i<=180;i++)move(i);
  assert.equal(localCount,180);assert.equal(c.localFrame().count,180);
- assert.ok(c.localFrame().distance>179);assert.equal(c.view().projection[kind].segments[0].length,1);
+ assert.ok(Math.abs(c.localFrame().distance-179)<0.01,'179 one-metre intervals after a watch restart, no connecting line');assert.equal(c.view().projection[kind].segments[0].length,1);
  await c.flush();assert.equal(rows.length,3);nav.onLine=true;
  const slow=c.flush();await settle();
  for(let i=181;i<=195;i++)move(i);
