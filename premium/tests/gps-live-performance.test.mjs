@@ -108,3 +108,70 @@ test('Coaching · ralentissement temporaire et retour à la cadence normale',asy
  clock+=31000;x.fix(position(clock,48));x.tick();await settle();
  assert.deepEqual(x.calls,['command','command','command']);
 });
+
+import {localProgress,paintProgress,syncLabel} from '../src/coaching-local-progress.mjs';
+import {createCoachingRemoteTransport} from '../src/coaching-remote-transport.mjs';
+for(const phase of ['LAYING','SEARCH_RUNNING'])test('180 seconds offline then slow server, lost response and 3 viewers '+phase,async t=>{
+ let now=Date.now(),watch,rows=[],release,firstUpload=true,version=1,seq=0;
+ const kind=phase==='LAYING'?'pose':'search',role=kind==='pose'?'traceur':'driver';
+ const start=position(now,48),track=appendGpsFix(startGpsPose(createGpsPose('s','u'),now),start,now);
+ const nav={onLine:false,geolocation:{watchPosition(f){watch=f;return 1},clearWatch(){}}};
+ const user={id:'u'},callbacks=[],received=new Set(),ids=new Set(),seen=[];
+ const client={auth:{getUser:async()=>({data:{user}}),getSession:async()=>({data:{session:{user}}})},
+  channel:()=>({on(a,b,cb){callbacks.push(cb);return this},subscribe(){}}),removeChannel(){}};
+ t.mock.method(Date,'now',()=>now);
+ t.mock.method(globalThis,'setInterval',()=>null);
+ const snapshot=()=>({id:'s',role,phase,version,recorderSequence:seq,[kind]:track,trackingState:'active'});
+ t.mock.method(globalThis,'fetch',async(_,init)=>{
+  const body=JSON.parse(init.body);
+  if(body.operation==='command'){
+   assert.ok(nav.onLine);
+   if(!ids.has(body.commandId)){
+    ids.add(body.commandId);
+    for(const point of body.payload.points){
+     assert.ok(!received.has(point.sequence));received.add(point.sequence);seq=point.sequence;
+     const fix=point.coords;
+     track.segments[0].push({...fix,timestamp:point.timestamp});
+    }
+    version++;
+   }
+   if(firstUpload){firstUpload=false;await new Promise(r=>release=r);throw Error('response lost')}
+  }
+  return Response.json({projection:snapshot(),acknowledgedVersion:version});
+ });
+ let localCount=0;
+ const c=createCoachingRemoteController({client,navigator:nav,onLocal:()=>{localCount=c.localFrame()?.count},storage:{async update(_,fn){return rows=fn(rows)}}});
+ t.after(()=>c.destroy());
+ await c.connect('s');c.resumeGps();
+ const viewers=[];
+ for(let i=0;i<3;i++){
+  const viewer=createCoachingRemoteTransport({client,sessionId:'s',request:async()=>Response.json({projection:{id:'s',phase,version,role:i?'observer':'coach',pose:null,search:null}}),onProjection:p=>{if(p)seen[i]=p.version}});
+  viewers.push(viewer);t.after(()=>viewer.disconnect());await viewer.getProjection();await viewer.subscribe();
+ }
+ const move=i=>{now+=1000;watch(position(now,48+i/111195))};
+ for(let i=1;i<=180;i++)move(i);
+ assert.equal(localCount,180);assert.equal(c.localFrame().count,180);
+ assert.ok(c.localFrame().distance>179);assert.equal(c.view().projection[kind].segments[0].length,1);
+ await c.flush();assert.equal(rows.length,3);nav.onLine=true;
+ const slow=c.flush();await settle();
+ for(let i=181;i<=195;i++)move(i);
+ assert.equal(c.localFrame().count,195);release();await assert.rejects(slow);
+ await c.flush();assert.equal(received.size,195);assert.equal(rows.length,0);
+ assert.equal(c.localFrame().count,0);assert.equal(c.view().projection[kind].segments[0].length,196);
+ for(const fn of callbacks.slice(1))for(let v=2;v<=version;v++)fn({payload:{sessionId:'s',version:v}});
+ await new Promise(r=>setTimeout(r,25));assert.deepEqual(seen,[version,version,version]);
+});
+test('No geometry leaks to other roles, clocks or sessions',()=>{
+ const l=localProgress();
+ for(const role of ['coach','observer','traceur']){
+  l.accept({role,id:'s',phase:'SEARCH_RUNNING'});assert.equal(l.frame(),null);
+ }
+ l.accept({id:'s',role:'driver',phase:'SEARCH_RUNNING'});
+ l.capture('search',{...position(1000,48),capturedAt:1000,sequence:1,segmentId:'one'});
+ l.capture('search',{...position(2000,48.1),capturedAt:2000,sequence:2,segmentId:'two'});
+ assert.equal(l.frame().distance,0);
+ assert.equal(syncLabel(l.frame(),true,2000)[0],'wait');
+ assert.equal(syncLabel(l.frame(),true,20000)[0],'bad');
+ l.accept({id:'new',role:'driver',phase:'SEARCH_RUNNING'});assert.equal(l.frame().count,0);
+ l.accept(null);assert.equal(l.frame(),null);
+});
