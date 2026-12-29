@@ -439,3 +439,8 @@ body:has([data-shared-review]){overflow:hidden}
 .shared-terrain .piste-self-view video{pointer-events:none;width:clamp(96px,29vw,146px);height:clamp(70px,13dvh,125px);object-fit:cover;border-radius:0}
 .shared-terrain .piste-self-view video[hidden]{display:none}
 .shared-terrain .piste-self-view button{background:#102a40;color:#fff;border:0;padding:6px 10px;font-size:13px;min-height:34px;white-space:nowrap}
+
+.shared-terrain .gps-hud [data-local-progress]{display:inline-flex;align-items:center;gap:6px;border-radius:20px;padding:4px 10px;margin-top:4px;background:#071e2cee;color:#b1f8d7;font:600 12px/1.35 system-ui;pointer-events:none}
+.shared-terrain [data-local-progress]::before{content:"";width:7px;height:7px;background:currentColor;border-radius:50%}
+.shared-terrain .gps-hud [data-local-progress="wait"]{color:#ffd489}
+.shared-terrain .gps-hud [data-local-progress="bad"]{color:#ffadae}
