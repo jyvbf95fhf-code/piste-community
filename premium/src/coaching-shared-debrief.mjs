@@ -12,6 +12,7 @@ const measure=value=>({value:value??null,status:value==null?'indisponible':'GPS 
 const iso=ms=>Number.isFinite(ms)?new Date(ms).toISOString():null;
 // Display adapter only: consume the shared projection without reconstructing a
 // simulated session. Missing server fields stay unavailable in the report.
+import {assistSummary} from './coaching-assistance-ui.mjs';
 export function SharedCoachingDebrief(p,{tab='summary',profile={},drafts={},busy=false,notice=''}={}){
  if(!['DEBRIEF','ARCHIVED'].includes(p.phase))return '';
  const pose=p.pose,search=p.search,poseSeconds=pose?Math.floor(pose.elapsedMs/1000):null,active=p.searchActiveMs==null?null:Math.floor(p.searchActiveMs/1000),duration=search?Math.floor(search.elapsedMs/1000):null;
@@ -43,5 +44,5 @@ export function SharedCoachingDebrief(p,{tab='summary',profile={},drafts={},busy
  const action=(id,label)=>`<button type="button" class="button button-${id==='archive'?'gold debrief-archive':'dark'}" data-remote="${id}" ${busy?'disabled':''}>${label}</button>`;
  const permission=p.archivePermission||{};
  const archive=p.phase==='DEBRIEF'?(permission.canManageArchive?action(permission.status==='active'?'revoke-archive':'grant-archive',permission.status==='active'?'Retirer l’autorisation d’archiver au Coach':'Autoriser le Coach à archiver'):'')+(permission.canArchive?action('archive','Archiver la session'):''):'';
- return html+(tab!=='map'&&search?.departures?.length?attemptSummary({...search,activeMs:p.searchActiveMs}).replace(/<input[^>]*>/g,'').replace('Cochez les tracés à comparer. ',''):'')+(Number.isInteger(p.assistPeriods)?'<aside class="card">Double aveugle assisté · Périodes de précision GPS insuffisante détectées : '+p.assistPeriods+'</aside>':'')+gpsJournal(pose,"pose")+gpsJournal(search,"search")+DataExportsPanel({user:{user_id:profile?.id},domain:'coaching'})+`<div class="coaching-shared-debrief-actions">${archive}${action('home','Retour aux sessions')}</div>`;
+ return html+(p.assistSummary&&tab==='summary'?'<aside class="card"><strong>Double aveugle assisté</strong><p>'+(p.driverChoice?'Choix du conducteur':'Réglages imposés')+'</p>'+assistSummary(p.assistSummary)+'</aside>':'')+(tab!=='map'&&search?.departures?.length?attemptSummary({...search,activeMs:p.searchActiveMs}).replace(/<input[^>]*>/g,'').replace('Cochez les tracés à comparer. ',''):'')+(Number.isInteger(p.assistPeriods)?'<aside class="card">Double aveugle assisté · Périodes de précision GPS insuffisante détectées : '+p.assistPeriods+'</aside>':'')+gpsJournal(pose,"pose")+gpsJournal(search,"search")+DataExportsPanel({user:{user_id:profile?.id},domain:'coaching'})+`<div class="coaching-shared-debrief-actions">${archive}${action('home','Retour aux sessions')}</div>`;
 }

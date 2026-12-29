@@ -184,7 +184,7 @@ export function createCoachingHandler({admin,authClient,clock=Date.now,giftCodes
   if(!uuid(body.sessionId))error('Identifiant de session invalide.');
   return respond(await live.read(uid,body.sessionId));
  }
- if(body.operation==='profile')return respond({assisted_blind_version:1,id:uid,name:profile.display_name,profilePhoto:profile.profile_photo??null,qa:profile.qa,...capabilities,coaching_invitations_version:coachingInboxEnabled?1:0,coaching_team_version:typeof teamContactsProvider==='function'?1:0});
+ if(body.operation==='profile')return respond({assisted_blind_version:1,driver_assist_version:1,id:uid,name:profile.display_name,profilePhoto:profile.profile_photo??null,qa:profile.qa,...capabilities,coaching_invitations_version:coachingInboxEnabled?1:0,coaching_team_version:typeof teamContactsProvider==='function'?1:0});
  if(body.operation==='list'){const rows=assertResult(await admin.from('coaching_remote_sessions').select('id,state').contains('state',{members:[{id:uid}]}).order('updated_at',{ascending:false}).limit(30));return respond({sessions:rows.map(r=>projectRemoteSession(r.state,uid,clock()))});}
  const id=body.sessionId;if(!uuid(id))error('Identifiant de session invalide.');
  const load=async()=>assertResult(await admin.from('coaching_remote_sessions').select('state,version,owner_id').eq('id',id).maybeSingle());

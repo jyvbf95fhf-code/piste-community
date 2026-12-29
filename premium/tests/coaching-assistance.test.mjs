@@ -215,3 +215,36 @@ test('Préparation silencieuse avant le départ, même lecteur pour la première
   a.update(p);await Promise.resolve();assert.equal(count,1);assert.equal(urls.length,2);assert.notEqual(urls[0],urls[1]);
  }finally{a.close();delete globalThis.Audio;}
 });
+
+test('Conducteur invité, choix libre ou imposé, verrouillage et débrief',()=>{
+
+let clock=Date.now(),session;
+function command(userId,type,extra={}){
+ clock+=12000;
+ const fix={timestamp:clock,coords:{latitude:48+(type==='gps-batch'?0.0001:0),longitude:7,accuracy:2}};
+ const payload=type==='gps-batch'?{kind:userId==='driver'?'search':'pose',points:[{...fix,sequence:1,segmentId:'start'}]}:{fix,...extra};
+ session=reduceRemoteSession(session,{userId,type,payload,now:clock});
+ return projectRemoteSession(session,'driver',clock);
+}
+function prepare(assistance){
+ session=createRemoteSession({id:'trial',role:'traceur',mode:'full_blind',dogName:'Bobby',owner:{id:'tracer',name:'Traceur'},assistance,now:clock});
+ session=joinRemoteSession(session,{id:'driver',name:'Conducteur'},'driver');
+ for(const action of ['start-pose','gps-batch','finish-pose','in-place'])command('tracer',action);
+ return projectRemoteSession(session,'driver',clock);
+}
+
+ const choice={...defaults,radius:36,delay:5};
+ const p=prepare({...defaults,driverChoice:true});
+ assert.equal(p.driverChoice,true);assert.equal(p.pose,null);
+ assert.throws(()=>command('tracer','start-search',{assistance:choice}));
+ assert.throws(()=>command('driver','start-search'));
+ assert.throws(()=>command('driver','start-search',{assistance:{...choice,radius:151}}));
+ const active=command('driver','start-search',{assistance:choice});
+ assert.deepEqual(active.assistance,choice);assert.equal(active.pose,null);assert.ok(!active.driverChoice);
+ assert.throws(()=>command('driver','pause-search',{assistance:defaults}));
+ command('driver','gps-batch');
+ assert.deepEqual(command('driver','finish-search').assistSummary,choice);
+ assert.ok(!prepare(defaults).driverChoice);
+ assert.throws(()=>command('driver','start-search',{assistance:choice}));
+ assert.deepEqual(command('driver','start-search').assistance,defaults);
+});

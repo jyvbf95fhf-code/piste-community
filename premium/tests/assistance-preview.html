@@ -1,0 +1,57 @@
+<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>PISTE · Mon assistance</title>
+<link rel="stylesheet" href="/src/coaching-assistance.css">
+<style>
+body{margin:0 auto;padding:32px 18px 80px;max-width:480px;background:radial-gradient(ellipse at top,#19394a,#071521 75%);min-height:100vh;box-sizing:border-box;color:#f3f9ff;font:16px/1.5 system-ui;color-scheme:dark}
+header,small{font-size:12px;font-weight:700;letter-spacing:2px;color:#95e3d2}h1{font-size:28px;line-height:1.2;margin:16px 0}main{margin:24px 0}article{padding:20px;border-radius:20px;border:1px solid #365165;background:#102839}p,footer{color:#c6d6e0}footer{font-size:13px}main>button,article>button{width:100%;margin:7px 0;padding:16px;border:1px solid #4d667c;border-radius:15px;font:bold 16px system-ui;color:white;background:#193548}main>button:first-of-type{background:#9be7ca;color:#0a2330}button{cursor:pointer}
+</style>
+<header>PISTE &nbsp; / &nbsp; ESSAI COACHING</header><main>Ouverture de l’essai…</main><footer>Simulation sur cet appareil · Aucune séance réelle, aucune position collectée. Les préférences de test restent sur cet appareil.</footer>
+<script type="module">
+import {createRemoteSession,joinRemoteSession,reduceRemoteSession,projectRemoteSession} from '/src/server/coaching-service.mjs';
+import {defaults} from '/src/coaching-assistance.mjs';
+import {assistPanel,editAssist,driverDialog,driverPreferences,assistSummary,createAssistAudio} from '/src/coaching-assistance-ui.mjs';
+
+let clock=Date.now(),session;
+function command(userId,type,extra={}){
+ clock+=12000;
+ const fix={timestamp:clock,coords:{latitude:48+(type==='gps-batch'?0.0001:0),longitude:7,accuracy:2}};
+ const payload=type==='gps-batch'?{kind:userId==='driver'?'search':'pose',points:[{...fix,sequence:1,segmentId:'start'}]}:{fix,...extra};
+ session=reduceRemoteSession(session,{userId,type,payload,now:clock});
+ return projectRemoteSession(session,'driver',clock);
+}
+function prepare(assistance){
+ session=createRemoteSession({id:'trial',role:'traceur',mode:'full_blind',dogName:'Bobby',owner:{id:'tracer',name:'Traceur'},assistance,now:clock});
+ session=joinRemoteSession(session,{id:'driver',name:'Conducteur'},'driver');
+ for(const action of ['start-pose','gps-batch','finish-pose','in-place'])command('tracer',action);
+ return projectRemoteSession(session,'driver',clock);
+}
+
+const main=document.querySelector('main'),audio=createAssistAudio(),id='demo-only';
+let p,config;
+function create(){
+ main.innerHTML='<small>01 · CRÉATEUR</small><h1>Double aveugle assisté</h1><p>Laisse le conducteur régler ses alertes ou désactive le choix libre pour imposer tes paramètres.</p>'+assistPanel({...defaults,sound:'voice'},true,'creator')+'<button id="join">Ouvrir comme conducteur</button>';
+ main.querySelector('#join').onclick=()=>{
+ const a=editAssist(main.querySelector('section'));if(!a)return;
+ p=prepare(a);config=p.driverChoice?driverPreferences(id,p.assistance):p.assistance;
+ ready();if(p.driverChoice)edit();
+ };
+}
+function edit(){driverDialog({id,value:config,audio,confirm:c=>{config=c;ready()}})}
+function ready(){
+ main.innerHTML='<small>02 · CONDUCTEUR INVITÉ</small><h1>Recherche avec Bobby</h1><article><strong>'+(p.driverChoice?'Mon assistance':'Réglages imposés')+'</strong><p>'+assistSummary(config)+'</p>'+(p.driverChoice?'<button id="edit">Modifier mes réglages</button>':'')+'<button id="test">Tester l’alerte</button><p role="status"></p></article><button id="start">Simuler le départ</button><button id="back">Revenir au créateur</button>';
+ if(p.driverChoice)main.querySelector('#edit').onclick=edit;
+ main.querySelector('#test').onclick=()=>audio.play(config,'out',main.querySelector('[role=status]'));
+ main.querySelector('#back').onclick=create;
+ main.querySelector('#start').onclick=()=>{
+ p=command('driver','start-search',p.driverChoice?{assistance:config}:{});
+ main.innerHTML='<small>03 · RECHERCHE</small><h1>Réglages verrouillés</h1><article>Tracé masqué<p>'+assistSummary(p.assistance)+'</p></article><button>Terminer la simulation</button>';
+ main.querySelector('button').onclick=()=>{
+ command('driver','gps-batch');p=command('driver','finish-search');
+ main.innerHTML='<small>04 · DÉBRIEF</small><h1>Assistance utilisée</h1><article>'+(p.driverChoice?'Choix du conducteur':'Réglages imposés')+'<p>'+assistSummary(p.assistSummary)+'</p></article><button>Recommencer</button>';
+ main.querySelector('button').onclick=create;
+ };
+ };
+}
+main.oninput=e=>{main.querySelector('#join').disabled=!editAssist(e.target)};
+main.addEventListener('click',e=>{const t=e.target.closest('[data-assist-test]');if(t)audio.play(editAssist(t),t.dataset.assistTest||'out',main.querySelector('[data-assist-feedback]'))});
+create();
+</script></html>
