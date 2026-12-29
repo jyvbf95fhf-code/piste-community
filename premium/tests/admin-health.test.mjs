@@ -47,5 +47,31 @@ test('GPS health isolates phase, reports backlogs and omits coordinates',()=>{
  const gps=gpsMetrics([row,{...row,captured:end-1000,pending:'0'}]);
  assert.equal(gps[0].avg,20500);assert.equal(gps[0].max,40000);assert.equal(gps[0].pending,0);
  assert.equal(gps[0].errors,2);assert.ok(!JSON.stringify(gps).includes('latitude'));
- const h=example('ok');h.gps=gps;assert.equal(report(h).level,'bad');
+ const h=example('ok');
+ h.gps=gps.map(g=>({...g,at:h.at,active:true}));
+ assert.equal(report(h).level,'ok');
+ assert.equal(report(h).history[0].level,'past');
+ h.gps[0].lastLag=40000;
+ assert.equal(report(h).level,'bad');
+ h.gps[0].at-=130000;
+ assert.equal(report(h).level,'unknown');
+ h.gps[0].active=false;
+ assert.equal(report(h).level,'ok');
+ assert.match(diagnosis(report(h)),/Incident passé/);
+});
+
+import {dailyCredits} from '../api/admin-health.mjs';
+test('Daily budgets distinguish an empty UTC day from missing data',()=>{
+ assert.equal(dailyCredits(null),null);
+ assert.deepEqual(dailyCredits([]).map(x=>[x.used,x.quota_limit]),[[0,3000],[0,2000]]);
+ assert.equal(dailyCredits([{provider:'ors',quota_limit:2000,used:142}])[1].used,142);
+});
+test('Completed pose with a 164 second peak never masks a new incident',()=>{
+ const h=example('ok');
+ assert.equal(report(h).level,'ok');
+ h.conflicts={reason:'missing'};
+ assert.equal(report(h).level,'unknown');
+ h.home.status=503;
+ assert.equal(report(h).level,'bad');
+ assert.match(report(h).body,/accueil/i);
 });
