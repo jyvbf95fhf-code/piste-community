@@ -1,3 +1,4 @@
+import {trackRecovery} from './track-recovery.mjs';
 import {bindHealth} from './admin-health.mjs';
 import {bindHub} from './admin-hub-ui.mjs';
 import {attachPullRefresh,refreshPage,pagePath,finishedSession,checkSync,pullButtons} from './pull-refresh.mjs';
@@ -1168,8 +1169,24 @@ function missionAction(action,target){
  else if(['previous','next'].includes(action)){const proposals=trackSmart.view().proposals,index=proposals.findIndex(p=>p.id===trackEditor.preview?.proposal.id);if(proposals.length)previewSmartProposal(proposals[(index+(action==='next'?1:-1)+proposals.length)%proposals.length].id);}
  else if(action==='prepare'){if(trackEditor.preview)openProposalSave(true);else submitCurrentTrack(true);}
 }
-const trackRouting=createTrackRoutingController({service:createTrackRoutingService({getAccessToken:async()=>{const {data,error}=await accountClient.auth.getSession();return error?null:data?.session?.access_token||null;}}),getContext:()=>location.pathname==='/track-builder'&&trackEditor.draft?.coordinateSpace==='wgs84'?{id:trackEditor.routeKey,ownerId:currentUser?.user_id,draft:trackEditor.draft}:null,onResult:(id,route)=>{trackEditor={...trackEditor,draft:applyTrackRoute(trackEditor.draft,id,route)};render();},onStatus:notice=>{if(trackEditor.notice===notice)return;trackEditor={...trackEditor,notice};render();}});
+const trackRouting=createTrackRoutingController({service:createTrackRoutingService({getAccessToken:async()=>{const {data,error}=await accountClient.auth.getSession();return error?null:data?.session?.access_token||null;}}),getContext:()=>location.pathname==='/track-builder'&&trackEditor.draft?.coordinateSpace==='wgs84'?{id:trackEditor.routeKey,ownerId:currentUser?.user_id,draft:trackEditor.draft}:null,onResult:(id,route)=>{trackEditor={...trackEditor,draft:applyTrackRoute(trackEditor.draft,id,route)};keepTrackDraft();render();},onStatus:notice=>{if(trackEditor.notice===notice)return;trackEditor={...trackEditor,notice};render();}});
 const trackPlaces=[{name:'Forêt de Fontainebleau',subtitle:'Lieu fictif · démonstration',center:{x:180,y:150}},{name:'Sentier des crêtes',subtitle:'Lieu fictif · démonstration',center:{x:180,y:150}},{name:'Place du village',subtitle:'Adresse fictive · démonstration',center:{x:180,y:150}}];
+function recovery(){
+ return trackRecovery(storage,currentUser?.user_id===trackLibraryOwnerId?trackLibraryOwnerId:null,trackEditor.routeKey);
+}
+function keepTrackDraft(){
+ try{
+  const saved=recovery().save(trackEditor.draft);
+  if(!saved&&trackEditor.draft?.dirty&&trackEditor.draft.points.length&&trackEditor.draft.coordinateSpace==='wgs84')throw Error();
+  return saved;
+ }catch{
+  Toast('Brouillon non sauvegardé. Gardez cette page ouverte et vérifiez le stockage.');
+  return false;
+ }
+}
+function forgetTrackDraft(){
+ try{recovery().clear();}catch{Toast('Impossible de retirer le brouillon local.');}
+}
 function ensureTrackEditor(){
  const key=`${location.pathname}${location.search}`;
  if(trackEditor.routeKey===key&&trackEditor.draft)return;
@@ -1181,6 +1198,15 @@ function ensureTrackEditor(){
  }else trackEditor={draft:createTrackDraft({geographic:true}),selectedPointId:null,nextPointKind:'via',results:[],notice:'',error:'',routeKey:key,copySource:null};
  if(jumolfAccess().entitlement_valid&&jumolfAccess().entitlement==='premium'&&trackEditor.draft?.coordinateSpace==='wgs84'&&!trackEditor.draft.points?.length)trackEditor.draft=setTrackMode(trackEditor.draft,'follow');
  
+ try{
+  const restored=recovery().restore(trackEditor.draft);
+  if(restored){
+   if(confirm('Un tracé non enregistré existe sur cet appareil. Reprendre ses points ? Annuler supprime ce brouillon.')){
+    trackEditor.draft=restored;
+    trackEditor.notice='Brouillon local restauré. Vérifiez le tracé avant de l’enregistrer.';
+   }else forgetTrackDraft();
+  }
+ }catch{trackEditor.error='Lecture du brouillon local impossible.';}
  trackEditorActive=true;trackEditorHref=key;
 }
 function renderTrackEditor(){
@@ -1283,12 +1309,13 @@ function selectSmartProposal(id){
  }catch(error){Toast(error.message);}
 }
 async function importEditorGpx(file){const initial=trackEditor.draft,fingerprint=d=>JSON.stringify([d?.id,d?.points,d?.name,d?.description,d?.category,d?.difficulty,d?.dogId,d?.notes,d?.activeMode]),initialKey=fingerprint(initial),ownerId=currentUser?.user_id,key=trackEditor.routeKey;try{const parsed=await readTrackGpxFile(file);const valid=()=>location.pathname==='/track-builder'&&currentUser?.user_id===ownerId&&trackEditor.routeKey===key&&fingerprint(trackEditor.draft)===initialKey;if(!valid())return;const apply=()=>{if(!valid())return;trackRouting.dispose();editorChange(createImportedGpxDraft(parsed),{canine:null,selectedPointId:null,copySource:null,nextPointKind:'via',notice:`${parsed.fileName} · ${parsed.points.length} points importés. Enregistrez pour conserver ce parcours.`});const panel=document.querySelector('[data-creator-panel]');if(panel)panel.open=false;};if(initial?.dirty)ConfirmationDialog({title:'Remplacer le brouillon ?',description:'Le GPX sera chargé sur la carte. Les modifications non enregistrées du brouillon actuel seront remplacées.',onConfirm:apply});else apply();}catch(error){if(location.pathname==='/track-builder'&&currentUser?.user_id===ownerId&&trackEditor.routeKey===key&&fingerprint(trackEditor.draft)===initialKey){trackEditor={...trackEditor,error:error.message};render();}}}
-function editorChange(nextDraft,patch={}){trackEditor={...trackEditor,preview:null,...patch,draft:nextDraft,error:''};render();}
+function editorChange(nextDraft,patch={}){trackEditor={...trackEditor,preview:null,...patch,draft:nextDraft,error:''};keepTrackDraft();render();}
 const appNavigation = createAppNavigation({
   window, document, location, history, render, confirmDialog: ConfirmationDialog,
   getEditor: () => ({dirty: trackEditorActive && trackEditor.draft?.dirty, href: trackEditorHref}),
   deactivate: () => { trackEditorActive = false; },
   discard: () => {
+    forgetTrackDraft();
     trackEditorActive = false;
     trackEditor = {...trackEditor, draft: null, routeKey: ''};
   },
@@ -2016,6 +2043,11 @@ function handleTrackClick(event){
    if(action==='save-preview')openProposalSave();
    else if(action==='adjust-preview')selectSmartProposal(trackEditor.preview.proposal.id);
    else if(action==='dismiss-preview'){trackEditor.preview=null;render();}
+   else if(action==='confirm-save-track'&&!trackEditor.preview&&trackHasPendingRoutes(trackEditor.draft.points)){
+    if(keepTrackDraft())Toast('Brouillon enregistré sur cet appareil. Reprenez le calcul ou gardez les points en tracé libre.');
+    const panel=document.querySelector('[data-creator-panel]');
+    if(panel){panel.open=true;const section=panel.querySelector('[data-creator-section="points"]');if(section){section.open=true;section.querySelector('[data-editor-action="retry-routing"]')?.focus();}}
+   }
    else if(action==='confirm-save-track')ConfirmationDialog({title:'Avez-vous terminé votre tracé ?',description:'Souhaitez-vous enregistrer ce parcours dans Mes pistes ? Vous pourrez encore le modifier ensuite.',onConfirm:()=>{try{submitCurrentTrack();}catch(error){const panel=document.querySelector('[data-creator-panel]');if(panel)panel.open=true;Toast('Pour enregistrer, indiquez un nom et vérifiez que tous les segments sont calculés dans Menu.');document.querySelector('#track-editor-name')?.focus();}}});
    else if(action==='toggle-scent'){scentCorridorVisible=!scentCorridorVisible;if(scentCorridorVisible){scentWindKey='';scentWind=null;}render();}
    else if(action==='open-smart')openSmartTrackPanel();
@@ -2024,7 +2056,7 @@ function handleTrackClick(event){
    else if(action==='close-menu'){const panel=document.querySelector('[data-creator-panel]');if(panel){panel.open=false;panel.querySelector('summary')?.focus();}}
    else if(action==='toggle-route'){if(trackEditor.draft.activeMode!=='follow'&&!(jumolfAccess().entitlement_valid&&jumolfAccess().entitlement==='premium')){trackEditor={...trackEditor,notice:'Le suivi de route est réservé aux membres Premium. Le tracé libre reste disponible.',error:''};render();}else editorChange(setTrackMode(trackEditor.draft,trackEditor.draft.activeMode==='follow'?'free':'follow'),{notice:''});}
    else if(action==='retry-routing')trackRouting.retry();
-   else if(action==='recover-routing'){if(!confirm('Les segments sans itinéraire IGN seront reliés en ligne droite. Conserver les points et continuer ?'))return true;editorChange(recoverPendingTrackRoutes(trackEditor.draft),{notice:'Segments IGN non calculés convertis en lignes droites. Vérifiez le parcours avant enregistrement.'});}
+   else if(action==='recover-routing'){if(!confirm('Les segments sans itinéraire seront reliés en ligne droite. Conserver les points et continuer ?'))return true;editorChange(recoverPendingTrackRoutes(trackEditor.draft),{notice:'Segments non calculés convertis en lignes droites. Vérifiez le parcours avant enregistrement.'});}
    else if(action==='remove-last-segment')editorChange(removeLastTrackSegment(trackEditor.draft),{selectedPointId:null,nextPointKind:'via'});
    else if(action==='undo')editorChange(undoTrackEdit(trackEditor.draft),{selectedPointId:null});
    else if(action==='remove-point')editorChange(removeTrackPoint(trackEditor.draft,trackEditor.selectedPointId),{selectedPointId:null});
@@ -2320,6 +2352,7 @@ function handleTrackForm(event){
    if(trackEditor.draft.id)saved=trackLibrary.updatePrepared(trackEditor.draft.id,{...values,geometry:{points:trackEditor.draft.points}});
    else if(trackEditor.copySource)saved=trackLibrary.createCopy({name:values.name,description:values.description,category:values.category,difficulty:values.difficulty,dogId:values.dogId,notes:values.notes,sourceId:trackEditor.copySource.sourceId,sourceKind:trackEditor.copySource.kind,points:trackEditor.draft.points});
    else saved=trackLibrary.createPrepared({...values,geometry:{points:trackEditor.draft.points},source:trackEditor.draft.source||'draw',provenance:trackEditor.draft.provenance||'manual',fileName:trackEditor.draft.fileName});
+   forgetTrackDraft();
    const returnState=generatedState?{...generatedState,draft:{...generatedState.draft,preparationTrack:saved}}:coachingTrackReturnState(coachingWizardState,currentUser?.user_id,location.search,saved);
    if(returnState){coachingWizardState=returnState;try{sharedIndex?.saveTrainingDraft(returnState);}catch(error){Toast(error.message);}}
    trackEditorActive=false;trackEditor={...trackEditor,draft:null,routeKey:''};history.pushState({},'',returnState?'/new-session':`/tracks/${encodeURIComponent(`prepared:${saved.id}`)}`);render(true);
@@ -2486,7 +2519,7 @@ document.addEventListener('change',event=>{
  if(field.matches('[data-live-policy]')){const type=field.dataset.sessionType,id=field.dataset.sessionId,key=field.dataset.livePolicy;try{if(type==='ops'&&key==='share_live')operationalStore.setLiveSharing(id,field.checked);communityLiveStore.setSessionPolicy({sessionType:type,sessionId:id,patch:{[key]:field.checked}});}catch(error){Toast(error.message);render();return;}if(type!=='ops')render();return;}
  if(field.matches('[data-live-option]')){const id=field.dataset.sessionId,key=field.dataset.liveOption;try{const current=communityLiveStore.getSessionPolicy('ops',id);communityLiveStore.setSessionPolicy({sessionType:'ops',sessionId:id,patch:{projectionOptions:{...current.projectionOptions,[key]:field.checked}}});}catch(error){Toast(error.message);render();}return;}
  if(field.matches('[data-operational-event-type]')){operationalUI={...operationalUI,eventType:field.value};return;}
- if(field.closest?.('[data-track-editor-form]')&&field.name){if(trackEditor.preview)return;try{trackEditor.draft=updateTrackMetadata(trackEditor.draft,{[field.name]:field.value},{record:false});if(field.name==='dogId'){render();document.querySelector('[data-track-editor-form] select[name=dogId]')?.focus();return;}const root=document.querySelector('[data-track-editor]');if(root)root.dataset.dirty=String(trackEditor.draft.dirty);const save=document.querySelector('[data-track-editor-form] button[type="submit"]');if(save)save.disabled=trackEditor.draft.points.length<2||!trackEditor.draft.name.trim()||trackHasPendingRoutes(trackEditor.draft.points);}catch(error){trackEditor={...trackEditor,error:error.message};render();}return;}
+ if(field.closest?.('[data-track-editor-form]')&&field.name){if(trackEditor.preview)return;try{trackEditor.draft=updateTrackMetadata(trackEditor.draft,{[field.name]:field.value},{record:false});keepTrackDraft();if(field.name==='dogId'){render();document.querySelector('[data-track-editor-form] select[name=dogId]')?.focus();return;}const root=document.querySelector('[data-track-editor]');if(root)root.dataset.dirty=String(trackEditor.draft.dirty);const save=document.querySelector('[data-track-editor-form] button[type="submit"]');if(save)save.disabled=trackEditor.draft.points.length<2||!trackEditor.draft.name.trim()||trackHasPendingRoutes(trackEditor.draft.points);}catch(error){trackEditor={...trackEditor,error:error.message};render();}return;}
  if(field.matches('[data-dog-photo]')){
   const file=field.files?.[0];if(!file)return;
   const form=field.closest('form[data-dog-form]'),feedback=form.querySelector('.dog-photo-feedback');
@@ -2610,7 +2643,7 @@ document.addEventListener('input',event=>{
   return;
  }
  if(event.target.matches('[data-editor-search]'))trackEditor.draft={...trackEditor.draft,searchQuery:event.target.value};
- if(event.target.closest?.('[data-track-editor-form]')&&event.target.name){if(trackEditor.preview)return;try{trackEditor.draft=updateTrackMetadata(trackEditor.draft,{[event.target.name]:event.target.value},{record:false});const root=document.querySelector('[data-track-editor]');if(root)root.dataset.dirty=String(trackEditor.draft.dirty);const save=document.querySelector('[data-track-editor-form] button[type="submit"]');if(save)save.disabled=trackEditor.draft.points.length<2||!trackEditor.draft.name.trim()||trackHasPendingRoutes(trackEditor.draft.points);}catch(error){trackEditor.error=error.message;}}
+ if(event.target.closest?.('[data-track-editor-form]')&&event.target.name){if(trackEditor.preview)return;try{trackEditor.draft=updateTrackMetadata(trackEditor.draft,{[event.target.name]:event.target.value},{record:false});keepTrackDraft();const root=document.querySelector('[data-track-editor]');if(root)root.dataset.dirty=String(trackEditor.draft.dirty);const save=document.querySelector('[data-track-editor-form] button[type="submit"]');if(save)save.disabled=trackEditor.draft.points.length<2||!trackEditor.draft.name.trim()||trackHasPendingRoutes(trackEditor.draft.points);}catch(error){trackEditor.error=error.message;}}
  if(event.target.matches('[data-session-query]'))filterSessions();
 });
 appNavigation.mount();

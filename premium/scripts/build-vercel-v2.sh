@@ -30,6 +30,7 @@ node --test \
   tests/ops-privacy.test.mjs \
   tests/backup-integrity.test.mjs \
   tests/gps-live-performance.test.mjs \
+  tests/gps-recovery.test.mjs \
   tests/gps-continuity.test.mjs \
   tests/offline-recovery.test.mjs \
   tests/account-boundaries.test.mjs \

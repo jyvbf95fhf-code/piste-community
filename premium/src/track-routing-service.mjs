@@ -42,6 +42,7 @@ export function createTrackRoutingService({fetch=globalThis.fetch,timeoutMs=1500
    }
    throw lastError||Error('Aucun itinéraire IGN disponible.');
   }catch(error){
+   if(controller.signal.aborted&&!signal?.aborted)throw Error('Délai de calcul dépassé. Vos points restent dans l’éditeur.');
    if(error.name==='AbortError')throw Object.assign(Error('Calcul interrompu ou trop long.'),{name:'AbortError'});
    if(error instanceof TypeError)throw Error('Connexion au service de routage impossible.');
    throw error;

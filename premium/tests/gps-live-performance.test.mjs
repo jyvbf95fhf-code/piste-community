@@ -53,9 +53,9 @@ for(const phase of ['LAYING','SEARCH_RUNNING'])test('One acknowledged GPS upload
  x.signal(2);await settle();assert.equal(x.calls.length,1);
  x.signal(3);await settle();assert.equal(x.calls.length,2);
 });
-test('Intermediate tick only uploads fresh GPS points, fallback stays at 5 s',async t=>{
+test('Envoi GPS groupé toutes les 5 s et lecture de secours',async t=>{
  const x=await live(t),now=Date.now();
- assert.equal(x.delay,2500);
+ assert.equal(x.delay,5000);
  x.fix(position(now-1000,48));x.fix(position(now,48.001));
  x.tick();await settle();
  assert.equal(x.walked.length,1);
@@ -90,7 +90,7 @@ test('One simulated minute of continuous fixes, without conflicts or broadcasts'
   x.tick();await settle();
  }
  assert.equal(x.rows().length,0);
- assert.equal(x.calls.length,24);
+ assert.equal(x.calls.length,12);
  assert.ok(x.calls.every(op=>op==='command'));
 });
 
@@ -104,7 +104,7 @@ test('Coaching · ralentissement temporaire et retour à la cadence normale',asy
  x.tick();await settle();
  clock+=1000;x.fix(position(clock,48));x.tick();await settle();
  assert.deepEqual(x.calls,['command']);assert.equal(x.rows().length,1);
- x.tick();await settle();assert.equal(x.rows().length,0);
+ clock+=5000;x.tick();await settle();assert.equal(x.rows().length,0);
  clock+=31000;x.fix(position(clock,48));x.tick();await settle();
  assert.deepEqual(x.calls,['command','command','command']);
 });
