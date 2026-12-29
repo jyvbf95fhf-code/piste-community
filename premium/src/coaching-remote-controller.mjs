@@ -1,3 +1,4 @@
+import {localProgress} from './coaching-local-progress.mjs';
 import {unreadTeamMessages} from './coaching-team-messages.mjs';
 import {RETURN_LATER_MESSAGE} from './coaching-pose-handoff.mjs';
 import {loadCoachingTeamCatalogue} from './coaching-team.mjs';
@@ -5,7 +6,9 @@ import {createCoachingRemoteQueue} from './coaching-remote-queue.mjs';
 import {createCoachingRemoteTransport} from './coaching-remote-transport.mjs';
 import {createGpsSensor} from './coaching-gps-sensor.mjs';
 import {normalizeGpsFix} from './coaching-gps-model.mjs';
-export function createCoachingRemoteController({client,onChange=()=>{},onWalkingFix=()=>{},navigator=globalThis.navigator,document=globalThis.document,storage,weatherService=null}={}){
+export function createCoachingRemoteController({client,onLocal=()=>{},onChange=()=>{},onWalkingFix=()=>{},navigator=globalThis.navigator,document=globalThis.document,storage,weatherService=null}={}){
+ const progress=localProgress();
+ const redraw=()=>{try{onLocal()}catch{/* A drawing error must not interrupt storage. */}};
  let lastMediaFix=null,latestFix=null;
  const lastGpsAt=()=>latestFix?.phase===projection?.phase?latestFix?.at:null;
  let transport=null,queue=null,projection=null,status='',pending=false,gpsAttention=false,user=null,kind=null,sequence=0,segment=crypto.randomUUID(),starting=false,pendingStart=null,startAssist,saving=Promise.resolve(),disposed=false,poller=null,connectionEpoch=0;
@@ -25,31 +28,35 @@ export function createCoachingRemoteController({client,onChange=()=>{},onWalking
    latestFix={phase:projection.phase,at:fix.timestamp};
    try{onWalkingFix(projection.id,fix,position.coords.heading,position.coords.speed);}catch{/* A map failure must not interrupt GPS recording. */}
   }if(kind==='search'&&projection?.role==='driver'||kind==='pose'&&projection?.role==='traceur')lastMediaFix=fix;position={timestamp:position.timestamp,coords:{latitude:position.coords.latitude,longitude:position.coords.longitude,accuracy:position.coords.accuracy}};
-  if(pendingStart&&!starting){const command=pendingStart,config=startAssist,epoch=connectionEpoch,target=transport;pendingStart=null;starting=true;saving=saving.then(async()=>{if(disposed||epoch!==connectionEpoch)return;try{await target.sendCommand(command,{fix:position,segmentId:segment,...(command==='start-search'&&config?{assistance:config}:{})});if(disposed||epoch!==connectionEpoch)return;starting=false;pending=false;note(sensor.running()?'GPS réel · synchronisé':'GPS suspendu : reprise explicite nécessaire.');if(weatherService){const weatherKind=command==='start-pose'?'pose':'search';void weatherService.get(position.coords).then(weather=>{if(weather&&!disposed&&epoch===connectionEpoch)return target.sendCommand('capture-weather',{kind:weatherKind,weather});}).catch(()=>{});}}catch(e){if(disposed||epoch!==connectionEpoch)return;sensor.stop();starting=false;pending=false;note(e.message);}});return;}
+  if(pendingStart&&!starting){const command=pendingStart,config=startAssist,epoch=connectionEpoch,target=transport;pendingStart=null;starting=true;saving=saving.then(async()=>{if(disposed||epoch!==connectionEpoch)return;try{await target.sendCommand(command,{fix:position,segmentId:segment,...(command==='start-search'&&config?{assistance:config}:{})});if(disposed||epoch!==connectionEpoch)return;progress.started(segment);starting=false;pending=false;note(sensor.running()?'GPS réel · synchronisé':'GPS suspendu : reprise explicite nécessaire.');if(weatherService){const weatherKind=command==='start-pose'?'pose':'search';void weatherService.get(position.coords).then(weather=>{if(weather&&!disposed&&epoch===connectionEpoch)return target.sendCommand('capture-weather',{kind:weatherKind,weather});}).catch(()=>{});}}catch(e){if(disposed||epoch!==connectionEpoch)return;sensor.stop();starting=false;pending=false;note(e.message);}});return;}
   if(starting&&projection?.trackingState==='paused')return;
   if(kind&&transport&&(['LAYING','SEARCH_RUNNING'].includes(projection?.phase)||starting)){const point={timestamp:position.timestamp,coords:{latitude:position.coords.latitude,longitude:position.coords.longitude,accuracy:position.coords.accuracy},capturedAt:Date.now(),segmentId:segment,sequence:++sequence};
    // Bind a fix at capture time. Navigation clears projection before the
    // promise chain runs, and the next session has its own queue.
    const destination=queue,recording=kind,epoch=connectionEpoch,confirmed=['LAYING','SEARCH_RUNNING'].includes(projection?.phase);
+   if(confirmed){progress.capture(recording,point);redraw()}
    saving=saving.then(()=>{
     if(confirmed||epoch===connectionEpoch&&['LAYING','SEARCH_RUNNING'].includes(projection?.phase))
+    {
+     if(!confirmed&&epoch===connectionEpoch){progress.capture(recording,point);redraw()}
      return destination.appendPoint(recording,point);
+    }
    }).catch(e=>{
     if(epoch!==connectionEpoch||disposed)return;
-    sensor.stop();gpsAttention=true;note('Écriture GPS en attente. Gardez cette page ouverte. '+e.message);
+    progress.storageError();redraw();sensor.stop();gpsAttention=true;note('Écriture GPS en attente. Gardez cette page ouverte. '+e.message);
    });}
  }});
  const view=()=>({projection:projection?structuredClone(projection):null,status,pending,gpsRunning:sensor.running(),gpsAlert:sensor.alert(),lastGpsAt:lastGpsAt()});
- async function connect(sessionId){if(disposed)throw Error('Connexion partagée fermée.');const epoch=++connectionEpoch;const active=()=>{if(disposed||epoch!==connectionEpoch)throw Error('Connexion fermée ou remplacée.');};sensor.stop();lastMediaFix=null;latestFix=null;pendingStart=null;starting=false;pending=false;gpsAttention=false;kind=null;status='';stopPolling();transport?.disconnect();
+ async function connect(sessionId){if(disposed)throw Error('Connexion partagée fermée.');const epoch=++connectionEpoch;const active=()=>{if(disposed||epoch!==connectionEpoch)throw Error('Connexion fermée ou remplacée.');};sensor.stop();progress.accept(null);projection=null;sequence=0;segment=crypto.randomUUID();lastMediaFix=null;latestFix=null;pendingStart=null;starting=false;pending=false;gpsAttention=false;kind=null;status='';stopPolling();transport?.disconnect();
   if(queue){
    const previous=queue;
    await saving;active();
    await previous.retryLocal();active();
   }
-  const result=await client.auth.getUser();active();if(result.error||!result.data.user)throw Error('Connexion requise.');user=result.data.user;queue=createCoachingRemoteQueue({storage,userId:user.id,sessionId});transport=createCoachingRemoteTransport({client,queue,sessionId,online:()=>navigator?.onLine!==false,onProjection:p=>{projection=p;if(p){sequence=Math.max(sequence,p.recorderSequence||0);if(finalPhase(p)){sensor.stop();stopPolling();}
+  const result=await client.auth.getUser();active();if(result.error||!result.data.user)throw Error('Connexion requise.');user=result.data.user;queue=createCoachingRemoteQueue({storage,userId:user.id,sessionId});transport=createCoachingRemoteTransport({client,queue,sessionId,online:()=>navigator?.onLine!==false,onProjection:p=>{if(epoch!==connectionEpoch||disposed)return;progress.accept(p);projection=p;if(p){sequence=Math.max(sequence,p.recorderSequence||0);if(finalPhase(p)){sensor.stop();stopPolling();}
     else if(kind&&!starting&&!pendingStart&&
      (kind==='pose'&&(p.phase!=='LAYING'||p.role!==(p.poseRecorder??'traceur'))||
-      kind==='search'&&(p.phase!=='SEARCH_RUNNING'||p.role!=='driver')))sensor.stop();}else{sensor.stop();stopPolling();}changed();},onStatus:message=>{if(message==='Synchronisé'&&(pending||gpsAttention))return;note(message);}});await transport.getProjection();active();const pendingBatches=await queue.listPending();active();for(const batch of pendingBatches)for(const point of batch.points)sequence=Math.max(sequence,point.sequence);await transport.subscribe();active();if(!finalPhase(projection)){
+      kind==='search'&&(p.phase!=='SEARCH_RUNNING'||p.role!=='driver')))sensor.stop();}else{sensor.stop();stopPolling();}changed();},onStatus:message=>{if(message==='Synchronisé'&&(pending||gpsAttention))return;note(message);}});await transport.getProjection();active();const pendingBatches=await queue.listPending();active();for(const batch of pendingBatches)for(const point of batch.points){sequence=Math.max(sequence,point.sequence);progress.capture(batch.kind,point,true)}redraw();await transport.subscribe();active();if(!finalPhase(projection)){
   // Keep the five-second fallback. Only use the intermediate tick for new fixes.
   let intermediate=false,lastSequence=sequence,busy=false,failed=false;
   poller=setInterval(()=>{
@@ -76,9 +83,9 @@ export function createCoachingRemoteController({client,onChange=()=>{},onWalking
   try{
    if(navigator?.onLine===false){await queue.retryLocal();return;}
    const refreshed=await target.flush();if(!refreshed&&target===transport&&!disposed)await (periodic?poll(target):target.getProjection());}
-  catch(e){if(target===transport&&!disposed)note(e.message);throw e;}}
+  catch(e){if(target===transport&&!disposed){progress.fail();note(e.message)}throw e;}}
  const api=createCoachingRemoteTransport({client});
- return {view,connect,gpsAlert:sensor.alert,lastGpsAt,localMediaFix:sessionId=>projection?.id===sessionId&&(projection.role==='driver'&&projection.phase==='SEARCH_RUNNING'||projection.role==='traceur'&&projection.phase==='LAYING')?lastMediaFix:null,async createSession(input,{onCreated=()=>{}}={}){const id=crypto.randomUUID();const result=await api.call({operation:'create',sessionId:id,commandId:crypto.randomUUID(),payload:input});await onCreated(result.projection);await connect(id);if(result.invitationsPending)note('Session créée, invitations en attente : demandez aux invités d’actualiser leur accueil.');return {...result.projection,invitationsPending:result.invitationsPending===true};},async joinSession(sessionId,token){await api.call({operation:'join',sessionId,token,commandId:crypto.randomUUID()});return connect(sessionId);},async listSessions(){return (await api.call({operation:'list'})).sessions;},async profile(){return api.call({operation:'profile'});},async teamContacts(){return loadCoachingTeamCatalogue(body=>api.call(body));},async exportData(body){return api.call({...body,operation:'export-data',domain:'coaching'});},
+ return {view,connect,localFrame:progress.frame,gpsAlert:sensor.alert,lastGpsAt,localMediaFix:sessionId=>projection?.id===sessionId&&(projection.role==='driver'&&projection.phase==='SEARCH_RUNNING'||projection.role==='traceur'&&projection.phase==='LAYING')?lastMediaFix:null,async createSession(input,{onCreated=()=>{}}={}){const id=crypto.randomUUID();const result=await api.call({operation:'create',sessionId:id,commandId:crypto.randomUUID(),payload:input});await onCreated(result.projection);await connect(id);if(result.invitationsPending)note('Session créée, invitations en attente : demandez aux invités d’actualiser leur accueil.');return {...result.projection,invitationsPending:result.invitationsPending===true};},async joinSession(sessionId,token){await api.call({operation:'join',sessionId,token,commandId:crypto.randomUUID()});return connect(sessionId);},async listSessions(){return (await api.call({operation:'list'})).sessions;},async profile(){return api.call({operation:'profile'});},async teamContacts(){return loadCoachingTeamCatalogue(body=>api.call(body));},async exportData(body){return api.call({...body,operation:'export-data',domain:'coaching'});},
  async invite(role,recipientId){if(!projection)throw Error('Session requise.');return transport.call({operation:'invite',sessionId:projection.id,role,...(recipientId?{recipientId}:{})});},
  start(kindValue,assistance){if(!transport||pending) return;if(kindValue==='pose'?(projection?.role!==(projection?.poseRecorder??'traceur')||projection.phase!=='PREPARATION'):(projection?.role!=='driver'||projection.phase!=='SEARCH_READY'))throw Error('Démarrage non autorisé.');if(kindValue==='pose'&&['gpx','prepared'].includes(projection.traceType)&&(projection.referenceStatus!=='available'||projection.approachPhase!=='ready'))throw Error('Importez le GPX puis rejoignez le départ avant de tracer.');startAssist=kindValue==='search'?assistance:undefined;kind=kindValue;pending=true;pendingStart=kind==='pose'?'start-pose':'start-search';sensor.start();changed();},
  restartSearch(){
