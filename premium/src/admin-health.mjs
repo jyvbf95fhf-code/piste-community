@@ -46,11 +46,24 @@ export function report(h,now=Date.now()){
   const ratio=row.used/row.quota_limit;
   add(name,ratio>=1?'bad':ratio>=.8?'warn':'ok',`${row.used} / ${row.quota_limit}`,ratio>=.8?name+' · '+Math.floor(100*ratio)+' % du quota de routage utilisé. Vérifiez les itinéraires automatiques.':null);
  }
- const level=['bad','warn','unknown'].find(l=>rows.some(r=>r.level===l))||'ok';
+ const gps=[];
+ if(Array.isArray(h.gps)){
+  for(const g of h.gps){
+   const incident=g.max>=30000||g.pending>=30;
+   const level=incident?'bad':g.max>=10000||g.errors>0||g.pending>=10?'warn':'ok';
+   const seconds=ms=>(ms/1000).toFixed(1).replace('.',',')+' s';
+   const name=g.kind+' · '+g.ref;
+   gps.push({name,level,value:g.count+' pts · moyenne '+seconds(g.avg)+' · max '+seconds(g.max)});
+   gps.push({name:clock(g.at),level,value:'En attente '+(g.pending??'—')+' · échecs '+(g.errors??'—')});
+   if(level!=='ok')alerts.push({level,tip:name+' · Retard ou échec de synchronisation détecté. Vérifiez le dernier relevé.'});
+  }
+  if(!gps.length)gps.push({name:'Coaching',level:'unknown',value:'Aucun point récent'});
+ }else if('gps' in h)gps.push({name:'Coaching',level:'unknown',value:'Relevé indisponible'});
+ const level=['bad','warn','unknown'].find(l=>[...rows,...gps].some(r=>r.level===l))||'ok';
  const head=titles[level];
  const body=alerts.find(a=>a.level===level)?.tip||(level==='unknown'?'Aucune anomalie détectée sur les contrôles disponibles. Les lignes grises restent à vérifier.':'Aucune intervention nécessaire sur les services vérifiés.');
  notes.push('Les états des fournisseurs ne confirment pas la réception des notifications, le GPS sur téléphone ni la diffusion vidéo de bout en bout.');
- return {level,head,body,rows,notes,at:h.at};
+ return {level,head,body,rows,gps,notes,at:h.at};
 }
 export function diagnosis(r){
  return ['PISTE · '+r.head,clock(r.at)+' (Paris)',r.body,...r.rows.map(x=>`${x.name} · ${word[x.level]} · ${x.value}`),...r.notes].join('\n');
@@ -61,6 +74,7 @@ function card(r,compact=false){
  const line=x=>`<div class="ph-line"><span><i class="ph-dot ${x.level}"></i>${e(x.name)}</span><b>${e(x.value)}</b></div>`;
  return `<section class="am-box ph-result"><h3>${title}</h3><small>Contrôle du ${clock(r.at)} · Paris</small><p>${e(r.body)}</p>
  ${r.rows.length?['Contrôles PISTE','Fournisseurs','Ressources'].map((l,i)=>`<h4>${l}</h4>`+[r.rows.slice(0,4),r.rows.slice(4,8),r.rows.slice(8)][i].map(line).join('')).join(''):''}
+ ${r.gps?.length?'<h4>GPS Coaching · 24 h</h4>'+r.gps.map(line).join('')+'<small>5 séances récemment modifiées, jusqu’à 1 000 derniers points par séance. File avant la dernière capture transmise et échecs signalés depuis la connexion. Un téléphone hors ligne ne peut pas actualiser ces chiffres. — indique une mesure absente.</small>':''}
  <div class="am-actions"><button type="button" data-ph-refresh>Revérifier</button><button type="button" data-ph-copy>Copier le diagnostic</button></div>
  <output aria-live="polite"></output><details><summary>Détails techniques</summary>${r.notes.map(s=>`<p>${e(s)}</p>`).join('')}<small>Contrôles de l’application toutes les 60 s au premier plan. État fournisseur conservé jusqu’à 5 min.</small></details></section>`;
 }
