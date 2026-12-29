@@ -92,7 +92,7 @@ export function createCoachingRemoteController({client,onLocal=()=>{},onChange=(
   if(pending||!transport||projection?.role!=='driver'||projection.phase!=='SEARCH_RUNNING'||projection.trackingState!=='paused'||projection.search?.departures?.length)throw Error('Nouveau départ indisponible.');
   sensor.stop();segment=crypto.randomUUID();kind='search';pending=true;pendingStart='restart-search';sensor.start();changed();
  },
- resumeGps(){if(!projection||!(projection.role===(projection.poseRecorder??'traceur')&&projection.phase==='LAYING'||projection.role==='driver'&&projection.phase==='SEARCH_RUNNING'))throw Error('Reprise non autorisée.');kind=projection.phase==='LAYING'?'pose':'search';segment=crypto.randomUUID();sensor.start();},
+ resumeGps(){if(!projection||!(projection.role===(projection.poseRecorder??'traceur')&&projection.phase==='LAYING'||projection.role==='driver'&&projection.phase==='SEARCH_RUNNING'))throw Error('Reprise non autorisée.');kind=projection.phase==='LAYING'?'pose':'search';progress.resume();segment=crypto.randomUUID();sensor.start();},
  async markVisibleMessages(sessionId,seen){
   if(projection?.id!==sessionId||!transport||finalPhase(projection))return;
   await transport.sendCommand('read-messages',{}, {beforeSend:latest=>{
