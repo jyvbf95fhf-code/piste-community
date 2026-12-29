@@ -43,7 +43,7 @@ export function localProgress(){
   }
   return {id:base.id,kind,revision,origin,confirmed:track?.segments,latest:prev,distance,lines,count:tail.length,unsafe,errors};
  }
- return {accept,capture,frame,started:id=>{lastSegment=id},fail:()=>{errors++;revision++},storageError:()=>{unsafe=true;revision++}};
+ return {accept,capture,frame,started:id=>{lastSegment=id},resume:()=>{if(!tail.length)lastSegment='';revision++},fail:()=>{errors++;revision++},storageError:()=>{unsafe=true;revision++}};
 }
 
 export function syncLabel(f,running,now=Date.now()){
@@ -53,7 +53,11 @@ export function syncLabel(f,running,now=Date.now()){
  return f.count?['wait','Local · '+queue]:['ok','Synchronisé'];
 }
 export function paintProgress(row,frame,running){
- if(!row||!frame||row.root?.dataset.gpsSessionId!==frame.id||row.root.dataset.gpsKind!==frame.kind)return;
+ if(!row)return;
+ if(!frame||row.root?.dataset.gpsSessionId!==frame.id||row.root.dataset.gpsKind!==frame.kind){
+  row.localLayer?.clearLayers();row.localRevision=null;
+  row.root?.querySelector('[data-local-progress]')?.remove();return;
+ }
  const {L,map,root}=row;
  const hud=root.querySelector('.gps-hud');
  if(hud){
