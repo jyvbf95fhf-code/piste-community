@@ -175,3 +175,27 @@ test('No geometry leaks to other roles, clocks or sessions',()=>{
  l.accept({id:'new',role:'driver',phase:'SEARCH_RUNNING'});assert.equal(l.frame().count,0);
  l.accept(null);assert.equal(l.frame(),null);
 });
+
+test('Serveur indisponible · limiter les lectures automatiques et préserver la reprise',async t=>{
+ let emit,requests=0,now=100000;
+ t.mock.method(Date,'now',()=>now);
+ const user={id:'u'},channel={on(a,b,cb){emit=version=>cb({payload:{sessionId:'s',version}});return this},subscribe(){}};
+ const client={auth:{getSession:async()=>({data:{session:{user}}}),getUser:async()=>({data:{user}})},channel:()=>channel,removeChannel(){}};
+ const remote=createCoachingRemoteTransport({client,sessionId:'s',request:async()=>{
+  requests++;
+  if(requests===2){emit(3);return new Response('Unavailable',{status:503})}
+  if(requests===3)return Response.json({}, {status:429});
+  return Response.json({projection:{id:'s',version:requests,role:'driver'}});
+ }});
+ t.after(()=>remote.disconnect());
+ await remote.getProjection();await remote.subscribe();
+ await assert.rejects(remote.getProjection(),{status:503});
+ for(let i=4;i<104;i++)emit(i);
+ await settle();assert.equal(requests,2);assert.ok(remote.pollDelay()>=5000);
+ now+=11000;
+ await assert.rejects(remote.getProjection(),{status:429});
+ assert.ok(remote.pollDelay()>=10000);
+ await remote.getProjection();assert.equal(requests,4);
+ assert.ok(remote.pollDelay()<=5000);
+ emit(105);await settle();assert.equal(requests,5);
+});
