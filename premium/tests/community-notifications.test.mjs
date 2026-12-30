@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createCommunityNotificationStore} from '../src/community-notifications.mjs';
 
-test('notification preferences default to in-app only and can only be changed by their owner',()=>{
+test('notification preferences default to app and push preferences without email and can only be changed by their owner',()=>{
  const notifications=createCommunityNotificationStore();
- assert.deepEqual(notifications.getPreferences('alex'),{notify_live_in_app:true,notify_live_email:false,notify_live_push:false});
+ assert.deepEqual(notifications.getPreferences('alex'),{notify_live_in_app:true,notify_live_email:false,notify_live_push:true});
  assert.equal(notifications.setPreferences('alex',{notify_live_email:true},{actorId:'self'}),false);
  assert.equal(notifications.setPreferences('alex',{notify_live_email:true},{actorId:'alex'}),true);
  assert.equal(notifications.getPreferences('alex').notify_live_email,true);

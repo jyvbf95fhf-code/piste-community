@@ -12,7 +12,7 @@ async function account(uid){const context=await browser.newContext({viewport:{wi
 try{const owner=await account(gmail),guest=await account(icloud),id=await f.create();
  await guest.page.goto(origin+'/');await guest.page.getByRole('heading',{name:'Invitation Coaching',exact:true}).waitFor();assert.match(await guest.page.locator('.coaching-invitation').innerText(),/Sébastien[\s\S]*Traceur/);
  assert.match(await guest.page.locator('.header-actions a.notification').getAttribute('aria-label'),/1 non lue/);
- await guest.page.getByRole('button',{name:'Actualiser',exact:true}).click();await guest.page.getByText(/Actualisé à/).waitFor();
+ const refresh=guest.page.locator('[data-refresh-coaching-invitations]');await refresh.focus();await refresh.press('Enter');await guest.page.getByText(/Actualisé à/).waitFor();
  await guest.page.goto(origin+'/notifications');await guest.page.locator('.coaching-invitation').waitFor();await guest.page.goto(origin+'/');await guest.page.locator('.coaching-invitation').waitFor();
  await mkdir('/tmp/coaching-invitation-qa',{recursive:true});await guest.page.screenshot({path:'/tmp/coaching-invitation-qa/home.png',fullPage:true});
  await owner.page.goto(origin+'/');await owner.page.locator(`a[href="/coaching/session?session=${id}"]`).first().waitFor();

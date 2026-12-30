@@ -32,8 +32,8 @@ test('OPS application policy uses the saved default without widening contact per
  const community=createCommunityStore({profiles:[{id:'self'},{id:'friend'},{id:'stranger'}],contacts:[{userIds:['self','friend'],live_access_authorized:true}],posts:[],notifications:[]});
  const communityLiveStore=createCommunityLiveStore({communityStore:community});
  const source=readFileSync(new URL('../src/app.mjs',import.meta.url),'utf8');
- const body=source.match(/function opsLivePolicy\(id\)\{([\s\S]*?)\n\}/)[1];
- const policy=new Function('operationalStore','communityLiveStore','id',body).bind(null,operationalStore,communityLiveStore);
+ const body=source.match(/function opsLivePolicy\(id,mission=operationalStore.get\(id\)\)\{([\s\S]*?)\n\}/)[1];
+ const policy=new Function('operationalStore','communityLiveStore','id','const mission=operationalStore.get(id);'+body).bind(null,operationalStore,communityLiveStore);
  const mission=operationalStore.createDraft({dog,handler});
  assert.equal(policy(mission.id).share_live,true);
  assert.match(OperationalScreen({route:{type:'mission'},view:operationalMissionView(mission),livePolicy:policy(mission.id)}),/data-live-policy="share_live"[^>]*checked/);

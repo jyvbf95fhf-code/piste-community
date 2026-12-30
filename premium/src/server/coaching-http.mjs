@@ -60,7 +60,7 @@ async function contactDogMileage(admin,ownerId,dogs,now){
  });
  return dogMileageTotals(dogs,sources);
 }
-export function createCoachingHandler({admin,authClient,clock=Date.now,giftCodesEnabled=false,accountDeletionEnabled=false,teamContactsProvider=null,friendshipsEnabled=false,socialLiveEnabled=false,coachingInboxEnabled=false,pushDelivery=null,liveStartPushEnabled=false,background=work=>{void work.catch(()=>{});}}={}){
+export function createCoachingHandler({admin,authClient,gpsMetricsEnabled=false,clock=Date.now,giftCodesEnabled=false,accountDeletionEnabled=false,teamContactsProvider=null,friendshipsEnabled=false,socialLiveEnabled=false,coachingInboxEnabled=false,pushDelivery=null,liveStartPushEnabled=false,background=work=>{void work.catch(()=>{});}}={}){
  const friendships=createCommunityFriendshipService(admin,{socialLiveEnabled});
  const push=createWebPushService(admin,pushDelivery);
  const coachingStagePush=createCoachingStagePush({admin,push,delivery:pushDelivery});
@@ -210,7 +210,14 @@ export function createCoachingHandler({admin,authClient,clock=Date.now,giftCodes
   const live=createCommunityLiveService(admin);
   if(body.operation==='community-live-list')return respond(await live.list(uid));
   if(!uuid(body.sessionId))error('Identifiant de session invalide.');
-  return respond(await packLive(await live.read(uid,body.sessionId),body.liveTracks));
+  const visible=await live.read(uid,body.sessionId);
+  const sample=body.liveSample,kind=sample?.kind;
+  if(gpsMetricsEnabled&&['search','pose'].includes(kind)&&Number.isSafeInteger(sample.stamp)&&
+     Number.isSafeInteger(sample.seen)&&Math.abs(clock()-sample.seen)<90000&&
+     visible.projection?.[kind]?.segments?.some(segment=>segment.some(point=>Math.floor(point.timestamp)===sample.stamp))){
+   background(Promise.resolve(admin.rpc('coaching_live_sample_v1',{p_id:body.sessionId,p_kind:kind,p_stamp:sample.stamp,p_seen:sample.seen})));
+  }
+  return respond(await packLive(visible,body.liveTracks));
  }
  if(body.operation==='profile')return respond({assisted_blind_version:1,driver_assist_version:1,id:uid,name:profile.display_name,profilePhoto:profile.profile_photo??null,qa:profile.qa,...capabilities,coaching_invitations_version:coachingInboxEnabled?1:0,coaching_team_version:typeof teamContactsProvider==='function'?1:0});
  if(body.operation==='list'){const rows=assertResult(await admin.from('coaching_remote_sessions').select('id,state').contains('state',{members:[{id:uid}]}).order('updated_at',{ascending:false}).limit(30));return respond({sessions:rows.map(r=>projectRemoteSession(r.state,uid,clock()))});}
@@ -263,6 +270,16 @@ export function createCoachingHandler({admin,authClient,clock=Date.now,giftCodes
  else if(body.operation==='command'){if(!row)error('Session inaccessible.',403);({state,batch}=reduceRemoteCommand(row.state,{userId:uid,type:body.type,payload,now:clock()}));}
  else error('Opération inconnue.');
  if(body.operation==='command'&&(!Number.isSafeInteger(body.expectedVersion)||body.expectedVersion!==row.version))error('Session mise à jour ailleurs : actualisez puis réessayez.',409);
+ if(gpsMetricsEnabled&&body.operation==='command'&&body.type==='gps-batch'&&batch){
+  const packed=compactGpsBatch(row.state,state);
+  const result=assertResult(await admin.rpc('coaching_gps_append_v1',{
+   p_session_id:id,p_actor_id:uid,p_command_id:body.commandId,p_fingerprint:fingerprint,
+   p_expected:body.expectedVersion,p_state:packed.state,p_batch:batch,p_prefix:packed.prefix
+  }));
+  // A concurrent retry must project the persisted winner, never the losing copy.
+  const current=result.fresh&&result.accepted===state.version?state:(await load()).state;
+  return await respondProjection({acknowledgedVersion:result.accepted,projection:projectRemoteSession(current,uid,clock())});
+ }
  const accepted=assertResult(await admin.rpc('coaching_commit',{p_session_id:id,p_actor_id:uid,p_command_id:body.commandId,p_fingerprint:fingerprint,p_expected:body.operation==='create'?-1:body.operation==='join'?row.version:body.expectedVersion,p_state:state,p_invite:inviteHash,p_batch:batch}));
  notifyStage();
  notifyMessage();
@@ -270,4 +287,19 @@ export function createCoachingHandler({admin,authClient,clock=Date.now,giftCodes
  row=await load();let invitationsPending=false;if(coachingInboxEnabled&&body.operation==='create')try{await inbox.issue({...row,id});}catch{invitationsPending=true;}if(coachingInboxEnabled&&body.operation==='create')for(const member of row.state.pendingTeam||[])if(member.recipientId!==uid)background(push.notify(member.recipientId,{body:'Vous avez reçu une invitation Coaching.',tag:'piste-coaching'}));return await respondProjection({...(invitationsPending?{invitationsPending:true}:{}),acknowledgedVersion:accepted,projection:projectRemoteSession(row.state,uid,clock())});
  }catch(e){return respond({error:e.status?e.message:'Service temporairement indisponible.'},e.status||503,e.overloaded);}
  };
+}
+
+// Preserve the full state in storage. Only shorten the internal write request.
+// Compare the whole prefix, including pause metadata. Segment changes fall back to full writes.
+export function compactGpsBatch(previous,next){
+ const state={...next},prefix={};
+ for(const [kind,key,track] of [['pose','tracer','gpsPose'],['search','search','gpsSearch']]){
+  const old=previous[key]?.[track]?.segments,current=next[key]?.[track]?.segments;
+  if(!old?.length||current?.length!==old.length||!Array.isArray(old.at(-1))||!Array.isArray(current.at(-1)))continue;
+  const last=old.at(-1).length;
+  if(current.at(-1).length<last||JSON.stringify(old)!==JSON.stringify([...current.slice(0,-1),current.at(-1).slice(0,last)]))continue;
+  prefix[kind]={count:old.length,last};
+  state[key]={...next[key],[track]:{...next[key][track],segments:current.at(-1).slice(last)}};
+ }
+ return {state,prefix};
 }

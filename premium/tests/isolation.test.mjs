@@ -24,7 +24,7 @@ test('production adapters and content policy remain confined to V2 and declared 
  }
  const html=await readFile(new URL('../index.html',import.meta.url),'utf8');const csp=html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)[1];
  const connect=csp.match(/connect-src ([^;]+)/)[1].split(' ');
- assert.deepEqual(connect,["'self'","wss://*.livekit.cloud","https://*.livekit.cloud",'https://shnwqdkiapgcftbnhilh.supabase.co','wss://shnwqdkiapgcftbnhilh.supabase.co','https://api.open-meteo.com','https://data.geopf.fr','https://geo.api.gouv.fr']);
+ assert.deepEqual(connect,["'self'","wss://*.livekit.cloud","https://*.livekit.cloud",'https://shnwqdkiapgcftbnhilh.supabase.co','wss://shnwqdkiapgcftbnhilh.supabase.co','https://api.open-meteo.com','https://data.geopf.fr','https://geo.api.gouv.fr','https://tiles.openfreemap.org']);
  assert.match(csp,/script-src 'self';/);assert.match(csp,/object-src 'none';/);assert.match(csp,/img-src 'self' data: blob: https:\/\/tile\.openstreetmap\.org https:\/\/data\.geopf\.fr;/);
  assert.match(csp,/media-src 'self' blob:;/);
  assert.doesNotMatch(csp.replace('wss://*.livekit.cloud https://*.livekit.cloud',''),/\*|'unsafe-eval'|'unsafe-inline'/);assert.match(html,/referrer" content="strict-origin-when-cross-origin/);

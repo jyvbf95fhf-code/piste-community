@@ -7,7 +7,7 @@ import {mountTrackEditorMap,disposeTrackEditorMap,switchTrackEditorBasemap} from
 const routeData=html=>JSON.parse(html.match(/data-route="([^"]+)"/)[1].replaceAll('&quot;','"').replaceAll('&amp;','&'));
 function mounted(draft,{readOnly=false}={}){
  const lines=[],markers=[],tiles=[],handlers={};let bounds;
- const layer=()=>({addTo(){return this;},on(){return this;}});
+ const layer=()=>({setOpacity(n){this.opacity=n;return this;},addTo(){return this;},on(){return this;}});
  const map={setView(){return this;},fitBounds(p){bounds=p;},on(name,handler){handlers[name]=handler;},getCenter:()=>({lat:48,lng:7}),getZoom:()=>17,remove(){},removeLayer(){}};
  const element={dataset:readOnly?{readonly:'true',route:JSON.stringify(draft)}:{},closest:()=>null,parentElement:{querySelector:()=>null}};
  const L={map:()=>map,layerGroup:layer,tileLayer(url){tiles.push(url);return layer();},polyline(coordinates,options){lines.push({coordinates,options});return layer();},divIcon:options=>options,marker(coordinates,options){markers.push({coordinates,options});return layer();}};

@@ -19,7 +19,7 @@ test('outside the shared header only the approved forest and Sessions navigation
  for(const route of routes){const args=['<section><h1>Titre</h1><button data-action="unchanged">Action</button></section>',route,'Sébastien','SL','base',3];assert.equal(strip(AppShell(...args)),strip(withNewSessionsNav(old.AppShell(...args),route)),route);assert.equal(BottomNavigation(route),withNewSessionsNav(old.BottomNavigation(route),route));}
 });
 test('Home keeps its previously approved shell with the new Sessions icon',()=>{
- for(const route of ['/']){const args=['<article>Contenu inchangé</article>',route,'Sébastien','SL','base',2];assert.equal(AppShell(...args),withNewSessionsNav(old.AppShell(...args),route),route);}
+ for(const route of ['/']){const args=['<article>Contenu inchangé</article>',route,'Sébastien','SL','base',2];assert.equal(AppShell(...args),withNewSessionsNav(old.AppShell(...args),route).replace('class="avatar" aria-label="Profil','class="avatar" data-pc-header aria-label="Profil'),route);}
 });
 test('the new branch cannot trigger an automatic Vercel deployment',async()=>{
  for(const url of [new URL('../vercel.json',import.meta.url),new URL('../../vercel.json',import.meta.url)])assert.equal(JSON.parse(await readFile(url)).git.deploymentEnabled['feature/v2-premium-iphone-continuity'],false);

@@ -21,10 +21,10 @@ test('No automatic permission request. Account switch and reconnect respect cons
 test('Expired subscription restored, OS refusal preserved',async()=>{
  const {device:d,calls,reg}=phone();await configureWebPush({...d,enable:true});
  await (await reg.pushManager.getSubscription()).unsubscribe();await refreshPushDevice(d,true);assert(await hasWebPushSubscription('gmail',d));
- await reconcileWebPushOwner('__signed-out__',d);d.Notification.permission='denied';calls.length=0;await refreshPushDevice(d,true);assert.deepEqual(calls,[]);
+ await reconcileWebPushOwner('__signed-out__',d);d.Notification.permission='denied';calls.length=0;await refreshPushDevice(d,true);assert.deepEqual(calls,['push-unsubscribe','push-unsubscribe']);
 });
 test('An old local record without an active subscription is not consent',async()=>{
- const {device:d,calls}=phone();d.Notification.permission='granted';d.storage.setItem('piste-v2-push-owner',JSON.stringify({ownerId:'gmail',endpoint:'old'}));await refreshPushDevice(d,true);assert.deepEqual(calls,[]);
+ const {device:d,calls}=phone();d.Notification.permission='granted';d.storage.setItem('piste-v2-push-owner',JSON.stringify({ownerId:'gmail',endpoint:'old'}));await refreshPushDevice(d,true);assert.deepEqual(calls,['push-unsubscribe']);
 });
 test('Account change during registration cancels local subscription',async()=>{
  const {device:d,reg}=phone();const call=d.call;d.call=b=>{if(b.operation==='push-subscribe')d.ownerId='icloud';return call(b)};

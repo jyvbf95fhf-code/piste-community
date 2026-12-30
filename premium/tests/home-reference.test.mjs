@@ -34,12 +34,13 @@ test('compact satellite sessions use exact statuses, routes and metrics',()=>{
  assert.match(html,/olfactory-dog-science/);
 });
 
-test('Home keeps one Premium badge and all primary destinations across access states',()=>{
+test('Home identifies the paused module and preserves active destinations across access states',()=>{
  for(const access of [{entitlement_valid:false,jumolf_enabled:false},{entitlement_valid:true,jumolf_enabled:false},{entitlement_valid:true,jumolf_enabled:true}]){
   const html=HomeScreen(mock.user,mock.activeSessions,access);
-  assert.equal((html.match(/class="smart-premium-badge jumolf-home-premium"/g)||[]).length,1);
-  assert.match(html,/<h2>[^<]+<b class="smart-premium-badge jumolf-home-premium">PREMIUM<\/b><\/h2>/);
+  assert.equal((html.match(/data-jumolf-home-access="paused"/g)||[]).length,1);
+  assert.match(html,/JUMOLF en cours de développement/);
+  assert.doesNotMatch(html,/href="\/jumolf"/);
   assert.ok(html.includes(BetaNotice()));
-  for(const href of ['/operational','/new-session','/tracks','/community','/statistics','/track-builder','/sessions','/jumolf','/scientific'])assert.ok(html.includes('href="'+href+'"'),href);
+  for(const href of ['/operational','/new-session','/tracks','/community','/statistics','/track-builder','/sessions','/scientific'])assert.ok(html.includes('href="'+href+'"'),href);
  }
 });

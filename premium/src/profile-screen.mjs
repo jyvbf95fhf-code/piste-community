@@ -33,7 +33,7 @@ function accountView(model,realMode){
  const avatar=realMode?portrait('self',model.displayName,model.photo,'lg'):'<span class="profile-avatar large" data-avatar="'+e(model.avatar)+'">'+avatarContent(model)+'</span>';
  const camera='<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg>';
  return `<section class="profile-page account-editor">
- <header><a class="profile-back" href="/profile" aria-label="Retour au profil">‹</a><h1>Mon compte</h1></header>
+ <header><a class="profile-back" href="/profile" aria-label="Retour au profil">‹</a><h1>Mon compte</h1></header>${realMode?'':'<p>Profil de démonstration</p>'}
  <article class="profile-panel">
  <form data-profile-form="account" data-photo-sync="${model.photoSync}" class="profile-form">
  <div class="profile-account-hero" data-photo-hero>

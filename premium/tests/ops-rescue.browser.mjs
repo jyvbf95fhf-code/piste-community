@@ -41,6 +41,8 @@ try{
   const fix=()=>{now+=1000;store.appendGpsPoint(id,{timestamp:now,coords:{latitude:48,longitude:7,accuracy:4}});};
   fix();
   const key='piste-v2-ops-gps:'+owner;
+  // Exhaust the emergency reserve too, otherwise a first quota error is transparently retried.
+  localStorage.removeItem('piste-v2-ops-padding-v1');
   let fill='a'.repeat(1024*1024);
   while(fill.length>200){
    try{localStorage.setItem('filler',(localStorage.getItem('filler')||'')+fill);}

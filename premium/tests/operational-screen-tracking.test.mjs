@@ -104,8 +104,8 @@ test('l’écran verrouillé ne montre que le HUD mock et le maintien de déverr
   assert.match(html, /data-operational-chrono/);
   assert.match(html, /GPS.*Simulation/);
   assert.match(html, /PISTE · ÉCRAN VERROUILLÉ/);
-  assert.match(html, /Maintenir 2 secondes pour déverrouiller/);
-  assert.equal((html.match(/<button\b/g) || []).length, 1);
+  assert.match(html, /Maintenir 2 s puis confirmer/);
+  assert.equal((html.match(/<button\b/g) || []).length, 2);assert.match(html,/data-ops-emergency/);
   assert.doesNotMatch(html, />Pause</);
   assert.doesNotMatch(html, />Reprendre</);
   assert.doesNotMatch(html, /Quitter/);

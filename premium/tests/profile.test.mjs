@@ -90,7 +90,7 @@ test('profile screens expose central controls, reuse links and keep account stat
  for(const text of ['Mon compte','Mes chiens','Premium &amp; JUMOLF','Mes accès','Confidentialité &amp; recherche','Notifications','Préférences','Aide &amp; À propos','Administration'])assert.match(home,new RegExp(text));
  assert.match(ProfileScreen({route:{type:'account'},...common}),/data-profile-form="account"/);
  assert.match(ProfileScreen({route:{type:'dogs'},...common}),/Gérer mes chiens/);
- assert.match(ProfileScreen({route:{type:'premium'},...common}),/Utiliser un code d’accès/);
+ assert.match(ProfileScreen({route:{type:'premium'},...common}),/Utiliser un code Premium/);
  assert.match(ProfileScreen({route:{type:'access'},...common}),/Espace scientifique/);
  assert.match(ProfileScreen({route:{type:'notifications'},...common}),/Disponible prochainement/);
  assert.match(ProfileScreen({route:{type:'preferences'},...common}),/data-profile-preference/);
@@ -100,7 +100,7 @@ test('profile screens expose central controls, reuse links and keep account stat
 });
 
 test('signed-in profile and account explain the real account without demonstration or visit-only storage claims',()=>{
- for(const type of ['home','account']){const html=ProfileScreen({route:{type},realMode:true,user:{user_id:'signed-in',name:'Camille',email:'qa@example.invalid'},profileStore:createProfileStore()});assert.doesNotMatch(html,/démonstration|mock|mémoire de visite|Aucune Auth réelle/i);assert.match(html,/Compte PISTE|compte connecté/);}
+ for(const type of ['home','account']){const html=ProfileScreen({route:{type},realMode:true,user:{user_id:'signed-in',name:'Camille',email:'qa@example.invalid'},profileStore:createProfileStore()});assert.doesNotMatch(html,/démonstration|mock|mémoire de visite|Aucune Auth réelle/i);if(type==='home')assert.match(html,/Compte PISTE|compte connecté/);else{assert.match(html,/Informations du compte/);assert.match(html,/qa@example.invalid/);}}
  assert.match(ProfileScreen({route:{type:'account'},profileStore:createProfileStore()}),/démonstration/);
 });
 test('real profile marks unavailable display options as disabled without discarding saved values',()=>{

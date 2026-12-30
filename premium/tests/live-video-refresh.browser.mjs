@@ -65,19 +65,19 @@ try{
  await page.getByRole('button',{name:'Agrandir'}).click();
  const output=await page.evaluate(()=>{
   const {root,markup,retainLiveScreen,options,second,first,render,mountedGpsMap}=window.liveTest;
-  const video=root.querySelector('video');
-  const dialog=root.querySelector('dialog');
+  const video=document.querySelector('.terrain-stream video');
+  const dialog=document.querySelector('.terrain-stream');
   const mapElement=root.querySelector('[data-gps-map]');
   const row=mountedGpsMap(mapElement);
   const tiles=row.tiles;
   row.map.setView(row.map.getCenter(),15,{animate:false});
   const observer=new MutationObserver(()=>{});
-  observer.observe(root,{childList:true,subtree:true});
+  observer.observe(document.body,{childList:true,subtree:true});
   render(markup({points:[first,second],state:'Pause',distance:55}));
   const removedMedia=observer.takeRecords().some(record=>[...record.removedNodes].some(node=>
    node===video||node===mapElement||node.contains(video)||node.contains(mapElement)));
   observer.disconnect();
-  const stable=video===root.querySelector('video')&&dialog.open&&dialog===root.querySelector('dialog');
+  const stable=video===document.querySelector('.terrain-stream video')&&dialog.classList.contains('stream-large')&&dialog===document.querySelector('.terrain-stream');
   const sameMap=root.querySelector('[data-gps-map]')===mapElement&&mountedGpsMap(mapElement)===row&&row.tiles===tiles&&row.map.getZoom()===15;
   const marker=root.querySelector('.gps-conductor-badge');
   const updated=row.position.latitude===second.latitude&&!!marker&&root.querySelector('.live-observer-status').textContent.includes('En pause')&&root.querySelector('.live-observer-metrics').textContent.includes('55 m');
@@ -114,7 +114,7 @@ try{
  assert.equal(coaching.marker,true);
  assert.match(coaching.metrics,/215 m/);
  for(const [suffix,control,joins] of [
-  ['live','Ouvrir la vidéo · caméra en direct',[['join','viewer','session']]],
+  ['live',null,[['join','viewer','session']]],
   ['race','Activer la caméra',[['join','camera',undefined],['join','viewer','session']]]
  ]){
   const sessionId='coach-watch-'+suffix;
@@ -124,7 +124,7 @@ try{
    root.innerHTML=coachingVideoSlot(id,'viewer','coaching',id,'coach');
    syncCoachingVideo(document,options);
   },sessionId);
-  await page.getByRole('button',{name:control,exact:true}).click();
+  if(control)await page.getByRole('button',{name:control,exact:true}).click();
   await page.getByText('Vidéo en direct',{exact:true}).waitFor();
   await page.locator('[data-video-surface=coach] video').waitFor();
   assert.deepEqual(coachCalls.filter(call=>call[0]===sessionId&&call[1]==='join').map(call=>call.slice(1)),joins);
