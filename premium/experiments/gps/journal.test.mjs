@@ -2,7 +2,7 @@ import {PGlite} from '@electric-sql/pglite';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {gpsWrite} from '../../src/server/coaching-journal.mjs';
+import {gpsWrite,unpackGps} from '../../src/server/coaching-journal.mjs';
 const actor=crypto.randomUUID(),id=crypto.randomUUID();
 const sql=name=>readFile(new URL(name+'.sql',import.meta.url),'utf8');
 const point=i=>({latitude:48+i/1e6,longitude:7,accuracy:4,timestamp:1700000000000+i*1000,receivedAt:1700000000010+i*1000,trackingState:i%10?'active':'paused',pauseIntervalIndex:i%10?null:0});
@@ -24,6 +24,7 @@ test('PostgreSQL isolé · reprise, lots, concurrence de versions, fin et lectur
  `);
  await db.exec(await sql('baseline'));await db.exec(await sql('journal'));
  const read=async()=> (await db.query('select state from coaching_expanded')).rows[0].state;
+ const wire=async()=>unpackGps((await db.query('select state,chunks from coaching_wire where id=$1',[id])).rows[0]).state;
  const commit=(expected,write,batch,cmd=crypto.randomUUID(),uid=actor)=>db.query('select coaching_commit_delta($1,$2,$3,$4,$5,$6,$7,$8,$9)',[id,uid,cmd,cmd,expected,write.p_state,null,batch,write.p_delta]);
  let state=seed();
  await commit(-1,gpsWrite(null,state,null),null);
@@ -48,7 +49,7 @@ test('PostgreSQL isolé · reprise, lots, concurrence de versions, fin et lectur
   }
   await commit(state.version,write,batch,cmd);await commit(state.version,write,batch,cmd);
   await assert.rejects(commit(state.version,write,batch),/version_conflict/);
-  state=next;assert.deepEqual(await read(),state);
+  state=next;assert.deepEqual(await read(),state);assert.deepEqual(await wire(),state);
   if(i===9){
    const full=structuredClone(state);full.version++;full.label='pause';
    await commit(state.version,gpsWrite(state,full,null),null);state=full;
@@ -74,7 +75,8 @@ test('PostgreSQL isolé · reprise, lots, concurrence de versions, fin et lectur
   state=next;
  }
  const expanded=await measure(()=>db.query('select state from coaching_expanded where id=$1',[id]));
- console.log('GPS_BENCH read_ms',direct,expanded);
+ console.log('GPS_BENCH read_ms',direct,expanded,await measure(wire));
+ assert.deepEqual(await wire(),state);
  assert.deepEqual(await read(),state);
  await db.exec(await sql('rollback'));
  assert.deepEqual((await db.query('select state from coaching_remote_sessions')).rows[0].state,state);
@@ -131,4 +133,9 @@ for(const size of [10,25,50])test('GPS · '+size+' appareils simulés pendant de
  let result;
  for(let t=5;t<=7200;t+=5)result=await Promise.all(devices.map(step=>step(t)));
  console.log('FLEET',size,'points',size*7200,'attempts',result.reduce((a,b)=>a+b));
+});
+test('Journal incomplet · refuser la lecture tronquée',()=>{
+ const s=seed();const previous=seed();s.version=1;
+ const {p_state}=gpsWrite(previous,s,{kind:'pose'});
+ assert.throws(()=>unpackGps({state:p_state,chunks:null}),/incomplet/);
 });

@@ -26,6 +26,16 @@ begin
  end loop;
  return result;
 end $$;
+create view public.coaching_wire with (security_invoker=true) as
+ select s.id,s.owner_id,s.version,s.state,
+ case when s.state ? '_gpsChunks' then
+ (select json_agg(ordered) from (
+  select c.role,c.idx,c.points from public.coaching_gps_chunks c
+  where c.session_id=s.id order by c.role,c.idx,c.revision
+ ) ordered) end chunks
+ from public.coaching_remote_sessions s;
+revoke all on public.coaching_wire from public,anon,authenticated;
+grant select on public.coaching_wire to service_role;
 create view public.coaching_expanded with (security_invoker=true) as
  select id,owner_id,version,updated_at,public.coaching_expand(id,state) state from public.coaching_remote_sessions;
 revoke all on public.coaching_expanded from public,anon,authenticated;
@@ -42,7 +52,7 @@ begin
  if p_delta is not null then
   if p_batch is null or p_expected<0 or p_invite is not null or old_doc is null or
      (p_state->>'version')::bigint is distinct from p_expected+1 then raise exception 'invalid delta'; end if;
-  p_state:=p_state||'{"_gpsChunks":true}'::jsonb;
+  if jsonb_typeof(p_state->'_gpsChunks') is distinct from 'object' then raise exception 'missing counts'; end if;
  end if;
  accepted:=public.coaching_commit(p_session_id,p_actor_id,p_command_id,p_fingerprint,p_expected,p_state,p_invite,p_batch);
  if archived then return accepted; end if;
