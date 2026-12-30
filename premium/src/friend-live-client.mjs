@@ -10,13 +10,17 @@ export function createFriendLiveClient({ownerId,call,storage,onChange=()=>{},clo
  const disconnected={state:'disconnected',label:'Déconnecté · dernière réception conservée'};
  const failed=e=>{if([401,403].includes(e.status)){sessions=[];projection=null;}else{sessions=sessions.map(s=>({...s,activity:disconnected}));if(projection&&!projection.ended)projection={...projection,activity:disconnected};}error=e.message||'Live indisponible.';};
  const changed=()=>{if(!disposed)onChange(view());};
- let reading=null,nextRead=0,failures=0;
+ let reading=null,nextRead=0,failures=0,sample=null,lastSample=null;
  function loadProjection(id,ticket){
   if(reading?.ticket===ticket)return reading.task;
   const started=clock();
   const task=(async()=>{
    try{
     const base=projection,body={operation:'community-live-read',sessionId:id};
+    if(sample?.ticket===ticket&&clock()-sample.seen<90000){
+     const {stamp,seen,kind}=sample;
+     body.liveSample={stamp,seen,kind};
+    }
     let cursor;
     if(base?.role==='observer'&&gps.restoreLive){
      try{cursor=await gps.gpsCursor(base);}catch{}
@@ -36,6 +40,15 @@ export function createFriendLiveClient({ownerId,call,storage,onChange=()=>{},clo
     const value=result?.projection;
     if(!value||(value.id??value.sessionId)!==id)throw Error('Live indisponible.');
     projection=value;error='';failures=0;
+    sample=null;
+    // Acknowledge a new point on the next authorized read without a separate network call.
+    const kind=value.phase==='SEARCH_RUNNING'?'search':value.phase==='LAYING'?'pose':null;
+    const stamp=Math.floor(value[kind]?.segments?.at(-1)?.at(-1)?.timestamp);
+    const seen=clock();
+    if(kind&&value.role==='observer'&&!value.isOwner&&Number.isSafeInteger(stamp)&&
+       (lastSample?.ticket!==ticket||lastSample.kind!==kind||stamp>lastSample.stamp&&seen-lastSample.seen>=30000)){
+     sample=lastSample={ticket,kind,stamp,seen};
+    }
     nextRead=started+(clock()-started>=4000?10000:5000);
    }catch(e){
     if(disposed||ticket!==revision||selected!==id)return;
@@ -112,5 +125,5 @@ export function createFriendLiveClient({ownerId,call,storage,onChange=()=>{},clo
  return {view,refresh,tick,resume,hide(id){
   if(disposed||!sessions.some(s=>s.id===id&&s.activity?.state==='disconnected'&&s.canHide))return false;
   hidden.add(id);persistHidden();changed();return true;
- },async open(id){if(disposed)return;if(selected===id&&projection)return;selected=id;projection=null;error='';failures=0;lastResume=-Infinity;nextRead=0;const ticket=++revision;await loadProjection(id,ticket);changed();},close(){selected=null;projection=null;revision++;},dispose(){disposed=true;revision++;sessions=[];projection=null;traceChecks.clear();}};
+ },async open(id){if(disposed)return;if(selected===id&&projection)return;selected=id;projection=null;error='';failures=0;lastResume=-Infinity;nextRead=0;const ticket=++revision;await loadProjection(id,ticket);changed();},close(){sample=lastSample=null;selected=null;projection=null;revision++;},dispose(){sample=lastSample=null;disposed=true;revision++;sessions=[];projection=null;traceChecks.clear();}};
 }

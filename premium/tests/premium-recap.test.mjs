@@ -21,11 +21,11 @@ test('dismissal is persistent per account and cannot dismiss another signed-in a
 test('Live is prominent and accurately distinguished from Premium tools',()=>{
  const html=PremiumRecap({welcome:true,ownerId:'<account>'});
  assert.ok(html.indexOf('Live')<html.indexOf('Tracés intelligents'));
- for(const path of ['/live','/track-builder?tool=smart','/jumolf'])assert.ok(html.includes('href="'+path+'"'));
+ for(const path of ['/live','/track-builder?tool=smart'])assert.ok(html.includes('href="'+path+'"'));
  assert.match(html,/Premium actif requis pour diffuser et regarder/);
  assert.doesNotMatch(html,/sans Premium/);
  assert.match(html,/amis autorisés/);
- assert.match(html,/consentements/);
+ assert.match(html,/JUMOLF<\/h3><p>En cours de développement/);assert.doesNotMatch(html,/href="\/jumolf"/);
  assert.ok(!html.includes('data-premium-owner="<account>"'));
  assert.ok(!PremiumRecap().includes('data-premium-dismiss'));
 });

@@ -54,13 +54,13 @@ for(const phase of ['LAYING','SEARCH_RUNNING'])test('One acknowledged GPS upload
  x.signal(3);await settle();assert.equal(x.calls.length,2);
 });
 test('Envoi GPS groupé toutes les 5 s et lecture de secours',async t=>{
- const x=await live(t),now=Date.now();
+ const x=await live(t),now=Date.now();let clock=now;t.mock.method(Date,"now",()=>clock);
  assert.equal(x.delay,5000);
  x.fix(position(now-1000,48));x.fix(position(now,48.001));
  x.tick();await settle();
  assert.equal(x.walked.length,1);
  assert.deepEqual(x.calls,['command']);
- x.tick();await settle();x.tick();await settle();
+ clock+=5000;x.tick();await settle();x.tick();await settle();
  assert.deepEqual(x.calls,['command','read']);
 });
 for(const phase of ['LAYING','DEBRIEF'])test('Version conflict reloads before retry in '+phase,async t=>{

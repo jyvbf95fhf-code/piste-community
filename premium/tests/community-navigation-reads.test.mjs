@@ -34,10 +34,10 @@ test('navigation cache expires after 15 seconds and direct refresh still deliver
  x.invite();await x.instance.refresh();assert.equal(x.calls.length,3);
  assert.equal(x.instance.store.getState().contactRequests.length,1);
 });
-test('social, live, session and profile routes always fetch current rights',async()=>{
+test('sensitive routes refresh rights, passive session and profile lists share the short cache',async()=>{
  const x=fixture();await x.go('/');
- for(const route of ['/community','/community/profile/one','/notifications','/live','/sessions','/profile','/operational','/coaching'])await x.go(route);
- assert.equal(x.calls.length,9);
+ for(const route of ['/community','/community/profile/one','/notifications','/live','/operational','/coaching']){const before=x.calls.length;await x.go(route);assert.equal(x.calls.length,before+1,route);}
+ for(const route of ['/sessions','/profile']){await x.go(route);assert.equal(x.calls.length,7,route);}
 });
 test('failed or inactive account cannot reuse a recent snapshot',async()=>{
  const x=fixture();await x.go('/');x.fail();await assert.rejects(x.instance.refresh());

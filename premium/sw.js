@@ -1,8 +1,9 @@
 /* Static shell only. Never cache account API responses, GPS, reports or tokens. */
-const CACHE='piste-v2-static-3d32f7f88ee67fa4';
-const RELEASE={id:'v2-terrain-20261217',items:[
- 'Actualisation tactile améliorée. En haut de page, tirez vers le bas puis relâchez quand le cercle turquoise est plein.',
- 'Terminez votre pistage avant de mettre à jour cet appareil.'
+const CACHE='piste-v2-static-272e7eeec1bc45de';
+const RELEASE={id:'v2-gps-20261230',items:[
+ 'Mettez à jour tous vos appareils entre deux séances. Terminez votre pistage avant toute mise à jour.',
+ 'Coaching · envoi GPS allégé et reprise de la carte Live après une coupure réseau.',
+ 'Diagnostic des séances complètes et délais de réception des observateurs.'
 ]};
 self.addEventListener('install',event=>event.waitUntil((async()=>{const response=await fetch('/offline-assets.json',{cache:'no-store'});if(!response.ok)throw Error('Offline asset list unavailable.');const manifest=await response.json();if(manifest.version!==1||!Array.isArray(manifest.files)||manifest.files.some(url=>typeof url!=='string'||!url.startsWith('/')||url.startsWith('//')||url.includes('?')||url.includes('/api/')))throw Error('Invalid static asset list.');const cache=await caches.open(CACHE);await cache.addAll(manifest.files);})()));
 // An open terrain session keeps its worker until the user requests the update.

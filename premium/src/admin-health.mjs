@@ -62,6 +62,10 @@ export function report(h,now=Date.now()){
    const level=!g.active?'past':!current?'unknown':serious?'bad':late?'warn':'ok';
    const seconds=ms=>(ms/1000).toFixed(1).replace('.',',')+' s';
    const name=g.kind+' · '+g.ref;
+   if(number(g.p95)){
+    notes.push(name+' · '+g.count+' points, capture → serveur · moyenne '+seconds(g.avg)+' · 95 % en '+seconds(g.p95)+' ou moins · maximum '+seconds(g.max)+' · '+g.late+' au-delà de 15 s.');
+    notes.push(name+(g.samples>0?' · '+g.samples+' réceptions Live échantillonnées, dernière à '+clock(g.seen)+' · moyennes sur ces mêmes points · téléphone → serveur '+seconds(g.upstream)+' · serveur → observateur '+seconds(g.downstream)+' · total '+seconds(g.total):' · Réception observateur non mesurée.'));
+   }
    if(g.active){
     gps.push({name,level,value:current?'Dernier délai '+seconds(g.lastLag)+' · file '+(g.pending??'—'):'Aucun relevé récent'});
     if(level==='bad'||level==='warn')alerts.push({level,tip:name+' · Dernier point à '+clock(g.at)+'. Vérifiez la synchronisation en cours.'});
@@ -77,6 +81,7 @@ export function report(h,now=Date.now()){
  const level=['bad','warn','unknown'].find(l=>[...rows,...gps].some(r=>r.level===l))||'ok';
  const head=titles[level];
  const body=alerts.find(a=>a.level===level)?.tip||(level==='unknown'?'Aucune anomalie détectée sur les contrôles disponibles. Les lignes grises restent à vérifier.':'Aucune intervention nécessaire sur les services vérifiés.');
+ if(h.gps?.some(g=>number(g.p95)))notes.push('Live Coaching · réception par l’application des observateurs, hors temps de dessin de la carte. Échantillon de points distincts, dépend des horloges des téléphones. Échecs = compteur de synchronisation maximal, sans indication de perte.');
  notes.push('Les états des fournisseurs ne confirment pas la réception des notifications, le GPS sur téléphone ni la diffusion vidéo de bout en bout.');
  return {level,head,body,rows,gps,history,notes,at:h.at};
 }
@@ -91,7 +96,7 @@ function card(r,compact=false){
  ${r.rows.length?['Contrôles PISTE','Fournisseurs','Ressources'].map((l,i)=>`<h4>${l}</h4>`+[r.rows.slice(0,4),r.rows.slice(4,8),r.rows.slice(8)][i].map(line).join('')).join(''):''}
  ${r.gps?.length?'<h4>GPS en cours</h4>'+r.gps.map(line).join(''):''}
  ${r.history?.length?'<h4>Historique GPS · 24 h</h4>'+r.history.map(line).join('')+'<small>Ces relevés ne déclenchent pas d’alerte en cours.</small>':''}
- ${r.history?.length||r.gps?.length?'<p><small>5 séances récemment modifiées · 1 000 derniers points au maximum par séance. File avant la dernière capture transmise. — indique une mesure absente.</small></p>':''}
+ ${r.history?.length||r.gps?.length?'<p><small>5 séances récemment modifiées · Tous les points horodatés valides des séances sélectionnées. File avant la dernière capture transmise. — indique une mesure absente.</small></p>':''}
  <div class="am-actions"><button type="button" data-ph-refresh>Revérifier</button><button type="button" data-ph-copy>Copier le diagnostic</button></div>
  <output aria-live="polite"></output><details><summary>Détails techniques</summary>${r.notes.map(s=>`<p>${e(s)}</p>`).join('')}<small>Contrôles de l’application toutes les 60 s au premier plan. État fournisseur conservé jusqu’à 5 min.</small></details></section>`;
 }

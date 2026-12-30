@@ -10,6 +10,13 @@ let actor='owner',revoked=false,checks=0;const errors=[];
 const browser=await chromium.launch({executablePath:process.env.PISTE_CHROMIUM_PATH,args:['--no-sandbox','--disable-dev-shm-usage'],headless:true});
 const context=await browser.newContext({viewport:{width:390,height:844}});let page=await context.newPage();page.setDefaultTimeout(10000);page.on('pageerror',e=>errors.push(e.message));
 await context.route('**/*',async route=>{const req=route.request(),url=new URL(req.url());
+ // The module is paused in production. Exercise the real learning controller
+ // in isolation by using the existing utility callback in this test origin only.
+ if(url.origin==='https://science.test'&&url.pathname==='/src/jumolf-pause.mjs')
+  return route.fulfill({contentType:'text/javascript',body:`import {JumolfShell} from './jumolf-shell.mjs';
+   export function pausedJumolf(type,{utility}){
+    return JumolfShell(location.pathname+location.search,utility(),{realMode:true,dogId:new URLSearchParams(location.search).get('dog')||''});
+   }`});
  if(url.hostname==='shnwqdkiapgcftbnhilh.supabase.co'){
   const b=req.method()==='POST'?req.postDataJSON():{};let json={records:[]};
   if(b.operation==='profile'){const id=ids[actor],meta=actor==='owner'?{admin_role:'owner_admin'}:actor==='member'&&!revoked?{premium_entitlement:{entitlement:'premium',source:'admin_grant',granted_at:'2026-01-01T00:00:00Z'}}:{};json={id,name:'QA '+actor,...projectVerifiedCapabilities({id,app_metadata:meta},{id,enabled:true})};}
@@ -26,7 +33,7 @@ const go=route=>page.goto('https://science.test'+route);
 async function login(who){actor=who;await go('/auth/login');await page.locator('[name="email"]').fill(ids[who]+'@example.test');await page.locator('[name="password"]').fill('QA-password-123');await page.locator('form[data-auth="login"] button[type="submit"]').click();await page.waitForURL(u=>!u.pathname.startsWith('/auth'));}
 async function activate(){await go('/jumolf/activate');await page.locator('[data-jumolf-consent="gps"]').check();await page.locator('[data-jumolf-action="activate"]').click();for(let i=0;i<3;i++)await page.locator('[data-jumolf-action="onboarding-next"]').click();await page.locator('[data-jumolf-action="complete-onboarding"]').click();await page.waitForURL(u=>u.pathname==='/jumolf');await page.getByRole('navigation',{name:'Navigation JUMOLF',exact:true}).waitFor();}
 async function settings(enabled=true,gps=true){await go('/jumolf/settings');await page.getByRole('heading',{name:'Réglages JUMOLF'}).waitFor();assert.equal(await page.locator('[data-jumolf-consent="gps"]').isChecked(),gps);assert.equal(await page.locator('[data-jumolf-action="deactivate"]').count(),Number(enabled));checks++;}
-async function logout(){await go('/profile/account');await page.locator('[data-action="logout"]').click();await page.waitForURL('**/auth');}
+async function logout(){await go('/profile/account');await page.getByText('Informations du compte',{exact:true}).click();await page.locator('[data-action="logout"]').click();await page.waitForURL('**/auth');}
 try{
  await login('owner');await activate();await settings();await page.reload();await page.getByRole('heading',{name:'Réglages JUMOLF'}).waitFor();assert.equal(await page.locator('[data-jumolf-consent="gps"]').isChecked(),true);checks++;
  for(const width of [320,390,430,1280]){await page.setViewportSize({width,height:900});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'overflow '+width);checks++;}

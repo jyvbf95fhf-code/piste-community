@@ -7,7 +7,7 @@ test('locked generator exposes membership link and never serializes proposals',(
 test('unknown surfaces and unmet transition criteria stay explicit on a proposal',()=>{assert.equal(typeof api.SmartTrackSection,'function');const html=api.SmartTrackSection({communes:[],proposals:[{id:'p',title:'<unsafe>',distanceM:1500,transitions:0,knownSurfaceRatio:.25,surfaceDistances:{asphalt:375},coordinates:[[7,48],[7.01,48.01]],urbanRatio:.5,natureRatio:.5,transitionsSatisfied:false}],terrain:'mixed',transitions:'several',distanceKm:1.5},{entitlement_valid:true,entitlement:'premium'});assert.match(html,/75 %/);assert.match(html,/non confirmées/i);assert.match(html,/à vérifier/i);assert.doesNotMatch(html,/<unsafe>/);assert.match(html,/data-smart-proposal="p"/);});
 test('Premium offer includes JUMOLF and the intelligent generator without a second payment flow',async()=>{
  const {JumolfPremiumScreen}=await import('../src/jumolf-premium-screen.mjs');const html=JumolfPremiumScreen();
- assert.match(html,/Créateur de tracés intelligent/);assert.match(html,/JUMOLF et analyses de progression/);assert.match(html,/transitions de surface/);assert.match(html,/Aucun paiement réel/);
+ assert.match(html,/Créateur de tracés intelligent/);assert.match(html,/En cours de développement/);assert.match(html,/transitions de surface/);assert.match(html,/Aucun paiement réel/);
  assert.match(html,/href="\/jumolf\/access-code"/);assert.match(html,/href="\/track-builder\?tool=smart"/);assert.doesNotMatch(html,/<form|type="password"|data-jumolf-action="simulate-premium"/);
 });
 

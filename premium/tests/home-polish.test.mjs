@@ -12,7 +12,7 @@ test('targeted hero CTA and shared premium dog identity',()=>{
  assert.match(AuthScreen('/auth/signup'),/premium-brand-dog/);
  assert.doesNotMatch(AuthScreen('/auth'),/premium-brand-dog/);
  assert.equal((HomeScreen().match(/class="feature-tile/g)||[]).length,4);
- assert.match(HomeScreen(),/href="\/jumolf"/);
+ assert.match(HomeScreen(),/data-jumolf-home-access="paused"/);assert.doesNotMatch(HomeScreen(),/href="\/jumolf"/);
 });
 
 test('Home uses the approved image while other headers keep their identity',()=>{

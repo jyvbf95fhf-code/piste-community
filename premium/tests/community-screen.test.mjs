@@ -139,7 +139,7 @@ test('Community groups visible publications of one Coaching session with their m
  };
  const html=page({type:'feed'},{store});
  assert.equal((html.match(/data-community-post=/g)||[]).length,2);
- for(const member of ['Alice · Conducteur','Bob · Traceur','Camille · Observateur'])assert.ok(html.includes(member));
+ for(const member of ['Alice · Conducteur','Bob · Traceur','Camille · Observateur'])assert.ok(html.replace(/<[^>]+>/g,'').includes(member),member);
  assert.match(html,/1 j 02 h 12 min/);
  assert.match(html,/&quot;poseSegments&quot;/);
  assert.match(html,/&quot;corridor&quot;/);

@@ -18,6 +18,13 @@ let authorized=true,created=null,createPayload=null,coachingAllowed=true;const c
 try{const context=await browser.newContext({viewport:{width:390,height:844}}),page=await context.newPage(),errors=[];page.setDefaultTimeout(12000);page.on('pageerror',e=>errors.push(e.message));
 await context.addInitScript(entries=>{for(const [k,v] of entries)localStorage.setItem(k,v);},[...saved]);
 await context.route('**/*',async route=>{const req=route.request(),url=new URL(req.url());
+ // The module is paused in production. Exercise the real learning controller
+ // in isolation by using the existing utility callback in this test origin only.
+ if(url.origin==='https://science.test'&&url.pathname==='/src/jumolf-pause.mjs')
+  return route.fulfill({contentType:'text/javascript',body:`import {JumolfShell} from './jumolf-shell.mjs';
+   export function pausedJumolf(type,{utility}){
+    return JumolfShell(location.pathname+location.search,utility(),{realMode:true,dogId:new URLSearchParams(location.search).get('dog')||''});
+   }`});
  if(url.hostname==='shnwqdkiapgcftbnhilh.supabase.co'){const b=req.method()==='POST'?req.postDataJSON():{};calls.push(b.operation);
  if(!url.pathname.endsWith('/coaching'))return route.fulfill({json:{records:[]}});
  if(b.operation==='authorize-feature'&&!authorized)return route.fulfill({status:403,json:{error:'Accès JUMOLF révoqué.'}});

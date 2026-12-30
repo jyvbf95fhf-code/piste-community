@@ -26,7 +26,7 @@ function environment() {
     time = end;
   }
   const control = {
-    dataset:{operationalMissionId:'m'}, classList:{add(){},remove(){}},
+    isConnected:true,dataset:{operationalMissionId:'m'}, classList:{add(){},remove(){}},
     removeAttribute(){delete this.dataset.holdActive;}, closest:()=>control, querySelector:()=>copy
   };
   const svg = {getBoundingClientRect:()=>({left:0,top:0,width:360,height:300}),
@@ -38,9 +38,8 @@ function environment() {
   function send(type, selector, pointerId=1, x=10, y=10) {
     document.closest = key => key !== selector ? null :
       key === '[data-editor-point-id]' ? point : control;
-    document.dispatchEvent(Object.assign(new Event(type,{cancelable:true}),{
-      pointerId,button:0,clientX:x,clientY:y
-    }));
+    const event=Object.assign(new Event(type,{cancelable:true}),{pointerId,button:0,clientX:x,clientY:y});
+    Object.defineProperty(event,'timeStamp',{value:time});document.dispatchEvent(event);
   }
   return {document,window,control,feedback,copy,schedule,advance,send,point,svg,
     cancelSchedule:fn=>timers.delete(fn),now:()=>time};
@@ -76,17 +75,15 @@ test('Search unlocks once at 2 seconds, a different pointer cannot end the hold'
   assert.deepEqual(s.calls,['search']);
 });
 
-test('OPS keeps its 300 ms transition and the original mission id',()=>{
+test('OPS keeps the original mission through release and separate confirmation',()=>{
   const s=hold();
   s.send('pointerdown',ops);
   s.advance(2000);
-  assert.equal(s.control.disabled,true);
-  assert.equal(s.copy.textContent,'Déverrouillage…');
-  s.send('pointerup');
-  s.control.dataset.operationalMissionId='other';
-  s.advance(299);
+  assert.equal(s.copy.textContent,'Relâchez pour confirmer');
   assert.deepEqual(s.calls,[]);
-  s.advance(1);
+  s.control.dataset.operationalMissionId='other';
+  s.window.confirm=()=>true;
+  s.send('pointerup');
   assert.deepEqual(s.calls,['m']);
 });
 

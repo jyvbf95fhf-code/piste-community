@@ -6,21 +6,23 @@ import {resolveJumolfAccess} from '../src/jumolf-entitlement.mjs';
 import {scientificAccessFor} from '../src/scientific-access.mjs';
 import {createScientificConsentStore} from '../src/scientific-consent-store.mjs';
 
-test('Home JUMOLF tile reflects locked, eligible inactive, and active access states',()=>{
+test('Home JUMOLF tile remains paused for locked, eligible inactive, and active access states',()=>{
  const user={name:'Démo',permissions:{}};
  const locked=HomeScreen(user,[],resolveJumolfAccess({entitlement:'none'}));
- assert.match(locked,/data-jumolf-home-access="locked"/);assert.match(locked,/JUMOLF Premium/);
  const eligible=HomeScreen(user,[],resolveJumolfAccess({entitlement:'premium',jumolf_enabled:false}));
- assert.match(eligible,/data-jumolf-home-access="eligible"/);assert.match(eligible,/Activer JUMOLF/);
  const active=HomeScreen(user,[],resolveJumolfAccess({entitlement:'premium',jumolf_enabled:true,jumolf_onboarding_completed:true}));
- assert.match(active,/data-jumolf-home-access="active"/);assert.match(active,/Explorer JUMOLF/);
+ for(const html of [locked,eligible,active]){
+  assert.match(html,/data-jumolf-home-access="paused"/);
+  assert.match(html,/En cours de développement/);
+  assert.doesNotMatch(html,/Activer JUMOLF|Explorer JUMOLF/);
+ }
 });
 
 test('profile summary shows entitlement source separately from JUMOLF activation',()=>{
  const user={name:'Sébastien',initials:'SL',permissions:{}};
  const access=resolveJumolfAccess({entitlement:'access_code',entitlement_record:{entitlement:'access_code',source:'access_code',expires_at:'2026-11-06T00:00:00.000Z'},jumolf_enabled:false});
  const html=PlaceholderScreen('/profile',user,access);
- assert.match(html,/Premium &amp; JUMOLF/);assert.match(html,/Non actif/);assert.match(html,/Accès via code/);assert.match(html,/Non activé/);
+ assert.match(html,/Premium &amp; JUMOLF/);assert.match(html,/Non actif/);assert.match(html,/Accès via code/);assert.match(html,/En cours de développement/);
  assert.match(html,/Contribuer à la recherche scientifique/);
 });
 

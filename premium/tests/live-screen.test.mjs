@@ -44,8 +44,8 @@ test('Coaching mode badges are explicit in the Live directory and detail, with n
  const directory=LiveScreen({contactSessions:[...sessions,{sessionId:'ops',sessionType:'ops',mode:'normal'}]});
  assert.equal((directory.match(/data-live-coaching-mode/g)||[]).length,3);
  for(const [mode,label] of modes){
-  assert.match(directory,new RegExp('data-live-coaching-mode><span class="badge neutral">'+label+'</span>'));
-  assert.match(LiveDetailScreen({sessionType:'coaching',mode,map:{}}),new RegExp('data-live-coaching-mode><span class="badge neutral">'+label+'</span>'));
+  assert.match(directory,new RegExp('data-live-coaching-mode><span class="session-mode" data-session-mode="'+mode+'">'+label+'</span>'));
+  assert.match(LiveDetailScreen({sessionType:'coaching',mode,map:{}}),new RegExp('data-live-coaching-mode><span class="session-mode" data-session-mode="'+mode+'">'+label+'</span>'));
  }
  assert.doesNotMatch(LiveDetailScreen({sessionType:'ops',mode:'normal'}),/data-live-coaching-mode/);
 });
@@ -56,9 +56,9 @@ test('Live cards show a shared organizer and replace the empty inactive Coaching
   {sessionId:'ops',sessionType:'ops',ownerDisplayName:'Conducteur OPS'},
   {sessionId:'blind',sessionType:'coaching',mode:'full_blind',ownerDisplayName:'Nom confidentiel'}
  ]});
- assert.match(html,/Organisé par Raphaël &lt;Gully&gt;/);
- assert.match(html,/Organisé par Conducteur OPS/);
- assert.match(html,/Identité masquée · double aveugle/);
+ assert.match(html,/<span>Raphaël &lt;Gully&gt;<\/span>/);
+ assert.match(html,/<span>Conducteur OPS<\/span>/);
+ assert.match(html,/Identité masquée · double aveugle/);assert.doesNotMatch(html,/Nom confidentiel/);
  assert.doesNotMatch(html,/Nom confidentiel|href="\/live\/coaching\/empty"/);
  assert.match(html,/data-hide-coaching-live="empty">Masquer de ma liste/);
  assert.match(html,/href="\/live\/ops\/ops"/);

@@ -119,17 +119,9 @@ export function gpsMetrics(points){
  return [...groups.values()].map(({sum,...g})=>({...g,avg:Math.round(sum/g.count)}));
 }
 async function gpsSummary(headers){
- const read=async path=>{
-  const r=await timed(cfg.url+'/rest/v1/'+path,{headers},3500);
-  if(!r.ok)throw Error('GPS indisponible');
-  return r.json();
- };
- const since=new Date(Date.now()-86400000).toISOString();
- const sessions=await read('coaching_remote_sessions?select=id,phase:state->search->>phase&updated_at=gte.'+since+'&order=updated_at.desc&limit=5');
- const reports=await Promise.all(sessions.map(async ({id,phase})=>{
-  if(!/^[a-f0-9-]{36}$/i.test(id))return [];
-  const rows=await read('coaching_remote_points?select=kind,server_received_at,captured:point->>capturedAt,pending:point->>pendingBefore,errors:point->>syncErrors&session_id=eq.'+id+'&server_received_at=gte.'+since+'&order=server_received_at.desc,sequence.desc&limit=1000');
-  return gpsMetrics(rows).map(g=>({...g,active:phase===(g.kind==='Pose'?'LAYING':'SEARCH_RUNNING'),ref:id.slice(0,8).toUpperCase()}));
- }));
- return reports.flat().sort((a,b)=>b.at-a.at);
+ const r=await timed(cfg.url+'/rest/v1/rpc/coaching_live_health_v1',{method:'POST',headers,body:'{}'},5000);
+ if(!r.ok)throw Error('GPS indisponible');
+ const groups=await r.json();
+ if(!Array.isArray(groups))throw Error('Mesure GPS indisponible');
+ return groups;
 }

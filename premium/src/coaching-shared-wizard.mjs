@@ -69,9 +69,19 @@ export function createSharedCoachingWizard({profile,dogs=[],primaryDogId=null,ge
   if(restoredRoles){d={...d,roles:restoredRoles};restoredRoles=null;}
   notify();
  },
- render(notice='',busy=false){refreshJumolfPreparation();const html=CoachingScreen(d,notice,available(),[],{},null,null,{shared:true,assistanceMarkup:assistanceMarkup(),groupConfiguration:true,traceChoiceMarkup:delegatedSource()?'<aside class="coaching-local-note"><p>Le traceur invité choisira de tracer directement ou d’utiliser un tracé préparé, avec import GPX possible.</p><p>Invitez votre traceur dans l’étape Équipe. Vous ne choisissez et ne consultez pas sa référence.</p></aside>':undefined,dogOptional:dogOptional(),roleChoiceMarkup:creatorRoleMarkup(),dogChangeMarkup:dogChangeMarkup(),compactReview:true,stepSequence:sequence(),headings:{mode:'Configurer la session',prepare:'Choisir le tracé',dog:'Choisir le chien',roles:'Votre équipe',review:'Récapitulatif'},descriptions:{mode:'',review:''},rolesMarkup:roleMarkup(),prepareMarkup:prepareMarkup(),errors:errors(),canContinue:d.step==='mode'?!!d.mode&&!!d.traceType:d.step==='prepare'?(!canPrepare()||!!d.preparationTrack):undefined,allowedTraceTypes:externalWithoutRecorder()&&d.mode!=='full_blind'&&(d.mode==='normal'||d.creatorRole==='coach')?['direct','prepared']:d.trackingScenario.startsWith('external_')?['direct']:['direct','prepared','gpx']});return busy?`<div aria-busy="true"><fieldset class="coaching-wizard-busy" disabled>${html}</fieldset></div>`:html;},
+ render(notice='',busy=false){refreshJumolfPreparation();
+  const goal=d.jumolfPreparation||d.preparationTrack?.trainingMemory;
+  const brief=goal?`<aside class="card"><h2>Objectif JUMOLF</h2><p>${e(goal.objective||goal.title||'Exercice préparé')}</p><p>Préparation sans réalisation enregistrée.</p><a href="/jumolf/exercises?dog=${encodeURIComponent(d.dogId)}">Retour à JUMOLF</a><button type="button" class="button button-dark" data-coaching="without-jumolf">Recommencer sans JUMOLF</button></aside>`:'';
+  const html=brief+CoachingScreen(d,notice,available(),[],{},null,null,{shared:true,assistanceMarkup:assistanceMarkup(),groupConfiguration:true,traceChoiceMarkup:delegatedSource()?'<aside class="coaching-local-note"><p>Le traceur invité choisira de tracer directement ou d’utiliser un tracé préparé, avec import GPX possible.</p><p>Invitez votre traceur dans l’étape Équipe. Vous ne choisissez et ne consultez pas sa référence.</p></aside>':undefined,dogOptional:dogOptional(),roleChoiceMarkup:creatorRoleMarkup(),dogChangeMarkup:dogChangeMarkup(),compactReview:true,stepSequence:sequence(),headings:{mode:'Configurer la session',prepare:'Choisir le tracé',dog:'Choisir le chien',roles:'Votre équipe',review:'Récapitulatif'},descriptions:{mode:'',review:''},rolesMarkup:roleMarkup(),prepareMarkup:prepareMarkup(),errors:errors(),canContinue:d.step==='mode'?!!d.mode&&!!d.traceType:d.step==='prepare'?(!canPrepare()||!!d.preparationTrack):undefined,allowedTraceTypes:externalWithoutRecorder()&&d.mode!=='full_blind'&&(d.mode==='normal'||d.creatorRole==='coach')?['direct','prepared']:d.trackingScenario.startsWith('external_')?['direct']:['direct','prepared','gpx']});return busy?`<div aria-busy="true"><fieldset class="coaching-wizard-busy" disabled>${html}</fieldset></div>`:html;},
  dispatch({action,field,value,step}={}){
   refreshJumolfPreparation();
+  if(action==='without-jumolf'&&(d.jumolfPreparation||d.preparationTrack?.trainingMemory)){
+   const dogId=d.dogId;
+   d={...sharedCoachingDraft(profile,dogs),dogId,preparationTrack:null};
+   reference=null;restoredRoles=null;roles();
+   if(teamContacts){d.teamSetupVersion=1;d.participants=[{id:'self',name:profile.name},...teamContacts];}
+   notify();return {type:'render'};
+  }
   if(field==='teamRole'||field==='teamObservers'){
    if(!teamContacts)throw Error('Catalogue de contacts indisponible.');
    if(field==='teamObservers'&&value?.includes('self'))throw Error('Votre fonction principale est déjà attribuée.');

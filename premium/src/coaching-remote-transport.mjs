@@ -60,10 +60,12 @@ export function createCoachingRemoteTransport({client,queue=null,sessionId=null,
   if(signalTimer!==null||closed)return;
   // Collapse a burst of version events. Unversioned access changes still read immediately.
   const pause=congested()?10000:5000;
+  const left=pause-(Date.now()-(lastRead??0));
+  if(left<=0){refreshSignal({sessionId,version:wanted});return;}
   signalTimer=setTimeout(()=>{
    signalTimer=null;
    if(!closed&&snapshot&&snapshot.version<wanted)refreshSignal({sessionId,version:wanted});
-  },Math.max(0,pause-(Date.now()-(lastRead??0))));
+  },left);
  }
  const congested=()=>Date.now()<slowUntil;
  function pollDelay(){
@@ -212,7 +214,7 @@ export function createCoachingRemoteTransport({client,queue=null,sessionId=null,
  async subscribe(){const user=await client.auth.getUser();if(closed)throw Error('Connexion partagée fermée.');if(user.error||!user.data?.user?.id||queue?.ownerId&&user.data.user.id!==queue.ownerId){
    readAgain=false;snapshot=null;onProjection(null);throw accountChanged();
   }
-  lastRead=null;
+  // Keep the initial read as the fallback clock when subscribing.
   channel=client.channel(`coaching:${sessionId}:${user.data.user.id}`,{config:{private:true}}).on('broadcast',{event:'version'},event=>{
   const signal=event?.payload;
   if(signal?.sessionId===sessionId&&snapshot?.id===sessionId&&Number.isSafeInteger(signal.version)&&signal.version<=snapshot.version)return;
@@ -223,7 +225,7 @@ export function createCoachingRemoteTransport({client,queue=null,sessionId=null,
    },congested()?2500:250);
    return;
   }
-  if(spectator()&&signal?.sessionId===sessionId&&Number.isSafeInteger(signal.version)&&signal.version>0){
+  if(!reading&&spectator()&&signal?.sessionId===sessionId&&Number.isSafeInteger(signal.version)&&signal.version>0){
    scheduleViewer(signal.version);return;
   }
   clearEcho();refreshSignal(signal);});channel.subscribe(status=>{if(['CHANNEL_ERROR','TIMED_OUT','CLOSED'].includes(status))onStatus('Suivi direct interrompu · reconnexion nécessaire.');if(status==='SUBSCRIBED')void read().catch(e=>onStatus(e.message));});return ()=>{if(channel)void client.removeChannel(channel);channel=null;};},disconnect(){clearTimeout(signalTimer);wanted=0;draft=null;clearEcho();closed=true;readAgain=false;if(channel)void client.removeChannel(channel);channel=null;snapshot=null;onProjection(null);}};
