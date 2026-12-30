@@ -9,7 +9,36 @@ export function createFriendLiveClient({ownerId,call,storage,onChange=()=>{},clo
  const disconnected={state:'disconnected',label:'Déconnecté · dernière réception conservée'};
  const failed=e=>{if([401,403].includes(e.status)){sessions=[];projection=null;}else{sessions=sessions.map(s=>({...s,activity:disconnected}));if(projection&&!projection.ended)projection={...projection,activity:disconnected};}error=e.message||'Live indisponible.';};
  const changed=()=>{if(!disposed)onChange(view());};
- async function loadProjection(id,ticket){try{const result=await call({operation:'community-live-read',sessionId:id});if(!disposed&&ticket===revision&&selected===id)projection=result.projection||null;}catch(e){if(!disposed&&ticket===revision){failed(e);}}}
+ let reading=null,nextRead=0,failures=0;
+ function loadProjection(id,ticket){
+  if(reading?.ticket===ticket)return reading.task;
+  const started=clock();
+  const task=(async()=>{
+   try{
+    const result=await call({operation:'community-live-read',sessionId:id});
+    if(disposed||ticket!==revision||selected!==id)return;
+    const value=result?.projection;
+    if(!value||(value.id??value.sessionId)!==id)throw Error('Live indisponible.');
+    projection=value;error='';failures=0;
+    nextRead=started+(clock()-started>=4000?10000:5000);
+   }catch(e){
+    if(disposed||ticket!==revision||selected!==id)return;
+    failed(e);
+    nextRead=[401,403].includes(e.status)?Infinity:clock()+Math.min(30000,10000*2**Math.min(failures++,2));
+   }
+  })();
+  reading={ticket,task};
+  task.finally(()=>{if(reading?.task===task)reading=null;});
+  return task;
+ }
+ // Only the selected, authorized projection is needed to move the map.
+ async function tick(){
+  if(disposed||!selected||inflight||reading?.ticket===revision||clock()<nextRead||
+     projection?.ended||projection?.status==='ended')return;
+  const ticket=revision;
+  await loadProjection(selected,ticket);
+  if(!disposed&&ticket===revision)changed();
+ }
  async function checkInactiveTraces(rows,ticket){
   const activeIds=new Set(rows.map(s=>s.id));
   for(const id of traceChecks.keys())if(!activeIds.has(id))traceChecks.delete(id);
@@ -52,8 +81,8 @@ export function createFriendLiveClient({ownerId,call,storage,onChange=()=>{},clo
  async function refresh(force=false){if(disposed)return;if(inflight)return inflight;if(!force&&clock()-last<15000)return;last=clock();loading=true;
   const ticket=revision;inflight=(async()=>{try{const result=await call({operation:'community-live-list'});if(disposed||ticket!==revision)return;if(result.version!==1||!Array.isArray(result.sessions))throw Error('Liste Live indisponible.');sessions=result.sessions;error='';await checkInactiveTraces(result.sessions,ticket);if(selected&&ticket===revision&&(force||!unchangedWaitingSession(result.sessions)))await loadProjection(selected,ticket);}catch(e){if(!disposed&&ticket===revision){failed(e);}}finally{inflight=null;loading=false;changed();}})();changed();return inflight;
  }
- return {view,refresh,hide(id){
+ return {view,refresh,tick,hide(id){
   if(disposed||!sessions.some(s=>s.id===id&&s.activity?.state==='disconnected'&&s.canHide))return false;
   hidden.add(id);persistHidden();changed();return true;
- },async open(id){if(disposed)return;if(selected===id&&projection)return;selected=id;projection=null;error='';const ticket=++revision;await loadProjection(id,ticket);changed();},close(){selected=null;projection=null;revision++;},dispose(){disposed=true;revision++;sessions=[];projection=null;traceChecks.clear();}};
+ },async open(id){if(disposed)return;if(selected===id&&projection)return;selected=id;projection=null;error='';failures=0;nextRead=0;const ticket=++revision;await loadProjection(id,ticket);changed();},close(){selected=null;projection=null;revision++;},dispose(){disposed=true;revision++;sessions=[];projection=null;traceChecks.clear();}};
 }

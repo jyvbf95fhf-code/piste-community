@@ -97,7 +97,7 @@ test('One simulated minute of continuous fixes, without conflicts or broadcasts'
 test('Coaching · ralentissement temporaire et retour à la cadence normale',async t=>{
  let clock=Date.now();
  t.mock.method(Date,'now',()=>clock);
- let latency=1800;
+ let latency=4500;
  const x=await live(t,'SEARCH_RUNNING',()=>{clock+=latency;});
  x.fix(position(clock,48));x.tick();await settle();
  latency=0;
@@ -216,4 +216,11 @@ test('Réponse lente · laisser dix secondes après la réception côté traceur
   now+=31000;assert.equal(remote.pollDelay(),0);
   remote.disconnect();
  }
+});
+test('GPS · une transmission de 1,8 s ne fait pas sauter le prochain cycle',async t=>{
+ let clock=Date.now();
+ t.mock.method(Date,'now',()=>clock);
+ const x=await live(t,'SEARCH_RUNNING',()=>{clock+=1800});
+ for(let i=0;i<4;i++){x.fix(position(clock,48+i/100000));x.tick();await settle();clock+=3200;}
+ assert.deepEqual(x.calls,Array(4).fill('command'));
 });

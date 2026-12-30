@@ -32,3 +32,39 @@ test('hiding a verified empty Coaching Live stays local and ends when the sessio
  assert.equal(reloaded.view().sessions.some(s=>s.id==='empty'),true);
  assert.equal(reloaded.hide('empty'),false);
 });
+test('Carte ouverte · lecture directe à 5 s, sans catalogue ni chevauchement',async()=>{
+ let now=0,calls=0,release;
+ const c=module.createFriendLiveClient({clock:()=>now,call:async b=>{
+  assert.equal(b.operation,'community-live-read');calls++;
+  if(calls===2)await new Promise(r=>release=r);
+  return {projection:{id:b.sessionId,version:calls,phase:'SEARCH_RUNNING'}};
+ }});
+ await c.open('s');now=4999;await c.tick();assert.equal(calls,1);
+ now=5000;const work=c.tick();now=11000;c.tick();assert.equal(calls,2);release();await work;
+ now=15000;await c.tick();assert.equal(calls,3);
+ now=20000;await c.tick();assert.equal(calls,4);
+ c.close();now+=10000;await c.tick();assert.equal(calls,4);
+});
+test('Live · temporisation après erreur, reprise et révocation',async()=>{
+ let now=0,n=0;
+ const c=module.createFriendLiveClient({clock:()=>now,call:async()=>{
+  n++;if(n===2||n===4)throw Object.assign(Error('indisponible'),{status:n===2?503:403});
+  return {projection:{id:'s',version:n,phase:'SEARCH_RUNNING'}};
+ }});
+ await c.open('s');now=5000;await c.tick();assert.ok(c.view().error);
+ now=10000;await c.tick();assert.equal(n,2);
+ now=15000;await c.tick();assert.equal(c.view().error,'');
+ now=20000;await c.tick();assert.equal(c.view().projection,null);
+ now=60000;await c.tick();assert.equal(n,4);
+});
+test('Carte · âge du point GPS autorisé, même sans mise à jour réseau',async()=>{
+ const {LiveDetailScreen,updateLivePositionAge}=await import('../src/live-screen.mjs');
+ const now=1700000000000;
+ const projection={id:'s',mode:'normal',phase:'SEARCH_RUNNING',map:{gpsSearch:{segments:[[{latitude:48,longitude:7,timestamp:now-6000}]]}}};
+ const html=LiveDetailScreen(projection,{wide:true,now});
+ assert.match(html,/Dernier point il y a 6 s/);
+ const node={dataset:{livePositionTime:String(now-6000)}};
+ updateLivePositionAge({querySelector:()=>node},now+61000);
+ assert.equal(node.textContent,'Dernier point il y a 1 min 7 s');
+ assert.doesNotMatch(LiveDetailScreen({...projection,mode:'full_blind',map:{}},{wide:true,now}),/data-live-position-time/);
+});
