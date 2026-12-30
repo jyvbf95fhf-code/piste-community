@@ -13,7 +13,10 @@ export function createCoachingRemoteTransport({client,queue=null,sessionId=null,
    if(closed)throw Error('Connexion partagée fermée.');
    if(cursor)body={...body,gpsCursor:cursor};
   }
-  let response;try{response=await request((body.window||body.ackOnly)&&['community-feed-snapshot','community-feed-command'].includes(body.operation)?'/api/community-window':config.endpoint,{method:'POST',headers:{apikey:config.publishableKey,Authorization:'Bearer '+data.session.access_token,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});}catch{onStatus('Hors connexion · points conservés sur ce téléphone.');throw Object.assign(Error('Serveur injoignable · réessayez.'),{unavailable:true});}let value=await response.json();
+  let response;try{response=await request((body.window||body.ackOnly)&&['community-feed-snapshot','community-feed-command'].includes(body.operation)?'/api/community-window':config.endpoint,{method:'POST',headers:{apikey:config.publishableKey,Authorization:'Bearer '+data.session.access_token,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});}catch{onStatus('Hors connexion · points conservés sur ce téléphone.');throw Object.assign(Error('Serveur injoignable · réessayez.'),{unavailable:true});}let value;
+  try{value=await response.json();}
+  catch(e){if(response.ok)throw e;value={};}
+  if(!response.ok&&!value)value={};
   let invalidDelta=false;
   if(response.ok&&value?.gpsDelta!==undefined){
    try{value=await restoreGps(value,base);}
@@ -49,6 +52,7 @@ export function createCoachingRemoteTransport({client,queue=null,sessionId=null,
   if(value.projection)accept(value.projection);return value;}
  // Poll against the start of the last successful read, never its completion.
  // Explicit reads (resume, reconnect, conflict handling) always bypass this budget.
+ let retryReadAt=0,readFailures=0;
  let lastRead=null,slowUntil=0,signalTimer=null,wanted=0;
  const spectator=()=>['coach','observer'].includes(snapshot?.role)||snapshot?.role==='traceur'&&snapshot.phase==='SEARCH_RUNNING';
  function scheduleViewer(version){
@@ -63,6 +67,7 @@ export function createCoachingRemoteTransport({client,queue=null,sessionId=null,
  }
  const congested=()=>Date.now()<slowUntil;
  function pollDelay(){
+  if(Date.now()<retryReadAt)return retryReadAt-Date.now();
   if(lastRead===null)return 0;
   const age=Date.now()-lastRead;
   return age<0?0:Math.max(0,(spectator()&&congested()?10000:5000)-age);
@@ -73,12 +78,21 @@ export function createCoachingRemoteTransport({client,queue=null,sessionId=null,
   reading=call({operation:'read',sessionId}).then(value=>{
    const p=value.projection;
    if(p?.id===sessionId&&Number.isSafeInteger(p.version)){
-    lastRead=started;
+    retryReadAt=readFailures=0;lastRead=started;
     if(Date.now()-started>=1500)slowUntil=Date.now()+30000;
     if(typeof readAgain==='number'&&p.version>=readAgain)readAgain=false;
    }
    return value;
-  }).catch(error=>{lastRead=null;throw error;}).finally(()=>{
+   }).catch(error=>{
+   lastRead=null;
+   if(error.unavailable||error.status===429||error.status>=500){
+    const delay=Math.min(30000,5000*2**Math.min(readFailures++,3));
+    retryReadAt=Date.now()+delay+Math.floor(Math.random()*1000);
+    // Polling will fetch the latest version. Access changes still pass immediately.
+    if(typeof readAgain==='number')readAgain=false;
+   }
+   throw error;
+  }).finally(()=>{
    reading=null;
    if(readAgain!==false&&!closed){
     readAgain=false;
@@ -96,6 +110,7 @@ export function createCoachingRemoteTransport({client,queue=null,sessionId=null,
  }
  function refreshSignal(signal){
   if(closed)return;
+  if(Date.now()<retryReadAt&&signal?.sessionId===sessionId&&Number.isSafeInteger(signal.version)&&signal.version>0)return;
   if(reading){
    // An unversioned broadcast must still force a fresh read.
    if(signal?.sessionId!==sessionId||!Number.isSafeInteger(signal.version)||signal.version<0)readAgain=true;
