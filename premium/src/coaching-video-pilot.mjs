@@ -320,7 +320,7 @@ export function syncCoachingVideo(document,{ownerId,getAccessToken,requestVideo,
  current=state;
  if(!requestVideo&&state.kind==='viewer')state.statusTimer=setInterval(()=>{
   if(!state.room&&!state.busy&&globalThis.document?.visibilityState!=='hidden')void checkAccess(state);
- },8000);
+ },state.sessionType==='coaching'&&state.surface==='session'?30000:8000);
  if(state.sessionId)void checkAccess(state);
  else paint(state);
 }

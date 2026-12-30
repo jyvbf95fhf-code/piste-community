@@ -270,7 +270,12 @@ function coachingInvitationCards(options){return coachingInvitations?CoachingInv
 let sharedIndex=dogsOwnerId?createSharedSessionIndex({ownerId:dogsOwnerId,storage}):null,sharedAttempt=0;
 function reconcileSharedIdentity(){const ownerId=currentUser?.user_id||null;if(auth.assurance==='supabase-auth')syncPushAccount(ownerId);if(ownerId===dogsOwnerId)return;sharedIndex?.dispose();dogsOwnerId=ownerId;sharedIndex=ownerId?createSharedSessionIndex({ownerId,storage}):null;sharedAttempt=0;pisteReadyOwner=null;pisteHistoryReadAt=0;pisteHistoryGeneration++;pisteCanonical.clear();pisteHidden.clear();pisteCloudRecords=[];dogsStore=createDogsStore({ownerId,storage});}
 function sharedOptions(){const sharedSessions=sharedIndex?.list()||[],dogIds=Object.fromEntries(sharedSessions.map(p=>[p.id,sharedIndex.dogId(p.id)]));return {sharedSessions,dogIds,viewerId:currentUser?.user_id,demoRows:auth.assurance!=='supabase-auth'};}
+// The session has its own authenticated channel and durable GPS queue.
+function coachingInProgress(){
+ return !!document.querySelector('.shared-terrain[data-gps-live]');
+}
 function refreshSharedCatalog(force=false){
+ if(!force&&coachingInProgress())return;
  if(auth.assurance!=='supabase-auth'||!sharedIndex||pisteBusy)return;
  const full=pagePath(location.pathname)==='/tracks'||(force&&/^\/(sessions|tracks)\//.test(location.pathname)),last=full?pisteHistoryReadAt:sharedAttempt;
  if(!force&&Date.now()-last<15000)return;
@@ -495,7 +500,7 @@ function reconcileCommunityFriendships(route){
 const friendshipForeground=createForegroundRefresh({interval:15000});
 function tickFriendshipNotifications(force=false){
  const route=location.pathname,instance=persistentCommunity;
- if(!instance)return;
+ if(!instance||(!force&&coachingInProgress()))return;
  return friendshipForeground.run({ownerId:communityOwnerId,visible:document.visibilityState==='visible'&&navigator.onLine!==false,force,refresh:()=>instance.refresh()});
 }
 setInterval(()=>{void tickFriendshipNotifications()?.catch(()=>{});},15000);
@@ -591,9 +596,10 @@ async function refreshOpsLive(force){
  const liveOwner=auth.assurance==='supabase-auth'?currentUser?.user_id:null;
  const liveActive=opsLiveRemoteOwner===liveOwner&&opsLiveRemote?.hasActiveBroadcast(operationalStore.liveHeaders(),opsLivePolicy,false);
  const watchingOps=/^\/live\/ops\//.test(location.pathname)||location.pathname==='/live'&&opsLiveRemote?.hasOpenSessions();
- const interval=liveActive||watchingOps?5000:30000;
+ const inSession=coachingInProgress()&&!force;
+ const interval=liveActive||watchingOps?5000:inSession?120000:30000;
  if(!force&&Date.now()-opsLiveAttempt<interval)return;
- void flushCoachingLiveEnds({client:accountClient,ownerId:auth.getSession().user?.user_id,storage,force}).catch(()=>{});void tickFriendLive(force);reconcileOpsLive();if(!opsLiveRemote)return;opsLiveAttempt=Date.now();const remote=opsLiveRemote,premium=hasLivePremium(jumolfAccess());
+ void flushCoachingLiveEnds({client:accountClient,ownerId:auth.getSession().user?.user_id,storage,force}).catch(()=>{});if(!inSession)void tickFriendLive(force);reconcileOpsLive();if(!opsLiveRemote)return;opsLiveAttempt=Date.now();const remote=opsLiveRemote,premium=hasLivePremium(jumolfAccess());
  try{
   if(!premium){await remote.cleanupAfterAccessLoss();return;}
   if(!persistentCommunity?.store.getSocialVersion?.()){

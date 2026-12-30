@@ -79,7 +79,11 @@ export function createCoachingRemoteTransport({client,queue=null,sessionId=null,
    const p=value.projection;
    if(p?.id===sessionId&&Number.isSafeInteger(p.version)){
     retryReadAt=readFailures=0;lastRead=started;
-    if(Date.now()-started>=1500)slowUntil=Date.now()+30000;
+    if(Date.now()-started>=1500){
+     slowUntil=Date.now()+30000;
+     // A slow observer response must not trigger the next scheduled read immediately.
+     if(spectator())lastRead=Date.now();
+    }
     if(typeof readAgain==='number'&&p.version>=readAgain)readAgain=false;
    }
    return value;
