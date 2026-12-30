@@ -59,6 +59,25 @@ test('PostgreSQL isolé · reprise, lots, concurrence de versions, fin et lectur
  assert.deepEqual(await read(),state);
  assert.equal((await db.query('select count(*)::int n from coaching_gps_chunks')).rows[0].n,0);
  assert.equal((await db.query('select count(*)::int n from coaching_remote_points')).rows[0].n,80);
+ // Legacy two-hour checkpoint followed by live writes, then rollback mid-track.
+ const old=state;
+ state=seed();state.version=old.version+1;
+ state.search.gpsSearch.segments=[Array.from({length:7200},(_,j)=>point(j+1))];
+ await commit(old.version,gpsWrite(old,state,null),null);
+ const measure=async f=>{const t=performance.now();for(let j=0;j<4;j++)await f();return Math.round((performance.now()-t)/4);};
+ const direct=await measure(()=>db.query('select state from coaching_remote_sessions where id=$1',[id]));
+ for(let i=0;i<5;i++){
+  const next=structuredClone(state);next.version++;
+  next.search.gpsSearch.segments[0].push(point(7201+i));
+  const batch={kind:'search',points:[{sequence:7201+i,segmentId:'leg1'}]};
+  await commit(state.version,gpsWrite(state,next,batch),batch);
+  state=next;
+ }
+ const expanded=await measure(()=>db.query('select state from coaching_expanded where id=$1',[id]));
+ console.log('GPS_BENCH read_ms',direct,expanded);
+ assert.deepEqual(await read(),state);
+ await db.exec(await sql('rollback'));
+ assert.deepEqual((await db.query('select state from coaching_remote_sessions')).rows[0].state,state);
  }finally{await db.close();}
 });
 test('Deux heures de recherche à 1 Hz · taille transmise au RPC, comparaison à lots identiques',()=>{
@@ -76,4 +95,40 @@ test('Deux heures de recherche à 1 Hz · taille transmise au RPC, comparaison �
  }
  console.log('GPS_BYTES',full,compact);
  assert.ok(compact<full*0.2);
+});
+
+import {createCoachingRemoteTransport} from '../../src/coaching-remote-transport.mjs';
+import {createCoachingRemoteQueue} from '../../src/coaching-remote-queue.mjs';
+for(const size of [10,25,50])test('GPS · '+size+' appareils simulés pendant deux heures',async()=>{
+ const devices=Array.from({length:size},()=>{
+  let rows=[],version=1,count=0,online=true,attempts=0;
+  const sessionId=crypto.randomUUID(),userId=crypto.randomUUID(),ids=new Set();
+  const queue=createCoachingRemoteQueue({userId,sessionId,storage:{update:async(_,f)=>rows=f(rows)}});
+  const client={auth:{getSession:async()=>({data:{session:{user:{id:userId}}}})}};
+  const transport=createCoachingRemoteTransport({client,queue,sessionId,online:()=>online,request:async(_,opt)=>{
+   const cmd=JSON.parse(opt.body);
+   if(cmd.type){
+    attempts++;
+    if(!ids.has(cmd.commandId)){
+     ids.add(cmd.commandId);
+     for(const p of cmd.payload.points)assert.equal(p.sequence,++count);
+     version++;
+     if(count===600)throw Error('ack lost');
+    }
+   }
+   return {ok:true,json:async()=>({projection:{id:sessionId,version,phase:'SEARCH_RUNNING'},acknowledgedVersion:version})};
+  }});
+  return async t=>{
+   for(let j=t-4;j<=t;j++)await queue.appendPoint('search',{sequence:j});
+   online=t<3600||t>=3780;
+   if(online){
+    if(t===600)await assert.rejects(transport.flush(true),e=>e.unavailable);
+    else await transport.flush(true);
+   }
+   if(t===7200){await transport.flush();assert.equal(count,7200);assert.equal(rows.length,0);transport.disconnect();return attempts;}
+  };
+ });
+ let result;
+ for(let t=5;t<=7200;t+=5)result=await Promise.all(devices.map(step=>step(t)));
+ console.log('FLEET',size,'points',size*7200,'attempts',result.reduce((a,b)=>a+b));
 });
