@@ -57,15 +57,18 @@ export function createCoachingRemoteController({client,onLocal=()=>{},onChange=(
     else if(kind&&!starting&&!pendingStart&&
      (kind==='pose'&&(p.phase!=='LAYING'||p.role!==(p.poseRecorder??'traceur'))||
       kind==='search'&&(p.phase!=='SEARCH_RUNNING'||p.role!=='driver')))sensor.stop();}else{sensor.stop();stopPolling();}changed();},onStatus:message=>{if(message==='Synchronisé'&&(pending||gpsAttention))return;note(message);}});await transport.getProjection();active();const pendingBatches=await queue.listPending();active();for(const batch of pendingBatches)for(const point of batch.points){sequence=Math.max(sequence,point.sequence);progress.capture(batch.kind,point,true)}redraw();await transport.subscribe();active();if(!finalPhase(projection)){
-  // Keep the five-second fallback. Only use the intermediate tick for new fixes.
-  let intermediate=false,lastSequence=sequence,busy=false,failed=false;
+  // Local capture is independent from network cadence.
+  let busy=false,retryAt=0,failures=0;
   poller=setInterval(()=>{
-   intermediate=!intermediate;
-   if(busy||pending||navigator?.onLine===false||document?.visibilityState==='hidden')return;
-   if(intermediate&&(failed||!sensor.running()||lastSequence===sequence||transport.congested?.()))return;
-   lastSequence=sequence;busy=true;
-   void flush(true).then(()=>{failed=false;},()=>{failed=true;}).finally(()=>{busy=false;});
-  },2500);
+   if(busy||pending||Date.now()<retryAt||navigator?.onLine===false||document?.visibilityState==='hidden')return;
+   busy=true;
+   void flush(true).then(()=>{
+    failures=0;
+    retryAt=transport?.congested?.()?Date.now()+5000:0;
+   },()=>{
+    retryAt=Date.now()+Math.min(30000,5000*2**Math.min(++failures,3));
+   }).finally(()=>{busy=false;});
+  },5000);
  }return projection;}
  // Only postpone empty periodic reads. Never defer the GPS queue itself.
  async function poll(target){
@@ -82,7 +85,7 @@ export function createCoachingRemoteController({client,onLocal=()=>{},onChange=(
  async function flush(periodic=false){const target=transport;await saving;if(!target||target!==transport||disposed)return;
   try{
    if(navigator?.onLine===false){await queue.retryLocal();return;}
-   const refreshed=await target.flush();if(!refreshed&&target===transport&&!disposed)await (periodic?poll(target):target.getProjection());}
+   const refreshed=await target.flush(periodic);if(!refreshed&&target===transport&&!disposed)await (periodic?poll(target):target.getProjection());}
   catch(e){if(target===transport&&!disposed){progress.fail();note(e.message)}throw e;}}
  const api=createCoachingRemoteTransport({client});
  return {view,connect,localFrame:progress.frame,gpsAlert:sensor.alert,lastGpsAt,localMediaFix:sessionId=>projection?.id===sessionId&&(projection.role==='driver'&&projection.phase==='SEARCH_RUNNING'||projection.role==='traceur'&&projection.phase==='LAYING')?lastMediaFix:null,async createSession(input,{onCreated=()=>{}}={}){const id=crypto.randomUUID();const result=await api.call({operation:'create',sessionId:id,commandId:crypto.randomUUID(),payload:input});await onCreated(result.projection);await connect(id);if(result.invitationsPending)note('Session créée, invitations en attente : demandez aux invités d’actualiser leur accueil.');return {...result.projection,invitationsPending:result.invitationsPending===true};},async joinSession(sessionId,token){await api.call({operation:'join',sessionId,token,commandId:crypto.randomUUID()});return connect(sessionId);},async listSessions(){return (await api.call({operation:'list'})).sessions;},async profile(){return api.call({operation:'profile'});},async teamContacts(){return loadCoachingTeamCatalogue(body=>api.call(body));},async exportData(body){return api.call({...body,operation:'export-data',domain:'coaching'});},

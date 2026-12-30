@@ -53,9 +53,9 @@ for(const phase of ['LAYING','SEARCH_RUNNING'])test('One acknowledged GPS upload
  x.signal(2);await settle();assert.equal(x.calls.length,1);
  x.signal(3);await settle();assert.equal(x.calls.length,2);
 });
-test('Intermediate tick only uploads fresh GPS points, fallback stays at 5 s',async t=>{
+test('Envoi GPS groupé toutes les 5 s et lecture de secours',async t=>{
  const x=await live(t),now=Date.now();
- assert.equal(x.delay,2500);
+ assert.equal(x.delay,5000);
  x.fix(position(now-1000,48));x.fix(position(now,48.001));
  x.tick();await settle();
  assert.equal(x.walked.length,1);
@@ -90,7 +90,7 @@ test('One simulated minute of continuous fixes, without conflicts or broadcasts'
   x.tick();await settle();
  }
  assert.equal(x.rows().length,0);
- assert.equal(x.calls.length,24);
+ assert.equal(x.calls.length,12);
  assert.ok(x.calls.every(op=>op==='command'));
 });
 
@@ -104,7 +104,7 @@ test('Coaching · ralentissement temporaire et retour à la cadence normale',asy
  x.tick();await settle();
  clock+=1000;x.fix(position(clock,48));x.tick();await settle();
  assert.deepEqual(x.calls,['command']);assert.equal(x.rows().length,1);
- x.tick();await settle();assert.equal(x.rows().length,0);
+ clock+=5000;x.tick();await settle();assert.equal(x.rows().length,0);
  clock+=31000;x.fix(position(clock,48));x.tick();await settle();
  assert.deepEqual(x.calls,['command','command','command']);
 });
@@ -174,4 +174,28 @@ test('No geometry leaks to other roles, clocks or sessions',()=>{
  assert.equal(syncLabel(l.frame(),true,20000)[0],'bad');
  l.accept({id:'new',role:'driver',phase:'SEARCH_RUNNING'});assert.equal(l.frame().count,0);
  l.accept(null);assert.equal(l.frame(),null);
+});
+
+test('Serveur indisponible · limiter les lectures automatiques et préserver la reprise',async t=>{
+ let emit,requests=0,now=100000;
+ t.mock.method(Date,'now',()=>now);
+ const user={id:'u'},channel={on(a,b,cb){emit=version=>cb({payload:{sessionId:'s',version}});return this},subscribe(){}};
+ const client={auth:{getSession:async()=>({data:{session:{user}}}),getUser:async()=>({data:{user}})},channel:()=>channel,removeChannel(){}};
+ const remote=createCoachingRemoteTransport({client,sessionId:'s',request:async()=>{
+  requests++;
+  if(requests===2){emit(3);return new Response('Unavailable',{status:503})}
+  if(requests===3)return Response.json({}, {status:429});
+  return Response.json({projection:{id:'s',version:requests,role:'driver'}});
+ }});
+ t.after(()=>remote.disconnect());
+ await remote.getProjection();await remote.subscribe();
+ await assert.rejects(remote.getProjection(),{status:503});
+ for(let i=4;i<104;i++)emit(i);
+ await settle();assert.equal(requests,2);assert.ok(remote.pollDelay()>=5000);
+ now+=11000;
+ await assert.rejects(remote.getProjection(),{status:429});
+ assert.ok(remote.pollDelay()>=10000);
+ await remote.getProjection();assert.equal(requests,4);
+ assert.ok(remote.pollDelay()<=5000);
+ emit(105);await settle();assert.equal(requests,5);
 });

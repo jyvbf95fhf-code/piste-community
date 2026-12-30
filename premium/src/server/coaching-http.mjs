@@ -24,7 +24,7 @@ import {createRemoteSession,joinRemoteSession,reduceRemoteCommand,projectRemoteS
 const hash=async text=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text)))].map(n=>n.toString(16).padStart(2,'0')).join('');
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(x);
 function error(message,status=400){throw Object.assign(Error(message),{status});}
-const assertResult=result=>{if(result.error){const code=result.error.code;error(['40001','PT409'].includes(code)?'Session mise à jour ailleurs : actualisez puis réessayez.':code==='42501'?'Accès refusé.':'Commande refusée.',['40001','PT409'].includes(code)?409:code==='42501'?403:400);}return result.data;};
+const assertResult=result=>{if(result.error){const code=result.error.code;if(['PGRST000','PGRST001','PGRST002','PGRST003','53300','57014','57P03'].includes(code))throw Object.assign(Error('Serveur temporairement occupé.'),{status:503,overloaded:true});error(['40001','PT409'].includes(code)?'Session mise à jour ailleurs : actualisez puis réessayez.':code==='42501'?'Accès refusé.':'Commande refusée.',['40001','PT409'].includes(code)?409:code==='42501'?403:400);}return result.data;};
 async function contactDogMileage(admin,ownerId,dogs,now){
  const repository=createPersonalDataRepository(admin,ownerId);
  const readRecords=async kind=>{
@@ -67,8 +67,8 @@ export function createCoachingHandler({admin,authClient,clock=Date.now,giftCodes
  const liveStartPush=createLiveStartPush({admin,delivery:pushDelivery,enabled:liveStartPushEnabled&&socialLiveEnabled});
  return async request=>{
  const origin=request.headers.get('origin')||'',allowed=!origin||/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin)||/^https:\/\/piste-community-v2-premium(?:-[a-z0-9-]+-mw2f59b8p2-4030s-projects)?\.vercel\.app$/.test(origin);const headers={'Content-Type':'application/json','Cache-Control':'no-store','Vary':'Origin',...(allowed&&origin?{'Access-Control-Allow-Origin':origin}:{}),'Access-Control-Allow-Headers':'authorization,apikey,content-type,x-client-info','Access-Control-Allow-Methods':'POST,OPTIONS'};
- const respond=(body,status=200)=>{
-  if(status>=500)background(Promise.resolve(admin.rpc('v2_admin_hub',{p_actor:null,p_op:'failure',p:{status}})));
+ const respond=(body,status=200,overloaded=false)=>{
+  if(status>=500&&!overloaded)background(Promise.resolve(admin.rpc('v2_admin_hub',{p_actor:null,p_op:'failure',p:{status}})));
   return new Response(JSON.stringify(body),{status,headers});
  };
  try{
@@ -93,7 +93,7 @@ export function createCoachingHandler({admin,authClient,clock=Date.now,giftCodes
  if(body.operation==='prepared-share-create')return respond(await sharing.create(uid,body));
  if(body.operation==='prepared-share-list')return respond(await sharing.list(uid,body.sourceId));
  if(body.operation==='prepared-share-revoke')return respond(await sharing.revoke(uid,body.id));
- const codeEntitlement=giftCodesEnabled&&['profile','authorize-feature','export-data','admin-snapshot'].includes(body.operation)?await loadPremiumCodeEntitlement(admin,uid):null;
+ const codeEntitlement=giftCodesEnabled&&['profile','authorize-feature','video-context','export-data','admin-snapshot'].includes(body.operation)?await loadPremiumCodeEntitlement(admin,uid):null;
  const capabilities=projectVerifiedCapabilities(result.data.user,profile,clock(),codeEntitlement);
  if(body.operation==='premium-code-redeem'){
   if(!giftCodesEnabled)error('Les codes cadeaux sont en attente d’activation serveur.',503);
@@ -101,6 +101,34 @@ export function createCoachingHandler({admin,authClient,clock=Date.now,giftCodes
   return respond({ok:true,...projectVerifiedCapabilities(result.data.user,profile,clock(),redeemed.entitlement)});
  }
  if(body.operation==='export-data')return respond(await exportAccountData({admin,uid,capabilities,body,clock}));
+ // Recheck identity, membership and premium on every call. Never return geometry.
+ if(body.operation==='video-context'){
+  if(!capabilities.permissions.premium)error('Accès Premium requis.',403);
+  const id=body.sessionId;
+  if(!uuid(id))error('Identifiant de session invalide.');
+  const live=body.live===true;
+  let state;
+  if(live){
+   if(!socialLiveEnabled)error('Live indisponible.',503);
+   const result=await admin.rpc('community_live_sessions',{p_actor:uid,p_session_id:id});
+   if(result.error)error('Live inaccessible.',result.error.code==='42501'?403:503);
+   state=result.data?.find(row=>row.id===id&&!row.ended&&row.status!=='ended')?.state;
+  }else{
+   const result=await admin.from('coaching_remote_sessions')
+    .select('members:state->members,mode:state->session->>mode,departures:state->session->control->departures,phase:state->search->>phase,liveEndedAt:state->liveEndedAt')
+    .eq('id',id).maybeSingle();
+   if(result.error)error('Lecture indisponible.',503);
+   const r=result.data;
+   if(r)state={members:r.members,session:{mode:r.mode,control:{departures:r.departures}},search:{phase:r.phase},liveEndedAt:r.liveEndedAt};
+  }
+  const who=state?.members?.find(m=>m.id===uid);
+  if(!state||!Array.isArray(state.members)||(!live&&!who)||state.liveEndedAt!=null||
+    state.search?.phase!=='SEARCH_RUNNING'||state.session?.control?.departures?.some(d=>d.participantId===uid))
+   error('Vidéo inaccessible.',403);
+  const base={id,mode:state.session.mode,phase:state.search.phase};
+  const member=who?{...base,role:who.role}:null;
+  return respond({authorized:true,uid,member,projection:live?{...base,role:'observer',readOnly:true}:member});
+ }
  if(body.operation==='authorize-feature'){
   const allowed={premium:capabilities.permissions.premium,science:capabilities.permissions.research,jumolf:capabilities.jumolf_entitlement.entitlement!=='none',smart_routing:capabilities.permissions.premium,live_ops_advanced:capabilities.permissions.premium,coaching_advanced:capabilities.permissions.premium,analytics_advanced:capabilities.permissions.premium,export_advanced:capabilities.permissions.premium}[body.feature];
   if(!allowed)error('Accès non autorisé.',403);return respond({authorized:true,...capabilities});
@@ -240,6 +268,6 @@ export function createCoachingHandler({admin,authClient,clock=Date.now,giftCodes
  notifyMessage();
  notifyFriendLive(state);
  row=await load();let invitationsPending=false;if(coachingInboxEnabled&&body.operation==='create')try{await inbox.issue({...row,id});}catch{invitationsPending=true;}if(coachingInboxEnabled&&body.operation==='create')for(const member of row.state.pendingTeam||[])if(member.recipientId!==uid)background(push.notify(member.recipientId,{body:'Vous avez reçu une invitation Coaching.',tag:'piste-coaching'}));return await respondProjection({...(invitationsPending?{invitationsPending:true}:{}),acknowledgedVersion:accepted,projection:projectRemoteSession(row.state,uid,clock())});
- }catch(e){return respond({error:e.status?e.message:'Service temporairement indisponible.'},e.status||503);}
+ }catch(e){return respond({error:e.status?e.message:'Service temporairement indisponible.'},e.status||503,e.overloaded);}
  };
 }
