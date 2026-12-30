@@ -599,7 +599,7 @@ async function refreshOpsLive(force){
  const inSession=coachingInProgress()&&!force;
  const interval=liveActive||watchingOps?5000:inSession?120000:30000;
  if(!force&&Date.now()-opsLiveAttempt<interval)return;
- void flushCoachingLiveEnds({client:accountClient,ownerId:auth.getSession().user?.user_id,storage,force}).catch(()=>{});if(!inSession&&(force||!location.pathname.startsWith('/live/coaching/')))void tickFriendLive(force);reconcileOpsLive();if(!opsLiveRemote)return;opsLiveAttempt=Date.now();const remote=opsLiveRemote,premium=hasLivePremium(jumolfAccess());
+ void flushCoachingLiveEnds({client:accountClient,ownerId:auth.getSession().user?.user_id,storage,force}).catch(()=>{});if(!inSession&&!location.pathname.startsWith('/live/coaching/'))void tickFriendLive(force);reconcileOpsLive();if(!opsLiveRemote)return;opsLiveAttempt=Date.now();const remote=opsLiveRemote,premium=hasLivePremium(jumolfAccess());
  try{
   if(!premium){await remote.cleanupAfterAccessLoss();return;}
   if(!persistentCommunity?.store.getSocialVersion?.()){
@@ -622,8 +622,17 @@ setInterval(()=>{
  updateLivePositionAge(document);
  if(navigator.onLine!==false)void friendLive?.tick();
 },1000);
-window.addEventListener('online',()=>{showOpsConnectivity();void tickOpsLive(true);});
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){showOpsConnectivity();void tickOpsLive(true);}});
+function resumeLive(){
+ if(document.visibilityState!=='visible'||navigator.onLine===false)return;
+ showOpsConnectivity();
+ if(location.pathname.startsWith('/live/coaching/')){
+  reconcileFriendLive();
+  void friendLive?.resume();
+ }
+ void tickOpsLive(true);
+}
+window.addEventListener('online',resumeLive);
+document.addEventListener('visibilitychange',resumeLive);
 function notificationGroups(){
  const prefs=communityStore.getNotificationStore().getPreferences(communityStore.viewerId);
  return [
