@@ -68,3 +68,29 @@ test('Carte · âge du point GPS autorisé, même sans mise à jour réseau',asy
  assert.equal(node.textContent,'Dernier point il y a 1 min 7 s');
  assert.doesNotMatch(LiveDetailScreen({...projection,mode:'full_blind',map:{}},{wide:true,now}),/data-live-position-time/);
 });
+test('Retour réseau · priorité à la carte, reprise unique et respect de la révocation',async()=>{
+ let now=0,n=0;
+ const c=module.createFriendLiveClient({clock:()=>now,call:async b=>{
+  assert.equal(b.operation,'community-live-read');
+  n++;
+  if(n===2)throw Error('réseau');
+  if(n===4)throw Object.assign(Error('accès retiré'),{status:403});
+  return {projection:{id:'s',version:n}};
+ }});
+ await c.open('s');now=5000;await c.tick();
+ assert.equal(c.view().projection.version,1);
+ now=6000;await Promise.all([c.resume(),c.resume()]);await c.resume();
+ assert.equal(c.view().projection.version,3);assert.equal(n,3);
+ now=11000;await c.tick();now=31000;await c.resume();
+ assert.equal(c.view().projection,null);assert.equal(n,4);
+});
+test('Retour réseau pendant une lecture interrompue · un seul rattrapage',async()=>{
+ let now=0,n=0,fail;
+ const c=module.createFriendLiveClient({clock:()=>now,call:async()=>{
+  if(++n===2)return new Promise((_,reject)=>{fail=reject;});
+  return {projection:{id:'s',version:n}};
+ }});
+ await c.open('s');now=5000;const work=c.tick();
+ now=9000;const resumes=[c.resume(),c.resume()];fail(Error('hors ligne'));
+ await Promise.all([work,...resumes]);assert.equal(n,3);assert.equal(c.view().projection.version,3);
+});

@@ -81,8 +81,20 @@ export function createFriendLiveClient({ownerId,call,storage,onChange=()=>{},clo
  async function refresh(force=false){if(disposed)return;if(inflight)return inflight;if(!force&&clock()-last<15000)return;last=clock();loading=true;
   const ticket=revision;inflight=(async()=>{try{const result=await call({operation:'community-live-list'});if(disposed||ticket!==revision)return;if(result.version!==1||!Array.isArray(result.sessions))throw Error('Liste Live indisponible.');sessions=result.sessions;error='';await checkInactiveTraces(result.sessions,ticket);if(selected&&ticket===revision&&(force||!unchangedWaitingSession(result.sessions)))await loadProjection(selected,ticket);}catch(e){if(!disposed&&ticket===revision){failed(e);}}finally{inflight=null;loading=false;changed();}})();changed();return inflight;
  }
- return {view,refresh,tick,hide(id){
+ // A reconnect may arrive while the previous network request is still failing.
+ let lastResume=-Infinity;
+ async function resume(){
+  const ticket=revision;
+  if(reading?.ticket===ticket)await reading.task;
+  if(disposed||ticket!==revision||!selected||nextRead===Infinity||
+     projection?.ended||projection?.status==='ended'||clock()-lastResume<2000)return;
+  if(!failures&&clock()<nextRead)return;
+  lastResume=clock();
+  await loadProjection(selected,ticket);
+  if(!disposed&&ticket===revision)changed();
+ }
+ return {view,refresh,tick,resume,hide(id){
   if(disposed||!sessions.some(s=>s.id===id&&s.activity?.state==='disconnected'&&s.canHide))return false;
   hidden.add(id);persistHidden();changed();return true;
- },async open(id){if(disposed)return;if(selected===id&&projection)return;selected=id;projection=null;error='';failures=0;nextRead=0;const ticket=++revision;await loadProjection(id,ticket);changed();},close(){selected=null;projection=null;revision++;},dispose(){disposed=true;revision++;sessions=[];projection=null;traceChecks.clear();}};
+ },async open(id){if(disposed)return;if(selected===id&&projection)return;selected=id;projection=null;error='';failures=0;lastResume=-Infinity;nextRead=0;const ticket=++revision;await loadProjection(id,ticket);changed();},close(){selected=null;projection=null;revision++;},dispose(){disposed=true;revision++;sessions=[];projection=null;traceChecks.clear();}};
 }
