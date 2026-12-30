@@ -94,3 +94,56 @@ test('Retour réseau pendant une lecture interrompue · un seul rattrapage',asyn
  now=9000;const resumes=[c.resume(),c.resume()];fail(Error('hors ligne'));
  await Promise.all([work,...resumes]);assert.equal(n,3);assert.equal(c.view().projection.version,3);
 });
+import {packLive,restoreLive,gpsCursor} from '../src/coaching-gps-delta.mjs';
+function liveSample(n){
+ const search={segments:[Array.from({length:n},(_,i)=>({latitude:48+i/1e6,longitude:7,accuracy:4,timestamp:1700000000000+1000*i}))]};
+ return {projection:{id:'s',mode:'simple_blind',role:'observer',readOnly:true,pose:null,search,map:{gpsPose:null,gpsSearch:search,events:[]}}};
+}
+test('Live · compatibilité, suppression du doublon, cinq points et retrait des droits terrain',async()=>{
+ const full=liveSample(2000),next=liveSample(2005);
+ assert.equal(await packLive(full),full);
+ const compact=await packLive(full,{format:1});
+ const roundTrip=v=>JSON.parse(JSON.stringify(v));
+ const base=(await restoreLive(roundTrip(compact))).projection;
+ assert.deepEqual(base,full.projection);
+ const request={format:1,cursor:await gpsCursor(base)};
+ const delta=await packLive(next,request);
+ assert.equal(delta.projection.search.segments[0].length,5);
+ assert.deepEqual(await restoreLive(roundTrip(delta),base),next);
+ const bytes=v=>Buffer.byteLength(JSON.stringify(v));
+ console.log('Live JSON bytes',bytes(full),bytes(compact),bytes(delta));
+ assert.ok(bytes(delta)<bytes(next)/50);
+ const hidden=liveSample(0);hidden.projection.search=hidden.projection.map.gpsSearch=null;
+ assert.deepEqual(await restoreLive(roundTrip(await packLive(hidden,request)),base),hidden);
+});
+test('Live · un delta altéré déclenche une seule relecture complète',async()=>{
+ let now=0,n=0;
+ const c=module.createFriendLiveClient({clock:()=>now,call:async body=>{
+  const result=await packLive(liveSample(++n===1?40:45),body.liveTracks);
+  if(n===2)result.liveTracks.delta.search='invalid';
+  if(n===3)assert.equal(body.liveTracks,undefined);
+  return result;
+ }});
+ await c.open('s');now=5000;await c.tick();
+ assert.equal(n,3);assert.deepEqual(c.view().projection,liveSample(45).projection);
+});
+test('Live HTTP · le serveur revérifie les droits à chaque lecture compacte',async()=>{
+ const {createCoachingHandler}=await import('../src/server/coaching-http.mjs');
+ const id=crypto.randomUUID(),uid=crypto.randomUUID();
+ let allowed=true;
+ const state={session:{mode:'normal',control:{departures:[]}},members:[],search:{phase:'SEARCH_RUNNING',gpsSearch:liveSample(45).projection.search}};
+ const admin={
+  from(){return {select(){return this},eq(){return this},async maybeSingle(){return {data:{id:uid,enabled:true}}}}},
+  async rpc(name,args){assert.equal(name,'community_live_sessions');assert.equal(args.p_actor,uid);return {data:allowed?[{id,owner_id:crypto.randomUUID(),state}]:[]}}
+ };
+ const authClient={auth:{getUser:async()=>({data:{user:{id:uid,app_metadata:{admin_role:'owner_admin'}}}})}};
+ const handle=createCoachingHandler({admin,authClient,socialLiveEnabled:true});
+ const read=cursor=>handle(new Request('https://example.test',{method:'POST',headers:{authorization:'Bearer test'},body:JSON.stringify({operation:'community-live-read',sessionId:id,liveTracks:{format:1,cursor}})}));
+ const first=await (await read()).json();
+ assert.equal(first.liveTracks.format,1);
+ const cursor=await gpsCursor((await restoreLive(first)).projection);
+ assert.equal((await (await read(cursor)).json()).projection.search.segments[0].length,0);
+ allowed=false;
+ const denied=await read(cursor);
+ assert.equal(denied.status,403);assert.equal((await denied.json()).projection,undefined);
+});
