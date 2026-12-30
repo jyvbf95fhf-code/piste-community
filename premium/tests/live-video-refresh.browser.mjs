@@ -114,7 +114,7 @@ try{
  assert.equal(coaching.marker,true);
  assert.match(coaching.metrics,/215 m/);
  for(const [suffix,control,joins] of [
-  ['live','Ouvrir la vidéo · caméra en direct',[['join','viewer','session']]],
+  ['live',null,[['join','viewer','session']]],
   ['race','Activer la caméra',[['join','camera',undefined],['join','viewer','session']]]
  ]){
   const sessionId='coach-watch-'+suffix;
@@ -124,7 +124,7 @@ try{
    root.innerHTML=coachingVideoSlot(id,'viewer','coaching',id,'coach');
    syncCoachingVideo(document,options);
   },sessionId);
-  await page.getByRole('button',{name:control,exact:true}).click();
+  if(control)await page.getByRole('button',{name:control,exact:true}).click();
   await page.getByText('Vidéo en direct',{exact:true}).waitFor();
   await page.locator('[data-video-surface=coach] video').waitFor();
   assert.deepEqual(coachCalls.filter(call=>call[0]===sessionId&&call[1]==='join').map(call=>call.slice(1)),joins);

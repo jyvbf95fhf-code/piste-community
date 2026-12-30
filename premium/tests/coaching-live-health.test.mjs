@@ -53,3 +53,22 @@ test('Live · réception du dernier point visible, sans envoi dédié ni report 
  time+=30000;await viewer.tick();await viewer.open('b');
  assert.equal(bodies.length,5);assert.equal(bodies[4].liveSample,undefined);
 });
+
+test('Coaching HTTP et SQL · trois lots envoyés deux fois préservent les six positions dans le bon ordre',async t=>{
+ const {db,call}=await coachingInboxFixture({gpsMetricsEnabled:true});
+ t.after(()=>db.close());
+ await db.exec(await readFile(new URL('../supabase/migrations/20261230152500_coaching_live_health.sql',import.meta.url),'utf8'));
+ const sessionId=crypto.randomUUID(),at=Date.now()-40000;
+ const fix=i=>({timestamp:at+i*1500,capturedAt:at+i*1500,coords:{latitude:48+i*.0001,longitude:7,accuracy:4},segmentId:'one',sequence:i});
+ let result=await call(gmail,{operation:'create',sessionId,commandId:crypto.randomUUID(),payload:{role:'driver',dogName:'Test',mode:'normal',scenario:'self_trace',traceType:'direct'}});
+ async function send(type,payload){
+  const body={operation:'command',sessionId,commandId:crypto.randomUUID(),expectedVersion:result.projection.version,type,payload};
+  result=await call(gmail,body);
+  assert.equal((await call(gmail,body)).acknowledgedVersion,result.acknowledgedVersion);
+ }
+ await send('start-pose',{fix:fix(0),segmentId:'one'});
+ for(let i=1;i<=6;i+=2)await send('gps-batch',{kind:'pose',points:[fix(i),fix(i+1)]});
+ const {rows:[row]}=await db.query("select state#>'{tracer,gpsPose,segments}' segments,(select count(*) from coaching_remote_points) n from coaching_remote_sessions");
+ assert.equal(row.n,6);
+ assert.deepEqual(row.segments.flat().map(p=>p.timestamp),[1,2,3,4,5,6].map(i=>fix(i).timestamp));
+});

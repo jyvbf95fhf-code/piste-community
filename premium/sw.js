@@ -1,5 +1,5 @@
 /* Static shell only. Never cache account API responses, GPS, reports or tokens. */
-const CACHE='piste-v2-static-272e7eeec1bc45de';
+const CACHE='piste-v2-static-be1cd8d15c6cafef';
 const RELEASE={id:'v2-gps-20261230',items:[
  'Mettez à jour tous vos appareils entre deux séances. Terminez votre pistage avant toute mise à jour.',
  'Coaching · envoi GPS allégé et reprise de la carte Live après une coupure réseau.',
