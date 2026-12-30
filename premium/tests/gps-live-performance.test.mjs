@@ -199,3 +199,21 @@ test('Serveur indisponible · limiter les lectures automatiques et préserver la
  assert.ok(remote.pollDelay()<=5000);
  emit(105);await settle();assert.equal(requests,5);
 });
+
+test('Réponse lente · laisser dix secondes après la réception côté traceur, sans retarder le conducteur',async t=>{
+ let now=100000;
+ t.mock.method(Date,'now',()=>now);
+ for(const role of ['traceur','driver']){
+  const client={auth:{getSession:async()=>({data:{session:{user:{id:'u'}}}})}};
+  let calls=0;
+  const remote=createCoachingRemoteTransport({client,sessionId:'s',request:async()=>{
+   if(!calls++)now+=12000;
+   return Response.json({projection:{id:'s',phase:'SEARCH_RUNNING',role,version:calls}});
+  }});
+  await remote.getProjection();
+  assert.equal(remote.pollDelay(),role==='traceur'?10000:0);
+  await remote.getProjection();assert.equal(calls,2);
+  now+=31000;assert.equal(remote.pollDelay(),0);
+  remote.disconnect();
+ }
+});
