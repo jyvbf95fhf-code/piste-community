@@ -248,3 +248,37 @@ function prepare(assistance){
  assert.throws(()=>command('driver','start-search',{assistance:choice}));
  assert.deepEqual(command('driver','start-search').assistance,defaults);
 });
+
+test('Un nouvel appui au départ réarme le lecteur après un refus',async()=>{
+ const p=driverSignal();let calls=0;
+ globalThis.Audio=class {pause(){}async play(){if(++calls===1)throw new DOMException('refus','NotAllowedError')}};
+ const a=createAssistAudio();
+ try{
+  a.update({...p,phase:'SEARCH_READY'});a.prepare();await Promise.resolve();
+  assert.match(a.status().message,/bloqué/);
+  a.prepare();await Promise.resolve();assert.equal(a.status(),null);
+  a.update(p);await Promise.resolve();assert.equal(calls,3);
+ }finally{a.close();delete globalThis.Audio}
+});
+test('Message visuel conducteur seulement, sans rediffuser un signal périmé',async()=>{
+ const p=driverSignal();let count=0;
+ globalThis.Audio=class {pause(){}async play(){count++}};
+ const a=createAssistAudio();
+ try{
+  a.update(p);await Promise.resolve();assert.equal(a.visual().message,'Hors zone');
+  a.update({...p,role:'coach'});assert.equal(a.visual(),null);
+  a.update({...p,assistSignal:{type:'back',time:Date.now()-20000}});assert.equal(a.visual(),null);
+  a.update({...p,trackingState:'paused'});assert.equal(a.visual(),null);
+  assert.equal(count,1);
+ }finally{a.close();delete globalThis.Audio}
+});
+test('Une position en retard suspend le retour visuel sans fausse sortie',()=>{
+ const p=driverSignal();p.assistSignal=null;
+ const a=createAssistAudio();
+ try{
+  a.update({...p,search:{segments:[[{timestamp:Date.now()-15000}]]}});
+  assert.match(a.visual().message,/en retard/);
+  a.update({...p,search:{segments:[[{timestamp:Date.now()}]]}});
+  assert.equal(a.visual(),null);
+ }finally{a.close()}
+});

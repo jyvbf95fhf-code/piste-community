@@ -96,13 +96,20 @@ export function createAssistAudio(onState=()=>{}){
  // Start the same media element in the driver's tap, before any network call.
  function prepare(){
   arm();
-  if(player||!current)return;
+  if(!current||player&&!blocked)return;
+  stop();
   try{
-   const url=URL.createObjectURL(alertClip(false,'silent'));
+   const url=urls.get('silence')||URL.createObjectURL(alertClip(false,'silent'));
    urls.set('silence',url);
-   player=new Audio();player.preload='auto';player.src=url;
+   player??=new Audio();player.onerror=null;player.preload='auto';player.src=url;
    const id=++serial;
-   Promise.resolve(player.play()).catch(()=>{if(serial===id){blocked=true;notify();}});
+   const failed=()=>{if(serial===id){++serial;clearTimeout(watchdog);blocked=true;notify();}};
+   watchdog=setTimeout(failed,4000);
+   Promise.resolve(player.play()).then(()=>{
+    if(serial!==id)return;
+    clearTimeout(watchdog);blocked=false;notify();
+    if(fresh(current))update(current);
+   },failed);
   }catch{blocked=true;notify();}
  }
  function stop(){
@@ -181,7 +188,19 @@ export function createAssistAudio(onState=()=>{}){
   if(suspended)return {message:'Assistance suspendue · '+suspended};
   return fallback?{message:'Voix indisponible · Carillon de secours'}:null;
  }
- return {arm,prepare,play,update,status,retry,close(){
+ function visual(){
+  const info=status();
+  if(info?.button||!current||current.phase!=='SEARCH_RUNNING'||current.trackingState!=='active')return info;
+  if(fresh(current)){
+   const message=current.assistSignal.type==='back'?'Retour dans la zone':'Hors zone';
+   return {message:message+(fallback?' · Carillon de secours':'')};
+  }
+  if(info)return info;
+  const last=current.search?.segments?.at(-1)?.at(-1)?.timestamp;
+  if(Number.isFinite(last)&&Date.now()-last>10000)return {message:'Assistance en retard · Position non confirmée'};
+  return null;
+ }
+ return {arm,prepare,play,update,status,visual,retry,close(){
   current=null;owner='';blocked=false;latest='';
   stop();
   for(const url of urls.values())URL.revokeObjectURL(url);

@@ -55,7 +55,13 @@ function syncAssistStatus(){
  const host=root.querySelector('.shared-terrain')||root.querySelector('[data-remote-session-id]');
  if(!host)return;
  let box=host.querySelector('[data-assist-live]');
- const info=audioAssist.status();
+ const info=audioAssist.visual();
+ if(p?.role==='driver'&&p.assistance&&p.phase==='SEARCH_RUNNING'&&p.trackingState==='active'){
+  const now=Date.now();
+  const expiries=[p.assistSignal?.time,p.search?.segments?.at(-1)?.at(-1)?.timestamp]
+   .filter(t=>Number.isFinite(t)&&Math.abs(now-t)<=10000);
+  if(expiries.length)assistTimer=setTimeout(syncAssistStatus,Math.min(...expiries)+10001-now);
+ }
  if(!info||!p?.assistance||p.role!=='driver'||sharedSheet){box?.remove();return;}
  if(!box){
   box=document.createElement('aside');box.dataset.assistLive='';
@@ -67,8 +73,7 @@ function syncAssistStatus(){
  button.hidden=!info.button;
  if(info.button){
   button.textContent=info.button;
-  if(p.assistSignal&&Math.abs(Date.now()-p.assistSignal.time)<=10000)
-   assistTimer=setTimeout(syncAssistStatus,Math.max(1,p.assistSignal.time+10001-Date.now()));
+
  }
 }
 let wizard=null,teamCatalogue=null,teamRefresh=null,sharedSheet=null,sharedDebriefTab=initialTab;
