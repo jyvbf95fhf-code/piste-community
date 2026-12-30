@@ -13,3 +13,18 @@ test('manual correction redraws the estimated corridor and returning to auto res
 test('historical replay uses only an archived estimate and never fetches current weather',async()=>{let calls=0;const f=setup({fetchWeather:async()=>{calls++;throw Error('must not fetch')}});f.root.dataset.gpsCorridorReview='true';f.root.dataset.gpsCorridorHistory=JSON.stringify([{weather:{source:'Open-Meteo',provenance:'estimated',capturedAt:now-600000,observedAt:now-600000,fetchedAt:now-600000,wind_speed_kmh:5,wind_direction_deg:270}}]);await f.c.update();assert.equal(calls,0);assert.equal(f.drawn.length,2);assert.match(f.status.textContent,/historique estimé/);f.root.dataset.gpsCorridorAllowed='false';await f.c.update();assert.equal(f.drawn.length,0);f.c.dispose();});
 test('hiding an available historical corridor never labels its archived weather unavailable',async()=>{const f=setup();try{f.root.dataset.gpsCorridorReview='true';f.root.dataset.gpsCorridorHistory=JSON.stringify([{weather:{...weather,source:'Open-Meteo',provenance:'estimated',capturedAt:now-600000,observedAt:now-600000}}]);await f.c.update();f.c.setEnabled(false);assert.equal(f.drawn.length,0);assert.match(f.status.textContent,/historique masqué/);assert.equal(f.toggle.disabled,false);assert.equal(f.toggle.textContent,'Afficher le couloir');f.c.setEnabled(true);assert.equal(f.drawn.length,2);}finally{f.c.dispose();}});
 test('archived weather without wind keeps historical toggle disabled after mounting',async()=>{const f=setup();try{f.root.dataset.gpsCorridorReview='true';f.root.dataset.gpsCorridorHistory=JSON.stringify([{weather:{source:'Open-Meteo',provenance:'estimated',capturedAt:now-600000,observedAt:now-600000,temperature_c:15}}]);await f.c.update();assert.equal(f.drawn.length,0);assert.equal(f.toggle.disabled,true);assert.match(f.status.textContent,/vent exploitable/);}finally{f.c.dispose();}});
+test('Traceur · fond discret, masquage immédiat, aucune réapparition sur mise à jour',async()=>{
+ const f=setup();
+ try{
+  await f.c.update();
+  assert.equal(f.drawn.length,2);
+  assert.ok(f.drawn.every(({style})=>style.stroke===false&&style.fillOpacity>0&&style.fillOpacity<=.1));
+  const picker={open:true};
+  const button={closest:q=>q==='.gps-corridor-picker'?picker:null};
+  const click=()=>f.events.click({target:{closest:q=>q==='[data-corridor-toggle]'?button:null}});
+  click();assert.equal(picker.open,false);assert.equal(f.drawn.length,0);
+  await f.c.update();assert.equal(f.drawn.length,0);
+  assert.equal(f.toggle.textContent,'Afficher le couloir');
+  picker.open=true;click();assert.equal(f.drawn.length,2);
+ }finally{f.c.dispose();}
+});

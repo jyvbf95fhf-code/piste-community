@@ -34,7 +34,7 @@ export function createGpsCorridorController({root,map,L,getSource,weatherService
   const result=historicalReview()?buildGpsCorridor({pose:source,terrain,weather:archived,allowed:allowed(),enabled,now:Number.isFinite(reviewAt)?reviewAt+1000:clock()}):ageMissing&&!recorded&&allowed()&&enabled?{state:'age-unavailable',features:[],weather:null,confidence:null}:buildGpsCorridor({pose:source,terrain,weather:liveWeather,allowed:allowed(),enabled,now:recorded&&!manual?reviewAt+1000:clock(),referenceAt:ops?referenceAt:null});layer.clearLayers();
   panel?.update(source,coaching()&&result.state==='available');
   if(result.state==='available')for(const feature of result.features){
-   for(const [boundary,opacity] of [['outerBoundary',.09],['innerBoundary',.18]])L.polygon(feature[boundary].map(p=>[p.lat,p.lon]),{...(pane?{pane}:{}),color:'#bca7ef',weight:1,opacity:.45,fillColor:'#bca7ef',fillRule:'nonzero',fillOpacity:opacity,interactive:false}).addTo(layer);
+   for(const [boundary,opacity] of [['outerBoundary',.045],['innerBoundary',.09]])L.polygon(feature[boundary].map(p=>[p.lat,p.lon]),{...(pane?{pane}:{}),stroke:false,fillColor:'#bca7ef',fillRule:'nonzero',fillOpacity:opacity,interactive:false}).addTo(layer);
   }
   const historicalAvailable=historicalReview()&&buildGpsCorridor({pose:source,weather:archived,allowed:allowed(),enabled:true,now:Number.isFinite(reviewAt)?reviewAt+1000:clock()}).state==='available';
   const toggle=root.querySelector?.('[data-corridor-toggle]');if(toggle){toggle.disabled=!allowed()||historicalReview()&&!historicalAvailable;toggle.setAttribute('aria-pressed',String(enabled&&result.state==='available'));toggle.textContent=historicalReview()&&!historicalAvailable?'Météo historique indisponible':enabled?'Masquer le couloir':'Afficher le couloir';}
@@ -53,7 +53,7 @@ export function createGpsCorridorController({root,map,L,getSource,weatherService
  }
  async function update(){
   if(!alive())return;
-  const displayed=paint();const source=getSource(),segments=allowed()?corridorPoseSegments(source,clock()):[];
+  const displayed=paint();if(!enabled)return;const source=getSource(),segments=allowed()?corridorPoseSegments(source,clock()):[];
   if(historicalReview()||!automaticAuthorized||!allowed()||!enabled||manual||!segments.length||busy||root.dataset.gpsCorridorGuestSource&&displayed?.state==='available'&&!automatic)return;
   busy=true;const ticket=++generation;if(!automatic)text('Récupération de la météo…');
   try{const weather=await weatherService.get({latitude:segments[0][0].lat,longitude:segments[0][0].lon});if(alive()&&ticket===generation&&allowed()){automatic=weather;
@@ -64,7 +64,17 @@ export function createGpsCorridorController({root,map,L,getSource,weatherService
  function setEnabled(value){if(!allowed())return;enabled=!!value;save();paint();if(enabled)void update();}
  function correct(patch){if(historicalReview()||!alive()||!allowed())throw Error('Correction non autorisée dans cette vue.');manual=applyWeatherCorrection(manual||automatic,patch,clock());save();paint();}
  async function useAutomatic(){if(!allowed()||historicalReview())return;manual=null;save();paint();await update();}
- const click=event=>{if(event.target.closest?.('[data-corridor-toggle]'))setEnabled(!enabled);else if(event.target.closest?.('[data-corridor-auto]'))void useAutomatic();};
+ const click=event=>{
+  const button=event.target.closest?.('[data-corridor-toggle]');
+  if(button&&!button.disabled&&allowed()){
+   setEnabled(!enabled);
+   const picker=button.closest?.('.gps-corridor-picker');
+   if(picker){
+    picker.open=false;
+    picker.querySelector?.('[data-corridor-summary]')?.focus?.({preventScroll:true});
+   }
+  }else if(event.target.closest?.('[data-corridor-auto]'))void useAutomatic();
+ };
  const submit=event=>{const f=event.target.closest?.('[data-corridor-form]');if(!f)return;event.preventDefault();try{const patch=Object.fromEntries([...f.querySelectorAll('[data-corridor-field]')].map(input=>[input.name,input.value]));correct(patch);}catch(error){text(error.message);}};
  root.addEventListener?.('click',click);root.addEventListener?.('submit',submit);
  const timer=schedule(()=>{void update();},60000);

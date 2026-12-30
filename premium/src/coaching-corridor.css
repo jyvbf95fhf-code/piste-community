@@ -25,3 +25,22 @@
 .corridor-terrain[hidden],.corridor-terrain [hidden]{display:none!important}
 .coaching-scent-review .remote-scent-controls .corridor-terrain{flex:1 0 100%;box-sizing:border-box}
 .coaching-scent-review .remote-scent-controls .corridor-terrain button{white-space:normal}
+
+/* Let the wind control and its picker sit above the action row, keeping Leaflet under the HUD. */
+.shared-terrain[data-gps-live]>.gps-map-stage:has(.gps-corridor-picker){z-index:auto}
+.shared-terrain[data-gps-live]>.gps-map-stage:has(.gps-corridor-picker)>.gps-map{isolation:isolate;z-index:0}
+.shared-terrain[data-gps-live]>.gps-map-stage:has(.gps-corridor-picker)::after{z-index:1}
+.shared-terrain[data-gps-live]>.gps-map-stage>.gps-map-controls:has(.gps-corridor-picker){z-index:12}
+.shared-terrain[data-gps-live]>.gps-map-stage>.gps-map-controls>.gps-corridor-picker[open]>.gps-corridor-info{
+ position:fixed;inset:50% max(78px,env(safe-area-inset-right)) auto auto;
+ transform:translateY(-50%);width:min(288px,calc(100vw - 94px));max-height: min(58dvh,410px);
+ text-align:left;pointer-events:auto;
+}
+.shared-terrain[data-gps-live] .gps-corridor-info button[data-corridor-toggle]{
+ min-height:46px;color:#fff;background:#423b68;border-color:#c5b6ff;touch-action:manipulation;
+}
+@media (max-height: 480px) and (orientation: landscape){
+ .shared-terrain[data-gps-live]>.gps-map-stage>.gps-map-controls:has(.gps-corridor-picker){
+  top: max(10px,env(safe-area-inset-top));max-height:calc(100dvh - 24px);flex-wrap:wrap-reverse;
+ }
+}
