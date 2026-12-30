@@ -20,6 +20,8 @@ test('PostgreSQL isolé · reprise, lots, concurrence de versions, fin et lectur
  create table coaching_remote_invites(session_id uuid,token_hash text,consumed_by uuid,expires_at timestamptz);
  create table coaching_remote_batches(session_id uuid,actor_id uuid,batch_id uuid,kind text,primary key(session_id,batch_id));
  create table coaching_remote_points(session_id uuid,actor_id uuid,kind text,sequence bigint,segment_id text,point jsonb,primary key(session_id,kind,sequence));
+ create function community_live_sessions(uuid,uuid) returns jsonb language sql stable as $$
+ select case when $1='${actor}'::uuid then jsonb_build_array(jsonb_build_object('id',id,'state',state),jsonb_build_object('ended',true)) else '[]'::jsonb end from public.coaching_remote_sessions where id=$2 $$;
  insert into coaching_remote_users values ('${actor}',true);
  `);
  await db.exec(await sql('baseline'));await db.exec(await sql('journal'));
@@ -50,6 +52,9 @@ test('PostgreSQL isolé · reprise, lots, concurrence de versions, fin et lectur
   await commit(state.version,write,batch,cmd);await commit(state.version,write,batch,cmd);
   await assert.rejects(commit(state.version,write,batch),/version_conflict/);
   state=next;assert.deepEqual(await read(),state);assert.deepEqual(await wire(),state);
+  const live=async uid=>(await db.query('select community_live_expanded($1,$2) rows',[uid,id])).rows[0].rows;
+  assert.deepEqual(await live(actor),[{id,state},{ended:true}]);
+  assert.deepEqual(await live(crypto.randomUUID()),[]);
   if(i===9){
    const full=structuredClone(state);full.version++;full.label='pause';
    await commit(state.version,gpsWrite(state,full,null),null);state=full;
@@ -78,6 +83,9 @@ test('PostgreSQL isolé · reprise, lots, concurrence de versions, fin et lectur
  console.log('GPS_BENCH read_ms',direct,expanded,await measure(wire));
  assert.deepEqual(await wire(),state);
  assert.deepEqual(await read(),state);
+ await db.exec('begin;delete from coaching_gps_chunks where revision=(select max(revision) from coaching_gps_chunks)');
+ await assert.rejects(read(),/Journal GPS incomplet/);
+ await db.exec('rollback');
  await db.exec(await sql('rollback'));
  assert.deepEqual((await db.query('select state from coaching_remote_sessions')).rows[0].state,state);
  }finally{await db.close();}

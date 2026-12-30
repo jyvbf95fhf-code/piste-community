@@ -7,7 +7,7 @@ import {createPersonalDataRepository} from './personal-data-repository.mjs';
 import {serializeDataExport} from '../data-exports.mjs';
 const fail=(message,status=400)=>{throw Object.assign(Error(message),{status});};
 const serialize=input=>{try{return serializeDataExport(input);}catch(error){fail(error.message);}};
-export async function exportAccountData({admin,uid,capabilities,body,clock=Date.now}){
+export async function exportAccountData({admin,uid,capabilities,body,experimentalJournal=false,clock=Date.now}){
  if(!uid)fail('Connexion requise.',401);
  const {domain,format}=body;
  if(!['coaching','ops','science','jumolf','track','backup'].includes(domain)||!['json','csv','gpx'].includes(format)||domain==='backup'&&format!=='json')fail('Format d’export invalide.');
@@ -20,7 +20,7 @@ export async function exportAccountData({admin,uid,capabilities,body,clock=Date.
  }
  const shared=[];let cursor=null;
  if(domain!=='ops'&&domain!=='track')do{
-  let query=admin.from('coaching_remote_sessions').select('id,state').contains('state',{members:[{id:uid}]}).order('id',{ascending:true});if(cursor)query=query.gt('id',cursor);
+  let query=admin.from(experimentalJournal?'coaching_expanded':'coaching_remote_sessions').select('id,state').contains('state',{members:[{id:uid}]}).order('id',{ascending:true});if(cursor)query=query.gt('id',cursor);
   const result=await query.limit(51);if(result.error)fail('Lecture des sessions impossible.',503);const rows=result.data||[];
   for(const row of rows.slice(0,50))shared.push(projectRemoteSession(row.state,uid,clock()));cursor=rows.length>50?rows[49].id:null;if(shared.length>5000)fail('Trop de sessions pour cet export.',413);
  }while(cursor);

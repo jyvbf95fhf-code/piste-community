@@ -31,10 +31,12 @@ export default async function handler(req,res){
    }catch{if(body.kind==='camera')return res.status(503).json({error:'Vérification caméra indisponible.'});}
   }
   if(body.kind==='camera'&&!isVideoPilotPublisher(pilot,id))return res.status(403).json({error:'Diffusion vidéo non autorisée.',code:'publisher-unavailable'});
+  const compact=body.sessionType!=='ops'&&process.env.PISTE_VIDEO_CONTEXT==='1';
   const premium=await fetch(COACHING_REMOTE.endpoint,{method:'POST',headers,
-   body:JSON.stringify({operation:'authorize-feature',feature:'premium'}),signal:AbortSignal.timeout(6000)});
+   body:JSON.stringify(compact?{operation:'video-context',sessionId:body.sessionId,live:body.kind==='viewer'&&body.surface!=='session'}:{operation:'authorize-feature',feature:'premium'}),signal:AbortSignal.timeout(6000)});
   if(premium.status===403)return res.status(403).json({error:'Un accès Premium actif est nécessaire pour la vidéo en direct.'});
-  if(!premium.ok||(await premium.json()).authorized!==true)return res.status(503).json({error:'Vérification Premium indisponible.'});
+  const context=premium.ok?await premium.json():null;
+  if(context?.authorized!==true||(compact&&context.uid!==id))return res.status(503).json({error:'Vérification Premium indisponible.'});
   const validateConnectedCamera=async(sessionType,generation)=>{
    if(body.kind!=='camera'||body.action!=='check'||body.connected!==true)return;
    const secret=process.env.SUPABASE_V2_SERVICE_ROLE_KEY;
@@ -67,16 +69,21 @@ export default async function handler(req,res){
    }
    return res.json(body.action==='check'?{available:true}:{url:pilot.url,token:videoPilotToken(pilot,{...body,identity:id,generation:head.generation})});
   }
+  let member,projection;
+  if(compact){
+   ({member,projection}=context);
+  }else{
   const readCoaching=operation=>fetch(COACHING_REMOTE.endpoint,{method:'POST',headers,
    body:JSON.stringify({operation,sessionId:body.sessionId}),signal:AbortSignal.timeout(8000)});
   const session=await readCoaching('read');
   if(!session.ok&&session.status!==403)return res.status(503).json({error:'Accès vidéo indisponible.'});
-  const member=session.ok?(await session.json()).projection:null;
-  let projection=member;
+  member=session.ok?(await session.json()).projection:null;
+  projection=member;
   if(body.kind==='viewer'&&body.surface!=='session'){
    const live=await readCoaching('community-live-read');
    if(!live.ok)return res.status(live.status>=500?503:403).json({error:'Accès vidéo indisponible.'});
    ({projection}=await live.json());
+  }
   }
   if(!videoPilotAccess(pilot,id,{...body,projection,member}))return res.status(403).json({error:'Vidéo non autorisée pour cette séance.'});
   await validateConnectedCamera('coaching');

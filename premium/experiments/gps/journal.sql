@@ -24,6 +24,11 @@ begin
  loop
   result:=jsonb_set(result,case when part.role='tracer' then '{tracer,gpsPose,segments}'::text[] else '{search,gpsSearch,segments}'::text[] end,part.segments);
  end loop;
+ if (doc#>>'{_gpsChunks,tracer}')::bigint is distinct from
+  (select count(*) from jsonb_array_elements(result#>'{tracer,gpsPose,segments}') a cross join lateral jsonb_array_elements(a.value))
+ or (doc#>>'{_gpsChunks,search}')::bigint is distinct from
+  (select count(*) from jsonb_array_elements(result#>'{search,gpsSearch,segments}') a cross join lateral jsonb_array_elements(a.value))
+ then raise exception 'Journal GPS incomplet'; end if;
  return result;
 end $$;
 create view public.coaching_wire with (security_invoker=true) as
@@ -40,6 +45,17 @@ create view public.coaching_expanded with (security_invoker=true) as
  select id,owner_id,version,updated_at,public.coaching_expand(id,state) state from public.coaching_remote_sessions;
 revoke all on public.coaching_expanded from public,anon,authenticated;
 grant select on public.coaching_expanded to service_role;
+
+-- Use the authorized result in the same snapshot. Preserve order and ended markers.
+create function public.community_live_expanded(p_actor uuid,p_session_id uuid default null)
+returns jsonb language sql stable set search_path='' as $$
+ select coalesce(jsonb_agg(case when item->'state' ? '_gpsChunks' then
+ jsonb_set(item,'{state}',public.coaching_expand((item->>'id')::uuid,item->'state'))
+ else item end order by n),'[]'::jsonb)
+ from jsonb_array_elements(public.community_live_sessions(p_actor,p_session_id)) with ordinality t(item,n)
+$$;
+revoke all on function public.community_live_expanded(uuid,uuid) from public,anon,authenticated;
+grant execute on function public.community_live_expanded(uuid,uuid) to service_role;
 
 create function public.coaching_commit_delta(p_session_id uuid,p_actor_id uuid,p_command_id uuid,p_fingerprint text,p_expected bigint,p_state jsonb,p_invite text,p_batch jsonb,p_delta jsonb)
 returns bigint language plpgsql set search_path='' as $$

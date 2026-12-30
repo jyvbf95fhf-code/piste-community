@@ -94,14 +94,42 @@ export function createCoachingHandler({admin,authClient,experimentalJournal=fals
  if(body.operation==='prepared-share-create')return respond(await sharing.create(uid,body));
  if(body.operation==='prepared-share-list')return respond(await sharing.list(uid,body.sourceId));
  if(body.operation==='prepared-share-revoke')return respond(await sharing.revoke(uid,body.id));
- const codeEntitlement=giftCodesEnabled&&['profile','authorize-feature','export-data','admin-snapshot'].includes(body.operation)?await loadPremiumCodeEntitlement(admin,uid):null;
+ const codeEntitlement=giftCodesEnabled&&['profile','authorize-feature','video-context','export-data','admin-snapshot'].includes(body.operation)?await loadPremiumCodeEntitlement(admin,uid):null;
  const capabilities=projectVerifiedCapabilities(result.data.user,profile,clock(),codeEntitlement);
  if(body.operation==='premium-code-redeem'){
   if(!giftCodesEnabled)error('Les codes cadeaux sont en attente d’activation serveur.',503);
   const redeemed=await redeemPremiumCode(admin,uid,body.code);
   return respond({ok:true,...projectVerifiedCapabilities(result.data.user,profile,clock(),redeemed.entitlement)});
  }
- if(body.operation==='export-data')return respond(await exportAccountData({admin,uid,capabilities,body,clock}));
+ if(body.operation==='export-data')return respond(await exportAccountData({admin,uid,capabilities,body,clock,experimentalJournal}));
+ // Recheck identity, membership and premium on every call. Never return geometry.
+ if(body.operation==='video-context'){
+  if(!capabilities.permissions.premium)error('Accès Premium requis.',403);
+  const id=body.sessionId;
+  if(!uuid(id))error('Identifiant de session invalide.');
+  const live=body.live===true;
+  let state;
+  if(live){
+   if(!socialLiveEnabled)error('Live indisponible.',503);
+   const result=await admin.rpc('community_live_sessions',{p_actor:uid,p_session_id:id});
+   if(result.error)error('Live inaccessible.',result.error.code==='42501'?403:503);
+   state=result.data?.find(row=>row.id===id&&!row.ended&&row.status!=='ended')?.state;
+  }else{
+   const result=await admin.from('coaching_remote_sessions')
+    .select('members:state->members,mode:state->session->>mode,departures:state->session->control->departures,phase:state->search->>phase,liveEndedAt:state->liveEndedAt')
+    .eq('id',id).maybeSingle();
+   if(result.error)error('Lecture indisponible.',503);
+   const r=result.data;
+   if(r)state={members:r.members,session:{mode:r.mode,control:{departures:r.departures}},search:{phase:r.phase},liveEndedAt:r.liveEndedAt};
+  }
+  const who=state?.members?.find(m=>m.id===uid);
+  if(!state||!Array.isArray(state.members)||(!live&&!who)||state.liveEndedAt!=null||
+    state.search?.phase!=='SEARCH_RUNNING'||state.session?.control?.departures?.some(d=>d.participantId===uid))
+   error('Vidéo inaccessible.',403);
+  const base={id,mode:state.session.mode,phase:state.search.phase};
+  const member=who?{...base,role:who.role}:null;
+  return respond({authorized:true,uid,member,projection:live?{...base,role:'observer',readOnly:true}:member});
+ }
  if(body.operation==='authorize-feature'){
   const allowed={premium:capabilities.permissions.premium,science:capabilities.permissions.research,jumolf:capabilities.jumolf_entitlement.entitlement!=='none',smart_routing:capabilities.permissions.premium,live_ops_advanced:capabilities.permissions.premium,coaching_advanced:capabilities.permissions.premium,analytics_advanced:capabilities.permissions.premium,export_advanced:capabilities.permissions.premium}[body.feature];
   if(!allowed)error('Accès non autorisé.',403);return respond({authorized:true,...capabilities});
@@ -180,7 +208,7 @@ export function createCoachingHandler({admin,authClient,experimentalJournal=fals
  if(['community-live-list','community-live-read','community-member-search'].includes(body.operation)){
   if(!socialLiveEnabled)error('Live social en attente d’activation serveur.',503);
   if(body.operation==='community-member-search')return respond(await friendships.search(uid,body.query));
-  const live=createCommunityLiveService(admin);
+  const live=createCommunityLiveService(admin,experimentalJournal);
   if(body.operation==='community-live-list')return respond(await live.list(uid));
   if(!uuid(body.sessionId))error('Identifiant de session invalide.');
   return respond(await live.read(uid,body.sessionId));
