@@ -1,3 +1,4 @@
+import {gpsWrite} from './coaching-journal.mjs';
 import {adminHub} from './admin-hub.mjs';
 import {packGps} from '../coaching-gps-delta.mjs';
 import {notifyTeamMessage} from './team-message-push.mjs';
@@ -25,7 +26,7 @@ const hash=async text=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',n
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(x);
 function error(message,status=400){throw Object.assign(Error(message),{status});}
 const assertResult=result=>{if(result.error){const code=result.error.code;error(['40001','PT409'].includes(code)?'Session mise à jour ailleurs : actualisez puis réessayez.':code==='42501'?'Accès refusé.':'Commande refusée.',['40001','PT409'].includes(code)?409:code==='42501'?403:400);}return result.data;};
-async function contactDogMileage(admin,ownerId,dogs,now){
+async function contactDogMileage(admin,ownerId,dogs,now,experimentalJournal){
  const repository=createPersonalDataRepository(admin,ownerId);
  const readRecords=async kind=>{
   const records=[];
@@ -41,7 +42,7 @@ async function contactDogMileage(admin,ownerId,dogs,now){
   const sessions=[];
   let cursor=null;
   do{
-   let query=admin.from('coaching_remote_sessions').select('id,state')
+   let query=admin.from(experimentalJournal?'coaching_expanded':'coaching_remote_sessions').select('id,state')
     .contains('state',{members:[{id:ownerId}]}).order('id').limit(50);
    if(cursor)query=query.gt('id',cursor);
    const rows=assertResult(await query)||[];
@@ -60,7 +61,7 @@ async function contactDogMileage(admin,ownerId,dogs,now){
  });
  return dogMileageTotals(dogs,sources);
 }
-export function createCoachingHandler({admin,authClient,clock=Date.now,giftCodesEnabled=false,accountDeletionEnabled=false,teamContactsProvider=null,friendshipsEnabled=false,socialLiveEnabled=false,coachingInboxEnabled=false,pushDelivery=null,liveStartPushEnabled=false,background=work=>{void work.catch(()=>{});}}={}){
+export function createCoachingHandler({admin,authClient,experimentalJournal=false,clock=Date.now,giftCodesEnabled=false,accountDeletionEnabled=false,teamContactsProvider=null,friendshipsEnabled=false,socialLiveEnabled=false,coachingInboxEnabled=false,pushDelivery=null,liveStartPushEnabled=false,background=work=>{void work.catch(()=>{});}}={}){
  const friendships=createCommunityFriendshipService(admin,{socialLiveEnabled});
  const push=createWebPushService(admin,pushDelivery);
  const coachingStagePush=createCoachingStagePush({admin,push,delivery:pushDelivery});
@@ -169,7 +170,7 @@ export function createCoachingHandler({admin,authClient,clock=Date.now,giftCodes
     }
    }
    if(dogs.length){
-    const mileage=await contactDogMileage(admin,peer.id,dogs,clock());
+    const mileage=await contactDogMileage(admin,peer.id,dogs,clock(),experimentalJournal);
     for(const dog of dogs)dog.mileage=mileage[dog.id];
    }
    return respond({id:peer.id,displayName:peer.display_name,profilePhoto:peer.profile_photo??null,dogs});
@@ -185,9 +186,9 @@ export function createCoachingHandler({admin,authClient,clock=Date.now,giftCodes
   return respond(await live.read(uid,body.sessionId));
  }
  if(body.operation==='profile')return respond({assisted_blind_version:1,driver_assist_version:1,id:uid,name:profile.display_name,profilePhoto:profile.profile_photo??null,qa:profile.qa,...capabilities,coaching_invitations_version:coachingInboxEnabled?1:0,coaching_team_version:typeof teamContactsProvider==='function'?1:0});
- if(body.operation==='list'){const rows=assertResult(await admin.from('coaching_remote_sessions').select('id,state').contains('state',{members:[{id:uid}]}).order('updated_at',{ascending:false}).limit(30));return respond({sessions:rows.map(r=>projectRemoteSession(r.state,uid,clock()))});}
+ if(body.operation==='list'){const rows=assertResult(await admin.from(experimentalJournal?'coaching_expanded':'coaching_remote_sessions').select('id,state').contains('state',{members:[{id:uid}]}).order('updated_at',{ascending:false}).limit(30));return respond({sessions:rows.map(r=>projectRemoteSession(r.state,uid,clock()))});}
  const id=body.sessionId;if(!uuid(id))error('Identifiant de session invalide.');
- const load=async()=>assertResult(await admin.from('coaching_remote_sessions').select('state,version,owner_id').eq('id',id).maybeSingle());
+ const load=async()=>assertResult(await admin.from(experimentalJournal?'coaching_expanded':'coaching_remote_sessions').select('state,version,owner_id').eq('id',id).maybeSingle());
  let row=await load();
  // Only shrink geometry already visible to this authenticated member.
  const respondProjection=async value=>respond(
@@ -199,7 +200,7 @@ export function createCoachingHandler({admin,authClient,clock=Date.now,giftCodes
   if(row?.state.members.some(m=>m.id===uid&&m.role===body.role))return respond({projection:projectRemoteSession(row.state,uid,clock())});
   const invite=await inbox.find(row&&{...row,id},uid,body.role),state=structuredClone(row.state);
   joinRemoteSession(state,{id:uid,name:profile.display_name},invite.role);state.qa=state.qa||profile.qa;state.version++;
-  const accepted=assertResult(await admin.rpc('coaching_commit',{p_session_id:id,p_actor_id:uid,p_command_id:body.commandId,p_fingerprint:await hash(JSON.stringify({operation:body.operation,role:body.role})),p_expected:row.version,p_state:state,p_invite:invite.token_hash,p_batch:null}));
+  const accepted=assertResult(await admin.rpc(experimentalJournal?'coaching_commit_delta':'coaching_commit',{p_session_id:id,p_actor_id:uid,p_command_id:body.commandId,p_fingerprint:await hash(JSON.stringify({operation:body.operation,role:body.role})),p_expected:row.version,p_state:state,p_invite:invite.token_hash,p_batch:null,...(experimentalJournal?{p_delta:null}:{})}));
   row=await load();return respond({acknowledgedVersion:accepted,projection:projectRemoteSession(row.state,uid,clock())});
  }
  if(body.operation==='read'){if(!row)error('Session inaccessible.',403);return await respondProjection({projection:projectRemoteSession(row.state,uid,clock())});}
@@ -235,7 +236,7 @@ export function createCoachingHandler({admin,authClient,clock=Date.now,giftCodes
  else if(body.operation==='command'){if(!row)error('Session inaccessible.',403);({state,batch}=reduceRemoteCommand(row.state,{userId:uid,type:body.type,payload,now:clock()}));}
  else error('Opération inconnue.');
  if(body.operation==='command'&&(!Number.isSafeInteger(body.expectedVersion)||body.expectedVersion!==row.version))error('Session mise à jour ailleurs : actualisez puis réessayez.',409);
- const accepted=assertResult(await admin.rpc('coaching_commit',{p_session_id:id,p_actor_id:uid,p_command_id:body.commandId,p_fingerprint:fingerprint,p_expected:body.operation==='create'?-1:body.operation==='join'?row.version:body.expectedVersion,p_state:state,p_invite:inviteHash,p_batch:batch}));
+ const accepted=assertResult(await admin.rpc(experimentalJournal?'coaching_commit_delta':'coaching_commit',{p_session_id:id,p_actor_id:uid,p_command_id:body.commandId,p_fingerprint:fingerprint,p_expected:body.operation==='create'?-1:body.operation==='join'?row.version:body.expectedVersion,...(experimentalJournal?gpsWrite(row?.state,state,batch):{p_state:state}),p_invite:inviteHash,p_batch:batch}));
  notifyStage();
  notifyMessage();
  notifyFriendLive(state);

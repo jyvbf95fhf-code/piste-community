@@ -1,6 +1,8 @@
 #!/bin/sh
 set -eu
 node scripts/check-retry-safety.mjs
+if [ "${VERCEL_ENV:-}" = preview ]; then node --test experiments/gps/journal.test.mjs; fi
+if [ "${VERCEL:-}" = 1 ]; then rm -f experiments/gps/baseline.sql experiments/gps/journal.sql experiments/gps/journal.test.mjs; fi
 node --test \
   tests/admin-invite.test.mjs \
   tests/admin-camera.test.mjs \
