@@ -10,21 +10,7 @@ const seed=()=>({version:0,members:[{id:actor}],tracer:{gpsPose:{segments:[[poin
 test('PostgreSQL isolé · reprise, lots, concurrence de versions, fin et lecture historique',async()=>{
  const db=new PGlite();
  try{
- await db.exec(`
- create role anon;create role authenticated;create role service_role bypassrls;
- create schema realtime;
- create function realtime.send(jsonb,text,text,boolean) returns void language plpgsql as 'begin return; end';
- create table coaching_remote_users(id uuid primary key,enabled boolean);
- create table coaching_remote_sessions(id uuid primary key,owner_id uuid,version bigint,state jsonb,updated_at timestamptz);
- create table coaching_remote_commands(session_id uuid,command_id uuid,actor_id uuid,fingerprint text,accepted_version bigint,primary key(session_id,command_id));
- create table coaching_remote_invites(session_id uuid,token_hash text,consumed_by uuid,expires_at timestamptz);
- create table coaching_remote_batches(session_id uuid,actor_id uuid,batch_id uuid,kind text,primary key(session_id,batch_id));
- create table coaching_remote_points(session_id uuid,actor_id uuid,kind text,sequence bigint,segment_id text,point jsonb,primary key(session_id,kind,sequence));
- create function community_live_sessions(uuid,uuid) returns jsonb language sql stable as $$
- select case when $1='${actor}'::uuid then jsonb_build_array(jsonb_build_object('id',id,'state',state),jsonb_build_object('ended',true)) else '[]'::jsonb end from public.coaching_remote_sessions where id=$2 $$;
- insert into coaching_remote_users values ('${actor}',true);
- `);
- await db.exec(await sql('baseline'));await db.exec(await sql('journal'));
+ await initialize(db);
  const read=async()=> (await db.query('select state from coaching_expanded')).rows[0].state;
  const wire=async()=>unpackGps((await db.query('select state,chunks from coaching_wire where id=$1',[id])).rows[0]).state;
  const commit=(expected,write,batch,cmd=crypto.randomUUID(),uid=actor)=>db.query('select coaching_commit_delta($1,$2,$3,$4,$5,$6,$7,$8,$9)',[id,uid,cmd,cmd,expected,write.p_state,null,batch,write.p_delta]);
@@ -53,7 +39,7 @@ test('PostgreSQL isolé · reprise, lots, concurrence de versions, fin et lectur
   await assert.rejects(commit(state.version,write,batch),/version_conflict/);
   state=next;assert.deepEqual(await read(),state);assert.deepEqual(await wire(),state);
   const live=async uid=>(await db.query('select community_live_expanded($1,$2) rows',[uid,id])).rows[0].rows;
-  assert.deepEqual(await live(actor),[{id,state},{ended:true}]);
+  assert.deepEqual(await live(actor),[{id,state,owner_id:actor,version:state.version},{ended:true}]);
   assert.deepEqual(await live(crypto.randomUUID()),[]);
   if(i===9){
    const full=structuredClone(state);full.version++;full.label='pause';
@@ -146,4 +132,75 @@ test('Journal incomplet · refuser la lecture tronquée',()=>{
  const s=seed();const previous=seed();s.version=1;
  const {p_state}=gpsWrite(previous,s,{kind:'pose'});
  assert.throws(()=>unpackGps({state:p_state,chunks:null}),/incomplet/);
+});
+
+import {createCoachingHandler} from '../../src/server/coaching-http.mjs';
+async function initialize(db){
+ await db.exec(`
+ create role anon;create role authenticated;create role service_role bypassrls;
+ create schema realtime;
+ create function realtime.send(jsonb,text,text,boolean) returns void language plpgsql as 'begin return; end';
+ create table coaching_remote_users(id uuid primary key,enabled boolean);
+ create table coaching_remote_sessions(id uuid primary key,owner_id uuid,version bigint,state jsonb,updated_at timestamptz);
+ create table coaching_remote_commands(session_id uuid,command_id uuid,actor_id uuid,fingerprint text,accepted_version bigint,primary key(session_id,command_id));
+ create table coaching_remote_invites(session_id uuid,token_hash text,consumed_by uuid,expires_at timestamptz);
+ create table coaching_remote_batches(session_id uuid,actor_id uuid,batch_id uuid,kind text,primary key(session_id,batch_id));
+ create table coaching_remote_points(session_id uuid,actor_id uuid,kind text,sequence bigint,segment_id text,point jsonb,primary key(session_id,kind,sequence));
+ create function community_live_sessions(uuid,uuid) returns jsonb language sql stable as $$
+ select case when $1='${actor}'::uuid or $1=any(array(select id from public.coaching_remote_users where enabled)) then jsonb_build_array(jsonb_build_object('id',id,'state',state,'owner_id',owner_id,'version',version),jsonb_build_object('ended',true)) else '[]'::jsonb end from public.coaching_remote_sessions where id=$2 $$;
+ insert into coaching_remote_users values ('${actor}',true);
+ `);
+ await db.exec(await sql('baseline'));await db.exec(await sql('journal'));
+}
+test('Charge mixte · deux séances GPS, cartes Live et contrôles vidéo sur PostgreSQL isolé',async()=>{
+ const db=new PGlite();
+ try{
+  await initialize(db);
+  const viewers=Array.from({length:50},()=>crypto.randomUUID());
+  await db.query('insert into coaching_remote_users select unnest($1::uuid[]),true',[viewers]);
+  const sessions=[crypto.randomUUID(),crypto.randomUUID()];
+  const states=sessions.map(id=>({...seed(),session:{id,mode:'normal'}}));
+  for(const [i,id] of sessions.entries())await db.query('insert into coaching_remote_sessions values($1,$2,0,$3,now())',[id,actor,states[i]]);
+  let maps=0,checks=0;
+  const admin={
+   from(table){assert.equal(table,'coaching_remote_users');return {
+    select(){return this},eq(k,v){if(k==='id')this.uid=v;return this},
+    async maybeSingle(){return {data:(await db.query('select * from coaching_remote_users where id=$1 and enabled',[this.uid])).rows[0]}}
+   }},
+   async rpc(name,{p_actor,p_session_id}){
+    assert.ok(['community_live_sessions','community_live_expanded'].includes(name));
+    return {data:(await db.query('select public.'+name+'($1,$2) entries',[p_actor,p_session_id])).rows[0].entries};
+   }
+  };
+  const authClient={auth:{async getUser(id){return {data:{user:{id,app_metadata:{admin_role:'owner_admin'}}}}}}};
+  const handle=createCoachingHandler({admin,authClient,socialLiveEnabled:true,experimentalJournal:true});
+  async function request(uid,sessionId,operation){
+   const response=await handle(new Request('https://test.invalid',{method:'POST',headers:{authorization:'Bearer '+uid},body:JSON.stringify({operation,sessionId,live:true})}));
+   assert.equal(response.status,200);return response.json();
+  }
+  for(let tick=1;tick<=12;tick++){
+   await Promise.all(sessions.map(async(id,i)=>{
+    const state=states[i],next=structuredClone(state);next.version++;
+    const fixes=Array.from({length:5},(_,j)=>point(5*tick-4+j+i*1000));
+    next.search.gpsSearch.segments[0]??=[];next.search.gpsSearch.segments[0].push(...fixes);
+    const batch={kind:'search',points:fixes.map((p,j)=>({sequence:5*tick-4+j,segmentId:'leg1',timestamp:p.timestamp}))};
+    const write=gpsWrite(state,next,batch),cmd=crypto.randomUUID();
+    await db.query('select coaching_commit_delta($1,$2,$3,$4,$5,$6,null,$7,$8)',[id,actor,cmd,cmd,state.version,write.p_state,batch,write.p_delta]);
+    states[i]=next;
+   }));
+   await Promise.all(viewers.map(async(uid,i)=>{
+    const sessionId=sessions[i%2];
+    const {projection}=await request(uid,sessionId,'community-live-read');
+    assert.equal(projection.search.segments[0].length,tick*5);
+    assert.equal(projection.search.segments[0].at(-1).latitude,point(tick*5+(i%2)*1000).latitude);
+    maps++;
+    if(tick%4===0){
+     const result=await request(uid,sessionId,'video-context');
+     assert.equal(result.authorized,true);assert.ok(!JSON.stringify(result).includes('latitude'));checks++;
+    }
+   }));
+  }
+  assert.deepEqual([maps,checks],[600,150]);
+  assert.equal((await db.query('select count(*)::int n from coaching_remote_points')).rows[0].n,120);
+ }finally{await db.close()}
 });
