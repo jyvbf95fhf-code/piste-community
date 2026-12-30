@@ -54,3 +54,23 @@ export async function restoreGps(value,base){
  }
  return {...result,projection:p};
 }
+
+// Observer protocol. Only compact a freshly authorized projection whose map
+// explicitly shares its tracks. Old clients still receive the original shape.
+export async function packLive(value,request){
+ const p=value?.projection;
+ if(request?.format!==1||p?.role!=='observer'||!p.readOnly||!p.map||
+    p.map.gpsPose!==p.pose||p.map.gpsSearch!==p.search)return value;
+ const {gpsPose,gpsSearch,...map}=p.map;
+ const {gpsDelta,...packed}=await packGps({...value,projection:{...p,map}},request.cursor);
+ return {...packed,liveTracks:{format:1,delta:gpsDelta??null}};
+}
+export async function restoreLive(value,base){
+ if(!value||!Object.hasOwn(value,'liveTracks'))return value;
+ const {liveTracks,...body}=value;
+ if(liveTracks?.format!==1||body.projection?.role!=='observer'||!body.projection.readOnly||
+    !body.projection.map)throw Error('Carte Live incompatible.');
+ const result=liveTracks.delta===null?body:await restoreGps({...body,gpsDelta:liveTracks.delta},base);
+ const p=result.projection;
+ return {...result,projection:{...p,map:{...p.map,gpsPose:p.pose,gpsSearch:p.search}}};
+}

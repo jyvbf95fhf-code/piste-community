@@ -1,3 +1,4 @@
+import * as gps from './coaching-gps-delta.mjs';
 // Account-bound observer reads only; never joins a Coaching session or starts GPS.
 export function createFriendLiveClient({ownerId,call,storage,onChange=()=>{},clock=Date.now}={}){
  let disposed=false,inflight=null,last=0,sessions=[],projection=null,selected=null,error='',loading=false,revision=0;
@@ -15,7 +16,22 @@ export function createFriendLiveClient({ownerId,call,storage,onChange=()=>{},clo
   const started=clock();
   const task=(async()=>{
    try{
-    const result=await call({operation:'community-live-read',sessionId:id});
+    const base=projection,body={operation:'community-live-read',sessionId:id};
+    let cursor;
+    if(base?.role==='observer'&&gps.restoreLive){
+     try{cursor=await gps.gpsCursor(base);}catch{}
+     if(disposed||ticket!==revision||selected!==id)return;
+    }
+    let result=await call(gps.restoreLive?{...body,liveTracks:{format:1,cursor}}:body);
+    if(disposed||ticket!==revision||selected!==id)return;
+    if(result?.liveTracks!==undefined){
+     try{result=await gps.restoreLive(result,base);}
+     catch{
+      if(disposed||ticket!==revision||selected!==id)return;
+      result=await call(body);
+      if(result?.liveTracks!==undefined)throw Error('Carte Live incompatible.');
+     }
+    }
     if(disposed||ticket!==revision||selected!==id)return;
     const value=result?.projection;
     if(!value||(value.id??value.sessionId)!==id)throw Error('Live indisponible.');
