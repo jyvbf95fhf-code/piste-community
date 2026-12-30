@@ -79,8 +79,8 @@ export function createCoachingRemoteTransport({client,queue=null,sessionId=null,
    const p=value.projection;
    if(p?.id===sessionId&&Number.isSafeInteger(p.version)){
     retryReadAt=readFailures=0;lastRead=started;
-    if(Date.now()-started>=1500){
-     slowUntil=Date.now()+30000;
+    if(Date.now()-started>=4000){
+     slowUntil=Date.now()+10000;
      // A slow observer response must not trigger the next scheduled read immediately.
      if(spectator())lastRead=Date.now();
     }
@@ -128,7 +128,7 @@ export function createCoachingRemoteTransport({client,queue=null,sessionId=null,
   const started=Date.now();
   try{return await call(command);}
   finally{
-   if(Date.now()-started>=1500)slowUntil=Date.now()+30000;
+   if(Date.now()-started>=4000)slowUntil=Date.now()+10000;
    if(!snapshot||snapshot.version>=uploadingVersion||closed)clearEcho();
    uploadingVersion=null;
   }

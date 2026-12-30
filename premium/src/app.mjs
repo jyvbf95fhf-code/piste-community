@@ -150,7 +150,7 @@ import {svgClientPointToMap} from './track-editor-interactions.mjs';
 import {createCommunityStore} from './community-store.mjs';
 import {createCommunityLiveStore} from './community-live-store.mjs';
 import {resolveCommunityLiveProjection} from './community-live-routes.mjs';
-import {LiveScreen,LiveDetailScreen} from './live-screen.mjs';
+import {LiveScreen,LiveDetailScreen,updateLivePositionAge} from './live-screen.mjs';
 import {NotificationsScreen,NotificationPreferencesScreen} from './notifications-screen.mjs';
 import {authorizedCoachingContacts,coachingDraftWithContacts,ensureCoachingContactParticipant} from './community-coaching-contacts.mjs';
 import {resolveCommunityRoute} from './community-routes.mjs';
@@ -599,7 +599,7 @@ async function refreshOpsLive(force){
  const inSession=coachingInProgress()&&!force;
  const interval=liveActive||watchingOps?5000:inSession?120000:30000;
  if(!force&&Date.now()-opsLiveAttempt<interval)return;
- void flushCoachingLiveEnds({client:accountClient,ownerId:auth.getSession().user?.user_id,storage,force}).catch(()=>{});if(!inSession)void tickFriendLive(force);reconcileOpsLive();if(!opsLiveRemote)return;opsLiveAttempt=Date.now();const remote=opsLiveRemote,premium=hasLivePremium(jumolfAccess());
+ void flushCoachingLiveEnds({client:accountClient,ownerId:auth.getSession().user?.user_id,storage,force}).catch(()=>{});if(!inSession&&(force||!location.pathname.startsWith('/live/coaching/')))void tickFriendLive(force);reconcileOpsLive();if(!opsLiveRemote)return;opsLiveAttempt=Date.now();const remote=opsLiveRemote,premium=hasLivePremium(jumolfAccess());
  try{
   if(!premium){await remote.cleanupAfterAccessLoss();return;}
   if(!persistentCommunity?.store.getSocialVersion?.()){
@@ -617,6 +617,11 @@ async function refreshOpsLive(force){
  }}
 }
 setInterval(()=>{void tickOpsLive();},5000);
+setInterval(()=>{
+ if(document.visibilityState!=='visible'||!location.pathname.startsWith('/live/coaching/'))return;
+ updateLivePositionAge(document);
+ if(navigator.onLine!==false)void friendLive?.tick();
+},1000);
 window.addEventListener('online',()=>{showOpsConnectivity();void tickOpsLive(true);});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){showOpsConnectivity();void tickOpsLive(true);}});
 function notificationGroups(){

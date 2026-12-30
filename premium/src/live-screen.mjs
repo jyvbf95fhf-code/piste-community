@@ -1,6 +1,6 @@
 import {portrait,friend,tier} from './field-identity.mjs';
 import {modeBadge} from './coaching-observer.mjs';
-import {gpsAgeMessage} from './gps-continuity.mjs';
+import {gpsAgeMessage,gpsDelay} from './gps-continuity.mjs';
 import {formatLiveTrackAge} from './coaching-time.mjs';
 import {DepartureNavigation,operationalDeparture} from './operational-intake.mjs';
 import {coachingVideoSlot} from './coaching-video-pilot.mjs';
@@ -44,6 +44,13 @@ const opsResultLabels={
  no_target:'Exercice sans personne à découvrir'
 };
 
+const positionAge=(timestamp,now)=>'Dernier point il y a '+gpsDelay(now-timestamp);
+export function updateLivePositionAge(root,now=Date.now()){
+ const node=root.querySelector('[data-live-position-time]');
+ if(!node)return;
+ const time=Number(node.dataset.livePositionTime);
+ if(Number.isFinite(time))node.textContent=positionAge(time,now);
+}
 export function LiveDetailScreen(projection,{wide=false,now=Date.now(),refreshing=false,teamChat=''}={}){
  const resultScreen=projection?.sessionType==='ops'&&projection.missionFinished===true;
  if(!resultScreen&&(projection?.ended||projection?.status==='ended'||projection?.state==='Fin de piste'))return `<section class="live-page live-ended" data-live-ended><span class="eyebrow">DIFFUSION CLÔTURÉE</span><h1>Live terminé</h1><p>La diffusion est arrêtée. Aucune nouvelle position n’est transmise aux observateurs.</p><a class="button button-gold" href="/live">Retour au Live</a></section>`;
@@ -60,7 +67,8 @@ export function LiveDetailScreen(projection,{wide=false,now=Date.now(),refreshin
  const recording=projection.phase==='LAYING'?map.gpsPose:projection.phase==='SEARCH_RUNNING'?map.gpsSearch:null;
  const last=ops?projection.lastPositionAt:recording?.segments?.at(-1)?.at(-1)?.timestamp;
  const delayed=!resultScreen&&phase!=='En pause'?gpsAgeMessage(last,now,ops?15000:undefined):'';
- const gps=delayed||projection.activity?.label;
+ const showAge=!ops&&!delayed&&Number.isFinite(last)&&phase!=='En pause';
+ const gps=showAge?(projection.activity?.state==='disconnected'?'Déconnecté':''):delayed||projection.activity?.label;
  const type=ops?'OPS':'Coaching';
  const sessionId=ops?projection.sessionId:projection.id;
  const activity=projection.activity;
@@ -92,6 +100,7 @@ export function LiveDetailScreen(projection,{wide=false,now=Date.now(),refreshin
    <div class="live-observer-status" data-observer-activity="${activityState}" ${!resultScreen&&(phase||gps)?'':'hidden'}>
     ${phase?`<strong>${e(phase)}</strong>`:''}
     ${gps?`<span role="status">${e(gps)}</span>`:''}
+    ${showAge?`<span data-live-position-time="${last}">${positionAge(last,now)}</span>`:''}
    </div>
    ${ReadOnlyRealMap(map,{terrainDetails:true,label:`Carte Live ${type} · lecture seule`,followSessionId:sessionId,conductorMarker:ops||!!map.gpsSearch,defaultBase:ops?null:'aerial'})}
    ${!ops&&projection.phase==='SEARCH_RUNNING'?coachingVideoSlot(projection.id,'viewer'):''}
