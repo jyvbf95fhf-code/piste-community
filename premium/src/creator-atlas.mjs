@@ -125,19 +125,29 @@ async function style(){
  return json;
 }
 export async function vector(row,current,ready,fail){
- let layer,timer;
- const abort=()=>{clearTimeout(timer);if(layer&&row.vector===layer){row.vector=null;row.map.removeLayer(layer)}};
+ let layer,timer,gl,el,disposed=false;
+ function dispose(){
+  if(disposed)return;
+  disposed=true;
+  clearTimeout(timer);
+  gl?.off?.('error',fallback);
+  gl?.off?.('idle',idle);
+  if(row.vector===layer)row.vector=null;
+ }
+ function fallback(){if(!disposed&&current()&&row.vector===layer){abort();fail()}}
+ function idle(){clearTimeout(timer);if(!disposed&&current()&&row.vector===layer){el.style.opacity=1;ready()}}
+ const abort=()=>{if(disposed)return;if(layer&&row.vector===layer){dispose();row.map.removeLayer(layer)}else dispose()};
  try{
   const json=await (assets??=style());
   if(!current())return;
   layer=row.L.maplibreGL({style:structuredClone(json),interactive:false,pane:'tilePane',attribution:'<a href="https://openfreemap.org/">OpenFreeMap</a> · © OpenMapTiles · © OpenStreetMap contributors'});
-  row.vector=layer;layer.addTo(row.map);
-  const gl=layer.getMaplibreMap?.()||layer._glMap;const el=gl.getContainer();el.style.zIndex='2';el.style.opacity=0;el.style.pointerEvents='none';
-  const fallback=()=>{if(current()&&row.vector===layer){abort();fail()}};
+  row.vector=layer;layer.once?.('remove',dispose);layer.addTo(row.map);
+  if(disposed)return;
+  gl=layer.getMaplibreMap?.()||layer._glMap;el=gl.getContainer();el.style.zIndex='2';el.style.opacity=0;el.style.pointerEvents='none';
   timer=setTimeout(fallback,12000);
 
   gl.on('error',fallback);
-  gl.once('idle',()=>{clearTimeout(timer);if(current()&&row.vector===layer){el.style.opacity=1;ready()}});
+  gl.once('idle',idle);
  }catch{abort();if(current())fail()}
 }
 

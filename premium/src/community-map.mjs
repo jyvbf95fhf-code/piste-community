@@ -34,7 +34,7 @@ function paint(element,L,geometry,{fullscreen=false}={}){
   endpoint((searchBounds.length?searchBounds:bounds).at(-1),'A','#e76b71',searchBounds.length?'Fin de conduite':'Fin de pose');
   map.fitBounds(bounds,{padding:[24,24],maxZoom:17});
  }
- const names=navigation(map,L);names(true);
+ const names=bounds.length?navigation(map,L):()=>{};names(true);
  const switchLayer=id=>{const next=GPS_BASE_LAYERS[id];if(!next)return;names(id==='aerial');const newTiles=L.tileLayer(next.url,{maxZoom:next.maxZoom,attribution:next.attribution});newTiles.addTo(map);map.removeLayer(tiles);tiles=newTiles;};
  return {map,switchLayer};
 }
@@ -87,7 +87,7 @@ export function mountCommunityMaps(root=globalThis.document,{L=globalThis.L,full
    });
   }
   if(mounted.has(element))continue;const row={};mounted.set(element,row);
-  const mount=()=>{if(!element.isConnected||row.map)return;let geometry;try{geometry=JSON.parse(element.dataset.communityMap);}catch{return;}if(!L){element.textContent='Carte indisponible. Réessayez après actualisation.';return;}
+  const mount=()=>{if(mounted.get(element)!==row||!element.isConnected||row.map)return;let geometry;try{geometry=JSON.parse(element.dataset.communityMap);}catch{return;}if(!L){element.textContent='Carte indisponible. Réessayez après actualisation.';return;}
    row.map=paint(element,L,geometry).map;row.map.invalidateSize();};
   if(IntersectionObserver){row.observer=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting)){row.observer.disconnect();mount();}},{rootMargin:'200px'});row.observer.observe(element);}else mount();
  }
