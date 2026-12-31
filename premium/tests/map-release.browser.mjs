@@ -29,6 +29,49 @@ export async function checkMapRelease(page){
    }
    return {created,unloaded,remaining};
   });
+  const refresh=await page.evaluate(async()=>{
+   const {mountGpsMaps,mountedGpsMap}=await import('/src/coaching-gps-screen.mjs');
+   const {retainLiveScreen}=await import('/src/live-render.mjs');
+   const {ReadOnlyRealMap}=await import('/src/read-only-real-map.mjs');
+   const root=document.body;
+   const point=(latitude,timestamp)=>({latitude,longitude:7,accuracy:4,timestamp});
+   const track=points=>({provenance:'device-geolocation',segments:[points]});
+   const points=[point(48,1000),point(48.001,2000),point(48.002,3000)];
+   let reference=track([point(48.01,1000),point(48.02,2000)]);
+   let count=0;
+   const draw=(session='A',owner='one')=>{
+    const html='<section data-live-view-session="'+session+'" data-live-role="observer"><header>'+ (++count) +'</header>'+
+     ReadOnlyRealMap({gpsSearch:track(points),gpsPose:reference,showTracerMarker:!!reference},{followSessionId:session,conductorMarker:true})+'</section>';
+    if(!retainLiveScreen(root,html,owner))root.innerHTML=html;
+    const element=root.querySelector('[data-gps-map]');
+    element.style.cssText='width:320px;height:340px';
+    mountGpsMaps();
+    return mountedGpsMap(element);
+   };
+   const row=draw(),map=row.map,dot=row.liveDot;
+   map.fire('dragstart');
+   map.setView([48.04,7.05],14,{animate:false});
+   const center=map.getCenter();
+   let resets=0;
+   row.layers.on('layerremove',()=>resets++);
+   for(let i=0;i<30;i++)if(draw()!==row||row.liveDot!==dot)throw Error('Live marker was replaced');
+   if(resets||root.querySelector('header').textContent!=='31')throw Error('Status refresh');
+   const unchanged=resets;
+   points[1]=point(48.003,2000);draw();
+   if(row.pose.segments[0][1].latitude!==48.003)throw Error('Missed correction');
+   reference=null;draw();
+   if(row.reference||root.querySelector('.gps-tracer-marker'))throw Error('Hidden reference still present');
+   points.push(point(48.006,4000));draw();
+   if(row.liveDot.getLatLng().lat!==48.006||map.getZoom()!==14||!center.equals(map.getCenter()))throw Error('Manual view lost');
+   root.querySelector('[data-gps-center]').click();
+   points.push(point(48.007,5000));draw();
+   if(Math.abs(map.getCenter().lat-48.007)>.0001)throw Error('Follow did not resume');
+   const other=draw('B');
+   if(other===row||draw('B','two')===other)throw Error('Live identity isolation');
+   root.replaceChildren();mountGpsMaps();
+   return {updates:30,removed:unchanged,zoom:14};
+  });
+  console.log('Mobile Live refresh',JSON.stringify(refresh));
   console.log('Mobile maps',JSON.stringify(result));
   if(result.created!==20||result.unloaded!==20||result.remaining)throw Error('Map cleanup failed');
  }finally{await page.unroute('https://test.local/maps.html',serve)}
