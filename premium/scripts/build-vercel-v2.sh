@@ -87,7 +87,7 @@ try{
  }
  console.log('Mobile assistance OK');
  const {checkMapRelease}=await import('./tests/map-release.browser.mjs');
- await checkMapRelease(browser);
+ await checkMapRelease(page);
  await page.route(/^https:\/\/(?:tile.openstreetmap.org|data.geopf.fr)\//,r=>r.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"/>'}));
  await page.clock.install();
  await page.goto('https://test.local/gps.html');
