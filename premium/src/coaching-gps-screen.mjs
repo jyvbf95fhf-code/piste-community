@@ -220,6 +220,15 @@ function bindMapControls(root){if(!root||boundControls.has(root))return;boundCon
 }
 export function destroyGpsMaps({preserveView=false}={}){retainedViews=preserveView?mounted.filter(row=>row.position&&row.root?.dataset.gpsSessionId&&row.map.getCenter).map(row=>({id:row.root.dataset.gpsSessionId,kind:row.root.dataset.gpsKind,center:row.map.getCenter(),zoom:row.map.getZoom()})):[];for(const guard of touchGuards.values())guard.dispose();touchGuards.clear();for(const row of mounted){row.disposeTerrainDetails?.();row.corridor?.dispose();row.resizeObserver?.disconnect();row.map.remove();}mounted=[];}
 export function mountedGpsMap(element){return mounted.find(row=>row.element===element);}
+// Compare the complete observer payload, including marker visibility. A track
+// can change in the middle even if its length and last fix are identical.
+function observerInputs(element,root){
+ const data=element.dataset,view=root.dataset;
+ return [data.gpsPose,data.gpsReference,data.gpsPlanned,data.gpsEvents,
+  view.gpsFollowSession,view.gpsKind,view.gpsTracerMarker,view.observerConductorMarker,
+  view.gpsSessionId,view.gpsCorridorAllowed,view.gpsCorridorBasis,view.gpsCorridorWeather,
+  view.gpsCorridorHistory,view.gpsCorridorReview,view.gpsCorridorGuestSource];
+}
 export function mountGpsMaps({document=globalThis.document,L=globalThis.L,livePose=null,lastFix=null,ResizeObserver=globalThis.ResizeObserver,readOnly=false,allowMapNavigation=false,guestPreview=false}={}){if(!document)return;const containers=[...document.querySelectorAll('[data-gps-map]')];
  const followRoot=containers.map(el=>el.closest('[data-gps-follow-session]')).find(Boolean);
  const followId=followRoot?.dataset.gpsFollowSession;
@@ -228,7 +237,19 @@ export function mountGpsMaps({document=globalThis.document,L=globalThis.L,livePo
  if(observerView&&!observerView.following&&oldObserver&&!containers.includes(oldObserver.element)){
   observerView.center=oldObserver.map.getCenter();observerView.zoom=oldObserver.map.getZoom();
  }
-for(const [root,guard] of touchGuards)if(!containers.some(el=>el.closest('[data-gps-live]')===root)){guard.dispose();touchGuards.delete(root);}for(const row of [...mounted])if(!containers.includes(row.element)){row.disposeTerrainDetails?.();row.corridor?.dispose();row.resizeObserver?.disconnect();row.map.remove();mounted=mounted.filter(x=>x!==row);}for(const element of containers){let p;try{p=livePose&&element.closest('[data-gps-live]')?livePose:JSON.parse(element.dataset.gpsPose);}catch{continue;}const root=element.closest('[data-gps-live]')||element.closest('[data-real-map-reader]');if(!readOnly)bindMapControls(root);const atlas=!readOnly&&!guestPreview&&fieldMenu(root);const points=p.segments.flat(),position=lastFix&&element.closest('[data-gps-live]')?lastFix:points.at(-1);let reference=null,planned=null;try{reference=JSON.parse(element.dataset.gpsReference||'null');planned=JSON.parse(element.dataset.gpsPlanned||'null');}catch{}const center=position||reference?.segments?.[0]?.[0]||planned?.segments?.[0]?.[0]||(element.dataset.localPhotoCenter?JSON.parse(element.dataset.localPhotoCenter):null)||(guestPreview?{latitude:46.7,longitude:2.4}:null);if(!center){element.textContent=element.dataset.gpsWaiting||'En attente de la première position GPS. Vérifiez la localisation puis reprenez le GPS.';continue;}if(!L){element.textContent='Fond de carte indisponible. Les points GPS restent conservés.';continue;}let row=mounted.find(r=>r.element===element);if(!row){element.textContent='';const instance=L.map(element,{attributionControl:true,zoomControl:!root&&!readOnly,...navOptions(!readOnly||allowMapNavigation),...(readOnly&&!allowMapNavigation?{dragging:false,scrollWheelZoom:false,doubleClickZoom:false,boxZoom:false,keyboard:false,touchZoom:false}:{})}).setView([center.latitude,center.longitude],position||reference?.segments?.length||planned?.segments?.length?17:6);const retained=retainedViews.find(v=>v.id===root?.dataset.gpsSessionId&&v.kind===root?.dataset.gpsKind);if(retained)instance.setView(retained.center,retained.zoom);row={element,root,map:instance,L,readOnly,layers:L.layerGroup().addTo(instance)};row.names=navigation(instance,L,root?.dataset.gpsFollowSession||root?.dataset.gpsSessionId||p.sessionId);if(atlas){row.atlas=atlas;fieldBase(row,atlas.choice)}else setBase(row,guestPreview||root?.dataset.gpsDefaultBase==='aerial'?'aerial':root?preferredBase:'plan');if(ResizeObserver){row.resizeObserver=new ResizeObserver(()=>{if(mounted.includes(row))instance.invalidateSize()});row.resizeObserver.observe(element);}mounted.push(row);
+for(const [root,guard] of touchGuards)if(!containers.some(el=>el.closest('[data-gps-live]')===root)){guard.dispose();touchGuards.delete(root);}for(const row of [...mounted])if(!containers.includes(row.element)){row.disposeTerrainDetails?.();row.corridor?.dispose();row.resizeObserver?.disconnect();row.map.remove();mounted=mounted.filter(x=>x!==row);}for(const element of containers){
+ let row=mounted.find(r=>r.element===element);
+ const reader=element.closest('[data-real-map-reader]');
+ const inputs=L&&reader&&reader===followRoot&&followId&&!element.closest('[data-gps-live]')&&!guestPreview
+  ?observerInputs(element,reader):null;
+ if(inputs&&row?.root===reader&&row.L===L&&row.readOnly===readOnly&&row.observerInputs&&
+    inputs.every((value,i)=>value===row.observerInputs[i])){
+  // Weather can evolve independently of the track.
+  void row.corridor?.update();
+  continue;
+ }
+ if(row)row.observerInputs=null;
+ let p;try{p=livePose&&element.closest('[data-gps-live]')?livePose:JSON.parse(element.dataset.gpsPose);}catch{continue;}const root=element.closest('[data-gps-live]')||element.closest('[data-real-map-reader]');if(!readOnly)bindMapControls(root);const atlas=!readOnly&&!guestPreview&&fieldMenu(root);const points=p.segments.flat(),position=lastFix&&element.closest('[data-gps-live]')?lastFix:points.at(-1);let reference=null,planned=null;try{reference=JSON.parse(element.dataset.gpsReference||'null');planned=JSON.parse(element.dataset.gpsPlanned||'null');}catch{}const center=position||reference?.segments?.[0]?.[0]||planned?.segments?.[0]?.[0]||(element.dataset.localPhotoCenter?JSON.parse(element.dataset.localPhotoCenter):null)||(guestPreview?{latitude:46.7,longitude:2.4}:null);if(!center){element.textContent=element.dataset.gpsWaiting||'En attente de la première position GPS. Vérifiez la localisation puis reprenez le GPS.';continue;}if(!L){element.textContent='Fond de carte indisponible. Les points GPS restent conservés.';continue;}if(!row){element.textContent='';const instance=L.map(element,{attributionControl:true,zoomControl:!root&&!readOnly,...navOptions(!readOnly||allowMapNavigation),...(readOnly&&!allowMapNavigation?{dragging:false,scrollWheelZoom:false,doubleClickZoom:false,boxZoom:false,keyboard:false,touchZoom:false}:{})}).setView([center.latitude,center.longitude],position||reference?.segments?.length||planned?.segments?.length?17:6);const retained=retainedViews.find(v=>v.id===root?.dataset.gpsSessionId&&v.kind===root?.dataset.gpsKind);if(retained)instance.setView(retained.center,retained.zoom);row={element,root,map:instance,L,readOnly,layers:L.layerGroup().addTo(instance)};row.names=navigation(instance,L,root?.dataset.gpsFollowSession||root?.dataset.gpsSessionId||p.sessionId);if(atlas){row.atlas=atlas;fieldBase(row,atlas.choice)}else setBase(row,guestPreview||root?.dataset.gpsDefaultBase==='aerial'?'aerial':root?preferredBase:'plan');if(ResizeObserver){row.resizeObserver=new ResizeObserver(()=>{if(mounted.includes(row))instance.invalidateSize()});row.resizeObserver.observe(element);}mounted.push(row);
  if(!readOnly&&root?.dataset.coachingHeading)row.heading=createCoachingHeading(instance,root);
  if(root===followRoot&&observerView){
   if(!observerView.following&&observerView.center)instance.setView(observerView.center,observerView.zoom,{animate:false});
@@ -258,6 +279,7 @@ for(const [root,guard] of touchGuards)if(!containers.some(el=>el.closest('[data-
    title:'Traceur · dernière position GPS enregistrée',keyboard:true,zIndexOffset:1100
   }).addTo(row.layers);if(tracerMarker==='primary')row.liveBadge=badge;}
  }
+ row.observerInputs=inputs;
  row.position=position;row.contextCenter=center;if(root===followRoot&&observerView?.following&&!row.map.touchGestures?._active&&position)row.map.panTo?.([position.latitude,position.longitude],{animate:false});}}
 export function centerGpsMap(root=null){for(const row of mounted)if(!root||row.root===root){if(row.heading?.recenter())continue;if(!row.position&&!row.root?.matches?.('[data-real-map-reader]'))continue;const point=row.position||row.contextCenter,zoom=row.map.getZoom();row.map.setView([point.latitude,point.longitude],row.root&&!row.root.matches?.('[data-real-map-reader]')?Math.max(17,zoom):zoom);}}
 export function refreshLocalGpsBanner(root,track,now=Date.now()){
