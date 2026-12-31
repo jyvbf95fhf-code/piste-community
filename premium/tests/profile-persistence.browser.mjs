@@ -6,7 +6,9 @@ import {createRemoteSession,projectRemoteSession} from '../src/server/coaching-s
 import {readFile} from 'node:fs/promises';import assert from 'node:assert/strict';
 const browser=await chromium.launch({executablePath:process.env.PISTE_CHROMIUM_PATH||await chromiumBundle.executablePath(),args:chromiumBundle.args,headless:true});
 try{
- const page=await browser.newPage({viewport:{width:390,height:844}}),errors=[],calls=[];
+ // Page routes cannot intercept a production worker's own fetches. Keep the
+ // SDK test isolated. offline-shell.browser.mjs runs the real worker locally.
+ const page=await browser.newPage({serviceWorkers:'block',viewport:{width:390,height:844}}),errors=[],calls=[];
  const saveAvatar=async value=>{const panel=page.locator('details').filter({has:page.locator('[name="avatar"]')});if(!await panel.evaluate(el=>el.open))await panel.locator('summary').click();await page.locator('[name="avatar"]').selectOption(value);await page.locator('[data-profile-form=account] button[type=submit]').click();};
  let enabled=true,cloudOnline=true;const accountServer=createMemoryPersistenceServer(); const sessionId='33333333-3333-4333-8333-333333333333'; let projection;
  const user={id:'11111111-1111-4111-8111-111111111111',email:'qa@example.invalid',aud:'authenticated',role:'authenticated',app_metadata:{provider:'email'},user_metadata:{role:'admin'}};
@@ -41,6 +43,22 @@ try{
  await page.getByLabel('Email',{exact:true}).fill('second@example.invalid');await page.getByLabel('Mot de passe',{exact:true}).fill('synthetic-existing');await page.getByRole('button',{name:'Se connecter',exact:true}).click();await page.getByText('Prêts pour le terrain ?').waitFor();
  await page.goto('https://piste-community-v2-premium.vercel.app/profile/account');assert.equal(await page.locator('[name="avatar"]').inputValue(),'initials');
  const retained=await page.evaluate(async owner=>{const {createPersistenceJournal}=await import('/src/persistence-journal.mjs');const j=createPersistenceJournal({ownerId:owner});try{return await j.pending();}finally{j.dispose();}},firstOwner);assert.equal(retained[0].commandId,firstPending[0].commandId);assert.equal((await accountServer.client(firstOwner).list({kind:'profile'})).records[0].payload.avatar,'initials');
+ // Deliver a long installed release notice while editing the profile.
+ await page.evaluate(async()=>{
+  const {registerOfflineShell}=await import('/src/offline-shell.mjs');
+  let done;
+  const delivered=new Promise(resolve=>{done=resolve;});
+  const controller={postMessage(_,ports){
+   ports[0].postMessage({id:'synthetic-update',items:Array(15).fill('Nouveauté PISTE')});
+   ports[0].close();
+  }};
+  const sw={addEventListener(){},controller,register:async()=>({addEventListener(){}})};
+  const win={document,isSecureContext:true,MessageChannel,setTimeout:window.setTimeout.bind(window),
+   clearTimeout:window.clearTimeout.bind(window),localStorage:{getItem(){done();return null;},setItem(){}}};
+  registerOfflineShell({navigator:{serviceWorker:sw},window:win});
+  await delivered;
+ });
+ assert.equal(await page.locator('[data-offline-shell-update]').count(),0);
  await saveAvatar('silhouette');await page.reload();assert.equal(await page.locator('[name="avatar"]').inputValue(),'silhouette');
  await page.evaluate(()=>{const original=Storage.prototype.setItem;Storage.prototype.setItem=function(key,value){if(key.startsWith('piste-v2-profile:'))throw Error('simulated quota');return original.call(this,key,value);};});
  await saveAvatar('terrain');await page.getByText('Profil non enregistré : stockage local indisponible.',{exact:true}).waitFor();assert.equal(await page.evaluate(id=>JSON.parse(localStorage.getItem('piste-v2-profile:'+id)).profile.avatar,user.id),'silhouette');

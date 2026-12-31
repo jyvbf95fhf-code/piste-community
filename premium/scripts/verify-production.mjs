@@ -8,7 +8,7 @@ export function evaluateRuns(runs,sha,branch){
    .sort((a,b)=>b.run_number-a.run_number)[0];
   if(!run||run.status!=='completed'){waiting.push(name);continue;}
   if(run.conclusion!=='success')throw Error(name+' #'+run.run_number+' '+run.conclusion);
-  console.log('Validated',name,run.run_number);
+  if(process.env.VERCEL_ENV&&!process.env.NODE_TEST_CONTEXT)console.log('Validated',name,run.run_number);
  }
  return waiting;
 }
@@ -22,7 +22,7 @@ export async function verify({sha,branch,preview=false,read=fetch}){
   const waiting=evaluateRuns(runs,sha,branch);
   if(!waiting.length){console.log('PISTE verified GitHub Actions for',sha);return;}
   console.log('Waiting for',waiting.join(', '),sha);
-  if(i<15)await new Promise(resolve=>setTimeout(resolve,15000));
+  if(i<15)await new Promise(resolve=>setTimeout(resolve,30000));
  }
  throw Error('Timed out waiting for required GitHub Actions checks');
 }
