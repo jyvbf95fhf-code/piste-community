@@ -1,7 +1,8 @@
 /* Static shell only. Never cache account API responses, GPS, reports or tokens. */
-const CACHE='piste-v2-static-a6724f6c9abc39fa';
-const RELEASE={id:'v2-cache-20261231',items:[
+const CACHE='piste-v2-static-05de9d9c2ab8b411';
+const RELEASE={id:'v2-screen-20261231',items:[
  'Mettez à jour tous vos appareils entre deux séances. Terminez votre pistage avant toute mise à jour.',
+ 'Affichage · pause des chronomètres hors écran et moins de lectures répétées des contacts.',
  'Mises à jour · seuls les fichiers modifiés ou manquants sont téléchargés si la copie locale est valide.',
  'Live · liste allégée et moins de traitements sur les séances déjà publiées.',
  'Coaching · lectures allégées, alertes tardives signalées et âge du dernier point dans Santé de PISTE.',
