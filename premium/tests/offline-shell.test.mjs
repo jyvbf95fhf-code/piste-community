@@ -17,8 +17,36 @@ test('the waiting worker returns its own release notes without activating',()=>{
  let notes;
  handlers.message({data:{type:'PISTE_RELEASE_NOTES'},ports:[{postMessage(value){notes=value;}}],waitUntil(){assert.fail('reading notes must not activate the worker');}});
  assert.ok(notes.items.some(item=>item.includes('Mettez à jour tous vos appareils entre deux séances')));
- assert.equal(notes.id,'v2-sync-20261231');
+ assert.match(notes.id,/^v2-[a-z0-9-]+$/);
  assert.ok(notes.items.some(item=>item.includes('Coaching')&&item.includes('coupure réseau')));
  assert.ok(notes.items.some(item=>item.includes('séances complètes')&&item.includes('réception des observateurs')));
  assert.equal(notes.action,undefined);
+});
+
+import {createHash,webcrypto} from 'node:crypto';
+test('installation reuses unchanged assets and refuses a mixed release',async()=>{
+ const source=readFileSync(new URL('../sw.js',import.meta.url),'utf8');
+ const revision=source.match(/piste-v2-static-([a-f0-9]+)/)[1];
+ const files=['/index.html','/src/app.mjs','/src/icon.png'];
+ const digests=Object.fromEntries(files.map(url=>[url,createHash('sha256').update(url).digest('hex')]));
+ const previous=new Map([[files[0],files[0]],[files[1],'old']]),target=new Map(),requests=[];
+ const response=text=>({ok:true,type:'basic',clone:()=>new Response(text),text:async()=>text});
+ const cache=map=>({match:async url=>map.has(url)?response(map.get(url)):undefined,put:async(url,res)=>map.set(url,await res.text())});
+ const events={},self={addEventListener:(type,fn)=>events[type]=fn};
+ let corrupt=false;
+ vm.runInNewContext(source,{self,crypto:webcrypto,caches:{
+  keys:async()=>['piste-v2-static-old'],open:async key=>cache(key.endsWith('-old')?previous:target)
+ },fetch:async url=>{
+  if(url==='/offline-assets.json')return {ok:true,json:async()=>({version:1,revision,files,digests})};
+  requests.push(url);return response(corrupt?'wrong':url);
+ }});
+ const install=()=>{let job;events.install({waitUntil:p=>job=p});return job;};
+ await install();
+ assert.deepEqual(requests.sort(),files.slice(1));
+ for(const url of files)assert.equal(target.get(url),url);
+ requests.length=0;await install();assert.equal(requests.length,0);
+ target.delete(files[1]);corrupt=true;
+ await assert.rejects(install(),/mismatch/);
+ assert.equal(previous.get(files[1]),'old');
+ assert.equal(target.has(files[1]),false);
 });

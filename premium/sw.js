@@ -1,14 +1,52 @@
 /* Static shell only. Never cache account API responses, GPS, reports or tokens. */
 const CACHE='piste-v2-static-a6724f6c9abc39fa';
-const RELEASE={id:'v2-live-sync-20261231',items:[
+const RELEASE={id:'v2-cache-20261231',items:[
  'Mettez à jour tous vos appareils entre deux séances. Terminez votre pistage avant toute mise à jour.',
+ 'Mises à jour · seuls les fichiers modifiés ou manquants sont téléchargés si la copie locale est valide.',
  'Live · liste allégée et moins de traitements sur les séances déjà publiées.',
  'Coaching · lectures allégées, alertes tardives signalées et âge du dernier point dans Santé de PISTE.',
  'Coaching · couloir olfactif plus discret et bouton de masquage accessible sur mobile.',
  'Coaching · envoi GPS allégé et reprise de la carte Live après une coupure réseau.',
  'Diagnostic des séances complètes et délais de réception des observateurs.'
 ]};
-self.addEventListener('install',event=>event.waitUntil((async()=>{const response=await fetch('/offline-assets.json',{cache:'no-store'});if(!response.ok)throw Error('Offline asset list unavailable.');const manifest=await response.json();if(manifest.version!==1||!Array.isArray(manifest.files)||manifest.files.some(url=>typeof url!=='string'||!url.startsWith('/')||url.startsWith('//')||url.includes('?')||url.includes('/api/')))throw Error('Invalid static asset list.');const cache=await caches.open(CACHE);await cache.addAll(manifest.files);})()));
+async function matchesAsset(response,expected){
+ if(!response?.ok||response.type!=='basic'||response.redirected)return false;
+ const bytes=await response.clone().arrayBuffer();
+ const digest=await crypto.subtle.digest('SHA-256',bytes);
+ return Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('')===expected;
+}
+async function installShell(){
+ const response=await fetch('/offline-assets.json',{cache:'no-store'});
+ if(!response.ok)throw Error('Offline asset list unavailable.');
+ const manifest=await response.json();
+ if(manifest.version!==1||CACHE!=='piste-v2-static-'+manifest.revision||
+    !Array.isArray(manifest.files)||!manifest.files.includes('/index.html')||
+    manifest.files.some(url=>typeof url!=='string'||(url!=='/index.html'&&
+      (!/^\/src\/[a-zA-Z0-9._/-]+$/.test(url)||url.includes('..')||url.includes('/api/')))))
+  throw Error('Invalid static asset list.');
+ const target=await caches.open(CACHE);
+ // Local development builds can still use the original manifest.
+ if(!manifest.digests){await target.addAll(manifest.files);return;}
+ const names=(await caches.keys()).filter(k=>k!==CACHE&&k.startsWith('piste-v2-static-'));
+ const previous=names.length?await caches.open(names.at(-1)):null;
+ let cursor=0;
+ async function copyAssets(){
+  while(cursor<manifest.files.length){
+   const url=manifest.files[cursor++],expected=manifest.digests[url];
+   if(!/^[a-f0-9]{64}$/.test(expected))throw Error('Missing asset digest.');
+   try{
+    if(await matchesAsset(await target.match(url),expected))continue;
+    const local=await previous?.match(url);
+    if(await matchesAsset(local,expected)){await target.put(url,local);continue;}
+   }catch{ /* Unreadable local entry, try a fresh response. */ }
+   const fresh=await fetch(url,{cache:'no-store'});
+   if(!await matchesAsset(fresh,expected))throw Error('Static asset mismatch: '+url);
+   await target.put(url,fresh);
+  }
+ }
+ await Promise.all(Array.from({length:6},copyAssets));
+}
+self.addEventListener('install',event=>event.waitUntil(installShell()));
 // An open terrain session keeps its worker until the user requests the update.
 self.addEventListener('message',event=>{
  if(event.data?.type==='PISTE_RELEASE_NOTES')event.ports?.[0]?.postMessage(RELEASE);
