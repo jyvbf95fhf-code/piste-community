@@ -6,14 +6,25 @@ export function createCommunityAutoPublication({ownerId,getOwnerId=()=>ownerId,s
  const key='piste.community.auto.v1:'+ownerId;let disposed=false,flight=null,timer=null,retryAt=0,state={ownerId,done:[],pending:[],updatedMaps:[]},unavailable=false;
  try{const raw=storage?.getItem(key);if(raw){const value=JSON.parse(raw);if(value.ownerId!==ownerId||!Array.isArray(value.done)||!Array.isArray(value.pending))throw Error();state={...value,updatedMaps:Array.isArray(value.updatedMaps)?value.updatedMaps:[]};}if(!storage)throw Error();}catch{unavailable=true;}
  const active=()=>!disposed&&getOwnerId()===ownerId;
- const persist=()=>{storage.setItem(key,JSON.stringify(state));};
+ // Save before sending, including after a failed storage write. Avoid rewriting
+ // the outbox on unrelated renders. Keep no extra GPS data in local storage.
+ let dirty=false;
+ const persist=()=>{dirty=true;storage.setItem(key,JSON.stringify(state));dirty=false;};
  async function sync(raw={}){
   if(!active()||unavailable)return;
   try{
    const eligible=[...(raw.sessions||[]),...(raw.operational||[])].map(s=>({...s,id:s.communityId||s.id,plannedReferenceTrace:null,finishedAt:s.communityCompletedAt||s.finishedAt})).filter(s=>!s.demo&&!s.synthetic&&Date.parse(s.finishedAt)>Date.parse(AUTO_PUBLICATION_START)&&Date.parse(s.finishedAt)<=Date.now()+60000);
-   const sources=accountCommunitySourceOptions({sessions:eligible.filter(s=>s.kind==='coaching'),operational:eligible.filter(s=>s.kind==='operational')});
-   for(const source of sources){const refreshMap=state.done.includes(source.id);
-    if(state.pending.some(p=>p.sourceId===source.id))continue;
+   const done=new Set(state.done),queued=new Set(state.pending.map(item=>item.sourceId));
+   const candidates=eligible.filter(s=>{
+    if(queued.has(s.id))return false;
+    if(!done.has(s.id))return true;
+    // A published source can only be refreshed for a normal pose or an OPS corridor.
+    return s.kind==='coaching'&&s.mode==='normal'&&s.referenceTrace?.length
+     ||s.kind==='operational'&&s.id?.startsWith('ops:')&&s.olfactoryCorridor?.enabled===true;
+   });
+   const sources=accountCommunitySourceOptions({sessions:candidates.filter(s=>s.kind==='coaching'),operational:candidates.filter(s=>s.kind==='operational')});
+   for(const source of sources){const refreshMap=done.has(source.id);
+    if(queued.has(source.id))continue;
     if(refreshMap&&!(source.data.map?.poseSegments?.length||source.id.startsWith('ops:')&&source.data.map?.corridor?.polygons?.length))continue;
     const fields=structuredClone(source.data);
     // Bound transfer size using actual recorded coordinates; keep segment endpoints.
@@ -31,11 +42,12 @@ export function createCommunityAutoPublication({ownerId,getOwnerId=()=>ownerId,s
     const mapVersion=JSON.stringify([source.role,fields.map?.segments?.map(s=>[s.length,s[0],s.at(-1)]),fields.map?.poseSegments?.map(s=>[s.length,s[0],s.at(-1)]),fields.map?.corridor?.polygons?.map(p=>[p.length,p[0]])]);
     if(refreshMap&&state.updatedMaps.some(item=>item.id===source.id&&item.version===mapVersion))continue;
     const post=normalizeCommunityPublication({text:'',visibility:'contacts',attachment:{type:'session',sourceId:source.id,...(source.role?{role:source.role}:{}),fields}});
+    dirty=true;queued.add(source.id);
     state.pending.push({sourceId:source.id,mapVersion,body:{operation:'community-feed-command',action:refreshMap?'refresh-session-map':'create-post',commandId:crypto.randomUUID(),post}});
    }
-   persist();
+   if(dirty)persist();
   }catch(e){onError(e);return;}
-  if(flight)return flight;if(Date.now()<retryAt)return;
+  if(flight)return flight;if(!state.pending.length||Date.now()<retryAt)return;
   flight=(async()=>{while(active()&&state.pending.length){const item=state.pending[0];try{const result=await call(structuredClone(item.body));if(!active())return;const refreshMap=item.body.action==='refresh-session-map';
     if(refreshMap?typeof result?.updated!=='boolean':!result?.createdPostId)throw Error('Publication en attente.');
     if(!refreshMap)state.done.push(item.sourceId);
