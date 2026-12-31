@@ -1,5 +1,5 @@
 /* Static shell only. Never cache account API responses, GPS, reports or tokens. */
-const CACHE='piste-v2-static-05de9d9c2ab8b411';
+const CACHE='piste-v2-static-a745718460e6392d';
 const RELEASE={id:'v2-maps-20261231',items:[
  'Mettez à jour tous vos appareils entre deux séances. Terminez votre pistage avant toute mise à jour.',
  'Cartes · libération des anciens fonds et arrêt des traitements après fermeture.',
