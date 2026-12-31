@@ -1,5 +1,5 @@
 /* Static shell only. Never cache account API responses, GPS, reports or tokens. */
-const CACHE='piste-v2-static-af803005667fa510';
+const CACHE='piste-v2-static-6b9ccb4eb446fc49';
 const RELEASE={id:'v2-sync-20261231',items:[
  'Mettez à jour tous vos appareils entre deux séances. Terminez votre pistage avant toute mise à jour.',
  'Coaching · lectures allégées, alertes tardives signalées et âge du dernier point dans Santé de PISTE.',
