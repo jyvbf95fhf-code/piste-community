@@ -1,5 +1,5 @@
 /* Static shell only. Never cache account API responses, GPS, reports or tokens. */
-const CACHE='piste-v2-static-a745718460e6392d';
+const CACHE='piste-v2-static-523904c1a28a5bd6';
 const RELEASE={id:'v2-live-view-20261231',items:[
  'Mettez à jour tous vos appareils entre deux séances. Terminez votre pistage avant toute mise à jour.',
  'Live · les mises à jour du statut conservent le tracé et les marqueurs inchangés.',
