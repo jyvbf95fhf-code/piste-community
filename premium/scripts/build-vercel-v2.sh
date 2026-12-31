@@ -32,6 +32,8 @@ node --test \
   tests/gps-live-performance.test.mjs \
   tests/gps-continuity.test.mjs \
   tests/map-release.test.mjs \
+  tests/production-gate.test.mjs \
+  tests/coaching-session-exit-app.test.mjs \
   tests/screen-timer.test.mjs \
   tests/offline-shell.test.mjs \
   tests/offline-recovery.test.mjs \
@@ -104,4 +106,9 @@ try{
  }
 }finally{await browser.close()}
 JS
+fi
+
+# Require the two GitHub Actions runs for the exact production commit.
+if [ "${VERCEL_ENV:-}" = production ] || [ "${VERCEL_GIT_COMMIT_REF:-}" = fix/v2-ci-gate-3112 ]; then
+ node scripts/verify-production.mjs
 fi

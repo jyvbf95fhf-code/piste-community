@@ -1,7 +1,8 @@
 /* Static shell only. Never cache account API responses, GPS, reports or tokens. */
 const CACHE='piste-v2-static-523904c1a28a5bd6';
-const RELEASE={id:'v2-live-view-20261231',items:[
+const RELEASE={id:'v2-ci-20261231',items:[
  'Mettez à jour tous vos appareils entre deux séances. Terminez votre pistage avant toute mise à jour.',
+ 'Profil · les nouveautés installées restent consultables sur l’accueil sans masquer les commandes.',
  'Live · les mises à jour du statut conservent le tracé et les marqueurs inchangés.',
  'Cartes · libération des anciens fonds et arrêt des traitements après fermeture.',
  'Affichage · pause des chronomètres hors écran et moins de lectures répétées des contacts.',

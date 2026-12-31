@@ -8,3 +8,6 @@
 .app-shell .terrain-release p{color:#e1edf3;font:400 15px/1.45 system-ui;margin:10px 0}
 .app-shell .terrain-release b{color:#fff}
 .app-shell .terrain-release button[data-terrain-read]{display:block;width:100%;margin:16px 0 0;padding:12px;min-height:48px;color:#101f2a;background:#f2d18f;border-radius:13px;font:700 16px/1.3 system-ui}
+
+aside.offline-shell-update[data-offline-shell-update]{max-height:45vh;max-height:45dvh;overflow-y:auto;overscroll-behavior:contain}
+[data-offline-shell-update] summary{cursor:pointer;padding:10px 0}
