@@ -29,7 +29,7 @@ import {flushCoachingLiveEnds} from './coaching-live-exit.mjs';
 import {createFriendLiveClient} from './friend-live-client.mjs';
 import {leavePushAccount,refreshPushDevice,offerPush,configureWebPush,reconcileWebPushOwner,hasWebPushSubscription} from './web-push-client.mjs';
 import {openPreparedTrackShare} from './prepared-track-share-ui.mjs';
-import {registerOfflineShell} from './offline-shell.mjs';
+import {registerOfflineShell,mountInstalledNotice} from './offline-shell.mjs';
 let syncPullPage;
 registerOfflineShell();
 import {openReportEditor,restoreReportDraft,printPersonalReport} from './report-editor.mjs';
@@ -1448,6 +1448,7 @@ function render(focus=false) {
  const videoOwner=auth.assurance==='supabase-auth'?currentUser?.user_id:null;
  const previousReview=captureReview(appRoot,videoOwner);
  if(!retainLiveScreen(appRoot,shellMarkup,videoOwner))appRoot.innerHTML=shellMarkup;
+ mountInstalledNotice(document);
  showOpsConnectivity();
  reconcileOpsTeamChat(videoOwner);
  syncPushDeviceStatus();

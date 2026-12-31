@@ -1,4 +1,13 @@
 import {releaseId} from './release-notice.mjs';
+let installedNotice=null;
+export function mountInstalledNotice(doc=globalThis.document){
+ if(!installedNotice||installedNotice.doc!==doc)return;
+ const home=doc.querySelector('.home-shell #main');
+ if(!home||doc.querySelector('[data-offline-shell-update]'))return;
+ const {notice,key,win}=installedNotice;
+ home.prepend(notice);
+ try{win.localStorage.setItem(key,'1');}catch{}
+}
 function releaseNotes(worker,window){
  if(!worker||!window.MessageChannel)return Promise.resolve(null);
  return new Promise(resolve=>{
@@ -18,10 +27,11 @@ export function registerOfflineShell({navigator=globalThis.navigator,window=glob
  serviceWorker.addEventListener('controllerchange',()=>{if(reloading)window.location.reload();});
 
  function showNotice(registration,notes=null){
-  if(doc.querySelector('[data-offline-shell-update]'))return;
   const waiting=Boolean(registration?.waiting);
+  if(waiting&&installedNotice){installedNotice.notice.remove();installedNotice=null;}
+  if(doc.querySelector('[data-offline-shell-update]'))return;
   const notice=doc.createElement('aside');
-  notice.className='offline-shell-update';
+  notice.className=waiting?'offline-shell-update':'terrain-release';
   notice.dataset.offlineShellUpdate='';
   notice.setAttribute('aria-label','Mise à jour de PISTE');
   const heading=doc.createElement('strong');
@@ -30,7 +40,11 @@ export function registerOfflineShell({navigator=globalThis.navigator,window=glob
   if(notes?.items.length){
    const list=doc.createElement('ul');
    for(const item of notes.items){const row=doc.createElement('li');row.textContent=item;list.append(row);}
-   notice.append(list);
+   const details=doc.createElement('details');
+   const summary=doc.createElement('summary');
+   summary.textContent='Voir les nouveautés';
+   details.append(summary,list);
+   notice.append(details);
   }
   if(waiting){
    const hint=doc.createElement('p');
@@ -58,9 +72,16 @@ export function registerOfflineShell({navigator=globalThis.navigator,window=glob
   close.type='button';
   close.className='button button-dark';
   close.textContent=waiting?'Plus tard':'Fermer';
-  close.addEventListener('click',()=>notice.remove());
+  close.addEventListener('click',()=>{
+   if(installedNotice?.notice===notice)installedNotice=null;
+   notice.remove();
+  });
   notice.append(close);
-  doc.body.append(notice);
+  if(waiting)doc.body.append(notice);
+  else{
+   installedNotice={doc,notice,key:'piste-release-notes:'+notes.id,win:window};
+   mountInstalledNotice(doc);
+  }
  }
  const showUpdate=async registration=>{
   if(!serviceWorker.controller||!registration.waiting)return;
@@ -80,7 +101,6 @@ export function registerOfflineShell({navigator=globalThis.navigator,window=glob
     if(notes&&notes.id!==releaseId&&!registration.waiting){
      const key='piste-release-notes:'+notes.id;
      if(!window.localStorage.getItem(key)){
-      window.localStorage.setItem(key,'1');
       showNotice(null,notes);
      }
     }
