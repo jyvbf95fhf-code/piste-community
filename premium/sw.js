@@ -1,7 +1,8 @@
 /* Static shell only. Never cache account API responses, GPS, reports or tokens. */
-const CACHE='piste-v2-static-82e00e253d68c042';
-const RELEASE={id:'v2-couloir-20261230',items:[
+const CACHE='piste-v2-static-af803005667fa510';
+const RELEASE={id:'v2-sync-20261231',items:[
  'Mettez à jour tous vos appareils entre deux séances. Terminez votre pistage avant toute mise à jour.',
+ 'Coaching · lectures allégées, alertes tardives signalées et âge du dernier point dans Santé de PISTE.',
  'Coaching · couloir olfactif plus discret et bouton de masquage accessible sur mobile.',
  'Coaching · envoi GPS allégé et reprise de la carte Live après une coupure réseau.',
  'Diagnostic des séances complètes et délais de réception des observateurs.'

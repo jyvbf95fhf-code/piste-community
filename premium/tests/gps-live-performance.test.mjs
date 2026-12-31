@@ -20,7 +20,7 @@ test('GPS accepts running, a fresh segment and a long interruption',()=>{
  }
 });
 const settle=()=>new Promise(resolve=>setImmediate(resolve));
-async function live(t,phase='LAYING',onCommand=()=>{}){
+async function live(t,phase='LAYING',onCommand=()=>{},extra={}){
  let fix,signal,tick,delay,version=1,rows=[],conflict=null;
  const calls=[],walked=[],id='s',user={id:'u'};
  const channel={on(_,__,cb){signal=cb;return this;},subscribe(){}};
@@ -35,7 +35,7 @@ async function live(t,phase='LAYING',onCommand=()=>{}){
    if(body.expectedVersion!==version)return Response.json({error:'stale'},{status:409});
    version++;
   }
-  return Response.json({projection:{id,version,phase,role:phase==='LAYING'?'traceur':'driver'},acknowledgedVersion:version});
+  return Response.json({projection:{...extra,id,version,phase,role:phase==='LAYING'?'traceur':'driver'},acknowledgedVersion:version});
  });
  const c=createCoachingRemoteController({client,storage:{async update(_,f){return rows=f(rows);}},
   navigator:{geolocation:{watchPosition(cb){fix=cb;return 1;},clearWatch(){}}},onWalkingFix:(_,p)=>walked.push(p)});
@@ -223,4 +223,13 @@ test('GPS · une transmission de 1,8 s ne fait pas sauter le prochain cycle',asy
  const x=await live(t,'SEARCH_RUNNING',()=>{clock+=1800});
  for(let i=0;i<4;i++){x.fix(position(clock,48+i/100000));x.tick();await settle();clock+=3200;}
  assert.deepEqual(x.calls,Array(4).fill('command'));
+});
+
+test('Conducteur assisté · une réponse de 4,5 s ne repousse pas le lot suivant de 5 s',async t=>{
+ let clock=Date.now();
+ t.mock.method(Date,'now',()=>clock);
+ const x=await live(t,'SEARCH_RUNNING',()=>{clock+=4500;},{trackingState:'active',assistance:{radius:20}});
+ x.fix(position(clock,48));x.tick();await settle();
+ clock+=500;x.fix(position(clock,48.0001));x.tick();await settle();
+ assert.deepEqual(x.calls,['command','command']);assert.equal(x.rows().length,0);
 });

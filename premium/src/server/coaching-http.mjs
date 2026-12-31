@@ -60,7 +60,7 @@ async function contactDogMileage(admin,ownerId,dogs,now){
  });
  return dogMileageTotals(dogs,sources);
 }
-export function createCoachingHandler({admin,authClient,gpsMetricsEnabled=false,clock=Date.now,giftCodesEnabled=false,accountDeletionEnabled=false,teamContactsProvider=null,friendshipsEnabled=false,socialLiveEnabled=false,coachingInboxEnabled=false,pushDelivery=null,liveStartPushEnabled=false,background=work=>{void work.catch(()=>{});}}={}){
+export function createCoachingHandler({admin,authClient,gpsMetricsEnabled=false,conditionalReads=false,clock=Date.now,giftCodesEnabled=false,accountDeletionEnabled=false,teamContactsProvider=null,friendshipsEnabled=false,socialLiveEnabled=false,coachingInboxEnabled=false,pushDelivery=null,liveStartPushEnabled=false,background=work=>{void work.catch(()=>{});}}={}){
  const friendships=createCommunityFriendshipService(admin,{socialLiveEnabled});
  const push=createWebPushService(admin,pushDelivery);
  const coachingStagePush=createCoachingStagePush({admin,push,delivery:pushDelivery});
@@ -220,6 +220,26 @@ export function createCoachingHandler({admin,authClient,gpsMetricsEnabled=false,
   return respond(await packLive(visible,body.liveTracks));
  }
  if(body.operation==='profile')return respond({assisted_blind_version:1,driver_assist_version:1,id:uid,name:profile.display_name,profilePhoto:profile.profile_photo??null,qa:profile.qa,...capabilities,coaching_invitations_version:coachingInboxEnabled?1:0,coaching_team_version:typeof teamContactsProvider==='function'?1:0});
+ // Never accept client projections. A tag can only suppress an unchanged,
+ // still-authorized row. Older clients receive the original complete response.
+ if(conditionalReads&&body.revisions?.format===1&&['read','list'].includes(body.operation)){
+  const single=body.operation==='read';
+  if(single&&!uuid(body.sessionId))error('Identifiant de session invalide.');
+  const known=Object.fromEntries(Object.entries(body.revisions.known||{}).slice(0,30)
+   .filter(([id,tag])=>uuid(id)&&typeof tag==='string'&&tag.length<=80));
+  const rows=assertResult(await admin.rpc('coaching_conditional_read_v1',{
+   p_actor:uid,p_session:single?body.sessionId:null,p_known:known
+  }));
+  if(!Array.isArray(rows))error('Lecture indisponible.',503);
+  const revisions=rows.map(({id,tag})=>({id,tag}));
+  if(single){
+   if(!rows.length)error('Session inaccessible.',403);
+   if(rows[0].state===null)return respond({revisions,unchanged:true});
+   const projection=projectRemoteSession(rows[0].state,uid,clock());
+   return respond({...await packGps({projection},body.gpsCursor),revisions});
+  }
+  return respond({revisions,sessions:rows.filter(r=>r.state!==null).map(r=>projectRemoteSession(r.state,uid,clock()))});
+ }
  if(body.operation==='list'){const rows=assertResult(await admin.from('coaching_remote_sessions').select('id,state').contains('state',{members:[{id:uid}]}).order('updated_at',{ascending:false}).limit(30));return respond({sessions:rows.map(r=>projectRemoteSession(r.state,uid,clock()))});}
  const id=body.sessionId;if(!uuid(id))error('Identifiant de session invalide.');
  const load=async()=>assertResult(await admin.from('coaching_remote_sessions').select('state,version,owner_id').eq('id',id).maybeSingle());

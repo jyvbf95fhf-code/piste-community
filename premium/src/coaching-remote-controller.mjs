@@ -64,9 +64,12 @@ export function createCoachingRemoteController({client,onLocal=()=>{},onChange=(
    busy=true;
    void flush(true).then(()=>{
     failures=0;
-    retryAt=transport?.congested?.()?Date.now()+5000:0;
-   },()=>{
-    retryAt=Date.now()+Math.min(30000,5000*2**Math.min(++failures,3));
+    // An acknowledged slow write should not cost an extra assisted alert cycle.
+    // busy still serializes requests, and idle reads keep their own backoff.
+    const assisting=sensor.running()&&projection?.role==='driver'&&projection.phase==='SEARCH_RUNNING'&&projection.assistance&&projection.trackingState==='active';
+    retryAt=!assisting&&transport?.congested?.()?Date.now()+5000:0;
+   },error=>{
+    retryAt=Date.now()+(error?.status===402?60000:Math.min(30000,5000*2**Math.min(++failures,3)));
    }).finally(()=>{busy=false;});
   },5000);
  }return projection;}
