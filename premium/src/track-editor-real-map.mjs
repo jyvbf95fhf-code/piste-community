@@ -58,7 +58,7 @@ export function mountTrackEditorMap({cartoPremium=false,onBaseChange=()=>{},docu
   if(row.pending)map.removeLayer(row.pending);
   row.pending=null;
   const {url,...options}=editorBaseLayers[id];
-  const previous=row.visible,tiles=L.tileLayer(url,options);
+  let previous=row.visible;const tiles=L.tileLayer(url,options);
   row.tiles=tiles;
   if(previous)row.pending=tiles;
   for(const button of controls?.querySelectorAll('[data-editor-basemap-choice]')||[]){
@@ -83,7 +83,7 @@ export function mountTrackEditorMap({cartoPremium=false,onBaseChange=()=>{},docu
   if(previous)tiles.setOpacity(0);
   tiles.on('load',()=>{
    if(!current())return;
-   if(previous){tiles.setOpacity(1);map.removeLayer(previous)}
+   if(previous){tiles.setOpacity(1);map.removeLayer(previous);previous=null;}
    row.visible=tiles;row.pending=null;
   });
   if(!previous)row.visible=tiles;

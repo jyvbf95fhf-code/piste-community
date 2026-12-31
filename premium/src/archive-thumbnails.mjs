@@ -46,6 +46,6 @@ export function mountArchiveMaps({document=globalThis.document,L=globalThis.L,In
   for(const segment of segments)if(segment.length>1)L.polyline(segment.map(p=>[p.latitude,p.longitude]),{color:segment[0].planned?'#63ff70':'#87e7d7',weight:3,opacity:1,interactive:false}).addTo(map);
   L.circleMarker(origin,{radius:3,color:'#091a21',weight:1,fillColor:'#a5f39d',fillOpacity:1,interactive:false}).addTo(map);if(points.length>1)L.circleMarker(points.at(-1),{radius:3,color:'#fff',weight:1,fillColor:'#ff7676',fillOpacity:1,interactive:false}).addTo(map);
  };
- if(IntersectionObserver)observer=new IntersectionObserver(entries=>{for(const entry of entries)if(entry.isIntersecting){observer.unobserve(entry.target);void mount(entry.target).catch(()=>{});}},{rootMargin:'160px'});
+ if(IntersectionObserver)observer=new IntersectionObserver(entries=>{if(generation!==epoch)return;for(const entry of entries)if(entry.isIntersecting){observer.unobserve(entry.target);void mount(entry.target).catch(()=>{});}},{rootMargin:'160px'});
  for(const el of document?.querySelectorAll('[data-archive-map]')||[])if(observer)observer.observe(el);else void mount(el).catch(()=>{});
 }

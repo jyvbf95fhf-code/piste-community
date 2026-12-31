@@ -40,11 +40,13 @@ export function createCoachingHeading(map,root){
   map.stopHeadingUp();
   map.setBearing(0);
  };
- button.addEventListener('click',()=>{
+ const toggle=()=>{
   if(enabled)stop();
   else{enabled=true;following=true;follow();}
   updateButton();
- });
+ };
+ button.addEventListener('click',toggle);
+ map.once?.('unload',()=>button.removeEventListener?.('click',toggle));
  map.on('rotatestart',()=>{enabled=false;updateButton()});
  map.on('pistenorth',()=>{enabled=false;updateButton()});
  map.on('dragstart',()=>{
