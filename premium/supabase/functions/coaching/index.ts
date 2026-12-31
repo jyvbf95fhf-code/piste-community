@@ -9,4 +9,4 @@ const admin=createClient(url,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,options)
 const authClient=createClient(url,Deno.env.get('SUPABASE_ANON_KEY')!,options);
 const friendshipsEnabled=Deno.env.get('PISTE_COMMUNITY_FRIENDSHIPS')==='v1';
 const friendships=createCommunityFriendshipService(admin);
-Deno.serve(createCoachingHandler({admin,authClient,gpsMetricsEnabled:true,giftCodesEnabled:true,accountDeletionEnabled:true,friendshipsEnabled,socialLiveEnabled:true,coachingInboxEnabled:true,pushDelivery:webpush,liveStartPushEnabled:true,background:work=>EdgeRuntime.waitUntil(work.catch(()=>{})),teamContactsProvider:friendshipsEnabled?id=>friendships.contacts(id):null}));
+Deno.serve(createCoachingHandler({admin,authClient,gpsMetricsEnabled:true,conditionalReads:true,giftCodesEnabled:true,accountDeletionEnabled:true,friendshipsEnabled,socialLiveEnabled:true,coachingInboxEnabled:true,pushDelivery:webpush,liveStartPushEnabled:true,background:work=>EdgeRuntime.waitUntil(work.catch(()=>{})),teamContactsProvider:friendshipsEnabled?id=>friendships.contacts(id):null}));

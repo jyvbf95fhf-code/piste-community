@@ -77,7 +77,7 @@ export function createAssistAudio(onState=()=>{}){
  let owner='',pending='',blocked=false,fallback=false,current=null;
  function notify(){try{onState();}catch{}}
  function fresh(p){return p?.role==='driver'&&p.assistance&&p.phase==='SEARCH_RUNNING'&&p.trackingState==='active'&&!p.assistUncertain&&globalThis.navigator?.onLine!==false&&['out','back'].includes(p.assistSignal?.type)&&Math.abs(Date.now()-p.assistSignal.time)<=10000;}
- let latest='',player,serial=0,watchdog,previousSession;
+ let delayed=false,dismissed='',latest='',player,serial=0,watchdog,previousSession;
  const urls=new Map();
  function source(voice,back){
   const key=(voice?'voice':'chime')+(back?'back':'out');
@@ -152,9 +152,14 @@ export function createAssistAudio(onState=()=>{}){
  function update(p){
   const next=p?.role==='driver'&&p.assistance&&['SEARCH_READY','SEARCH_RUNNING'].includes(p.phase)?p.id:'';
   if(next!==owner){
-   stop();owner=next;latest='';blocked=false;fallback=false;
+   stop();owner=next;dismissed='';latest='';blocked=false;fallback=false;
   }
   current=next?p:null;
+  // Do not replay an old instruction. Distinguish it from a signal already played.
+  const keyNow=current?.id+'/'+current?.assistSignal?.time;
+  delayed=!!(current?.phase==='SEARCH_RUNNING'&&current.trackingState==='active'&&
+   ['out','back'].includes(current.assistSignal?.type)&&keyNow!==dismissed&&keyNow!==latest&&keyNow!==pending&&
+   Math.abs(Date.now()-current.assistSignal.time)>10000);
   if(!fresh(current)){
    if(pending||current?.trackingState==='paused'&&player&&!player.paused)stop();
    return;
@@ -167,7 +172,11 @@ export function createAssistAudio(onState=()=>{}){
   if(!current||!blocked)return;
   if(fresh(current)){
    play(current.assistance,current.assistSignal.type,null,current.id+'/'+current.assistSignal.time);
-  }else play(current.assistance,'test');
+  }else{
+   // A neutral retry acknowledges the warning, never replays an expired alert.
+   if(delayed){dismissed=current.id+'/'+current.assistSignal.time;delayed=false;}
+   play(current.assistance,'test');
+  }
  }
  function status(){
   if(!current)return null;
@@ -179,6 +188,7 @@ export function createAssistAudio(onState=()=>{}){
    return {message:'Son bloqué'+(detail?' · '+detail:''),button:live?'Rejouer l’alerte':'Tester et réactiver'};
   }
   if(suspended)return {message:'Assistance suspendue · '+suspended};
+  if(delayed)return {message:'Assistance retardée · alerte trop ancienne, son ignoré.'};
   return fallback?{message:'Voix indisponible · Carillon de secours'}:null;
  }
  return {arm,prepare,play,update,status,retry,close(){

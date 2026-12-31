@@ -79,17 +79,17 @@ export default async function handler(req,res){
   if(!rpc.ok)return deny(rpc.status===403?403:503);
   const hub=await rpc.json(),dbMs=Date.now()-t;
   if(!hub?.sampled||!Number.isFinite(hub.errors))return deny(503);
-  const [outside,home,conflicts,quotas,gps]=await Promise.all([
+  const [outside,home,conflicts,quotas,gpsResult]=await Promise.all([
    cached('providers',300000,async()=>Object.fromEntries(await Promise.all(Object.entries(providers).map(async([name,base])=>[name,await provider(base)])))),
    probe(),cached('logs',60000,logs),
    cached('quotas-'+new Date().toISOString().slice(0,10),60000,async()=>{
     const r=await timed(cfg.url+'/rest/v1/v2_routing_daily_quotas?select=provider,used,quota_limit&quota_day=eq.'+new Date().toISOString().slice(0,10),{headers});
     return r.ok?dailyCredits(await r.json()):null;
    })
-   ,cached('gps',60000,()=>gpsSummary(headers))
+   ,cached('gps',30000,async()=>({at:Date.now(),rows:await gpsSummary(headers)}))
   ]);
   const limit=Number(process.env.PISTE_DB_LIMIT_MB);
-  return res.json({at:Date.now(),sampled:hub.sampled,authMs,dbMs,gps,home,providers:outside,conflicts,quotas,bytes:hub.bytes,limit:limit>0?limit:500,limitDefault:!(limit>0),errors:hub.errors});
+  return res.json({at:Date.now(),sampled:hub.sampled,authMs,dbMs,gps:gpsResult?.rows??null,gpsCollectedAt:gpsResult?.at??null,home,providers:outside,conflicts,quotas,bytes:hub.bytes,limit:limit>0?limit:500,limitDefault:!(limit>0),errors:hub.errors});
  }catch{return deny(503);}
 }
 

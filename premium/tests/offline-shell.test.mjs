@@ -17,7 +17,7 @@ test('the waiting worker returns its own release notes without activating',()=>{
  let notes;
  handlers.message({data:{type:'PISTE_RELEASE_NOTES'},ports:[{postMessage(value){notes=value;}}],waitUntil(){assert.fail('reading notes must not activate the worker');}});
  assert.ok(notes.items.some(item=>item.includes('Mettez à jour tous vos appareils entre deux séances')));
- assert.equal(notes.id,'v2-couloir-20261230');
+ assert.equal(notes.id,'v2-sync-20261231');
  assert.ok(notes.items.some(item=>item.includes('Coaching')&&item.includes('coupure réseau')));
  assert.ok(notes.items.some(item=>item.includes('séances complètes')&&item.includes('réception des observateurs')));
  assert.equal(notes.action,undefined);

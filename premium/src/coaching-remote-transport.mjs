@@ -2,12 +2,20 @@ import {gpsCursor,restoreGps} from './coaching-gps-delta.mjs';
 import {assertSessionOwner,accountChanged} from './session-owner.mjs';
 import {COACHING_REMOTE as config} from './coaching-remote-config.mjs';
 export function createCoachingRemoteTransport({client,queue=null,sessionId=null,request=fetch,online=()=>true,onProjection=()=>{},onStatus=()=>{}}={}){
+ let catalogue=null,checked=null;
  let snapshot=null,channel=null,flushing=null,reading=null,readAgain=false,closed=false;const accept=p=>{if(p&&(!snapshot||p.id!==snapshot.id||p.version>snapshot.version)){snapshot=p;onProjection(structuredClone(p));}return snapshot;};
  async function call(body){return exchange(body,false);}
  async function exchange(body,full,expectedOwner){if(closed)throw Error('Connexion partagée fermée.');const {data,error}=await client.auth.getSession();if(closed)throw Error('Connexion partagée fermée.');const owner=data?.session?.user?.id;if(expectedOwner&&owner!==expectedOwner)throw Error('Le compte a changé.');if(error||!owner||queue?.ownerId&&owner!==queue.ownerId){readAgain=false;snapshot=null;onProjection(null);throw Object.assign(Error('Connexion requise.'),{status:401});}
   // Pin the exact base of this request even if a concurrent write finishes first.
   const base=!full&&sessionId&&body.sessionId===sessionId&&snapshot?.id===sessionId&&
    (body.operation==='read'||body.type==='gps-batch')?snapshot:null;
+  // Keep the exact owner and response base across concurrent requests.
+  const list=body.operation==='list'&&!full;
+  const probe=body.operation==='read'&&body.sessionId===sessionId&&!full;
+  const cached=list&&catalogue?.owner===owner?catalogue.rows:new Map();
+  const prior=probe&&base&&checked?.owner===owner&&checked.snapshot===base?checked:null;
+  if(list||probe)body={...body,revisions:{format:1,known:list?
+   Object.fromEntries([...cached].map(([id,r])=>[id,r.tag])):prior?{[sessionId]:prior.tag}:{}}};
   if(base){
    const cursor=await gpsCursor(base);
    if(closed)throw Error('Connexion partagée fermée.');
@@ -25,12 +33,30 @@ export function createCoachingRemoteTransport({client,queue=null,sessionId=null,
   if(closed)throw Error('Connexion partagée fermée.');
   try{await assertSessionOwner(client,owner);}
   catch(e){if(!closed){readAgain=false;snapshot=null;onProjection(null);}throw e;}
-  if(closed)throw Error('Connexion partagée fermée.');if(!response.ok){if([401,403].includes(response.status)){readAgain=false;snapshot=null;onProjection(null);}throw Object.assign(Error(value.error||'Synchronisation impossible.'),{status:response.status});}
+  if(closed)throw Error('Connexion partagée fermée.');if(!response.ok){if([401,403].includes(response.status)){catalogue=checked=null;readAgain=false;snapshot=null;onProjection(null);}throw Object.assign(Error(response.status===402?'Service restreint · prévenez l’administrateur.':value.error||'Synchronisation impossible.'),{status:response.status});}
+  if(list&&Array.isArray(value.revisions)){
+   const changed=new Map(value.sessions.map(p=>[p.id,p])),rows=new Map(),sessions=[];
+   for(const {id,tag} of value.revisions){
+    const item=changed.get(id)??(cached.get(id)?.tag===tag?cached.get(id)?.item:null);
+    if(!item||!tag||rows.has(id))throw Error('Liste incomplète. Actualisez les séances.');
+    sessions.push(item);
+    // Active sessions have time-dependent fields. Only retain finished projections.
+    if(['ARCHIVED','DEBRIEF','CANCELLED','INTERRUPTED','LEFT'].includes(item.phase))
+     rows.set(id,changed.has(id)?{tag,item:structuredClone(item)}:cached.get(id));
+   }
+   catalogue={owner,rows};
+   value={sessions:sessions.map(p=>changed.has(p.id)?p:structuredClone(p))};
+  }
+  if(probe&&value.unchanged===true){
+   const rev=value.revisions?.[0];
+   if(!prior||rev?.id!==sessionId||rev.tag!==prior.tag)throw Error('Lecture non confirmée.');
+   value={projection:structuredClone(base),revisions:value.revisions};
+  }
   if(invalidDelta){
    // Retry once without compression. A GPS command keeps its idempotency key.
    if(!full&&body.gpsCursor&&(body.operation==='read'||(body.type==='gps-batch'&&body.commandId))){
     const {gpsCursor:ignored,...original}=body;
-    return exchange(original,true);
+    return exchange(original,true,owner);
    }
    throw Error('Tracé non confirmé. Points conservés sur cet appareil.');
   }
@@ -49,7 +75,10 @@ export function createCoachingRemoteTransport({client,queue=null,sessionId=null,
     !Number.isSafeInteger(value.acknowledgedVersion)||value.acknowledgedVersion<1||
     value.acknowledgedVersion>value.projection.version))
    throw Error('Envoi non confirmé. Réessayez le même message.');
-  if(value.projection)accept(value.projection);return value;}
+  if(value.projection)accept(value.projection);
+  const rev=value.revisions?.[0];
+  if(probe&&rev?.id===sessionId&&rev.tag&&snapshot===value.projection)checked={owner,snapshot,tag:rev.tag};
+  return value;}
  // Poll against the start of the last successful read, never its completion.
  // Explicit reads (resume, reconnect, conflict handling) always bypass this budget.
  let retryReadAt=0,readFailures=0;
@@ -91,6 +120,7 @@ export function createCoachingRemoteTransport({client,queue=null,sessionId=null,
    return value;
    }).catch(error=>{
    lastRead=null;
+   if(error.status===402){retryReadAt=Date.now()+60000;readAgain=false;}
    if(error.unavailable||error.status===429||error.status>=500){
     const delay=Math.min(30000,5000*2**Math.min(readFailures++,3));
     retryReadAt=Date.now()+delay+Math.floor(Math.random()*1000);
@@ -228,6 +258,6 @@ export function createCoachingRemoteTransport({client,queue=null,sessionId=null,
   if(!reading&&spectator()&&signal?.sessionId===sessionId&&Number.isSafeInteger(signal.version)&&signal.version>0){
    scheduleViewer(signal.version);return;
   }
-  clearEcho();refreshSignal(signal);});channel.subscribe(status=>{if(['CHANNEL_ERROR','TIMED_OUT','CLOSED'].includes(status))onStatus('Suivi direct interrompu · reconnexion nécessaire.');if(status==='SUBSCRIBED')void read().catch(e=>onStatus(e.message));});return ()=>{if(channel)void client.removeChannel(channel);channel=null;};},disconnect(){clearTimeout(signalTimer);wanted=0;draft=null;clearEcho();closed=true;readAgain=false;if(channel)void client.removeChannel(channel);channel=null;snapshot=null;onProjection(null);}};
+  clearEcho();refreshSignal(signal);});channel.subscribe(status=>{if(['CHANNEL_ERROR','TIMED_OUT','CLOSED'].includes(status))onStatus('Suivi direct interrompu · reconnexion nécessaire.');if(status==='SUBSCRIBED')void read().catch(e=>onStatus(e.message));});return ()=>{if(channel)void client.removeChannel(channel);channel=null;};},disconnect(){catalogue=checked=null;clearTimeout(signalTimer);wanted=0;draft=null;clearEcho();closed=true;readAgain=false;if(channel)void client.removeChannel(channel);channel=null;snapshot=null;onProjection(null);}};
 }
 

@@ -54,11 +54,13 @@ export function report(h,now=Date.now()){
  }
  const gps=[],history=[];
  if(Array.isArray(h.gps)){
+  if(number(h.gpsCollectedAt))notes.push('Relevé GPS collecté à '+clock(h.gpsCollectedAt)+' · heure de Paris.');
   for(const g of h.gps){
-   const fresh=number(g.at)&&g.at<=now+5000&&now-g.at<=120000;
+   const age=number(g.at)&&g.at<=now+5000?Math.max(0,now-g.at):Infinity;
+   const fresh=age<=60000;
    const current=g.active===true&&fresh&&number(g.lastLag);
    const serious=g.lastLag>=30000||g.pending>=30;
-   const late=g.lastLag>=10000||g.pending>=10;
+   const late=age>=30000||g.lastLag>=10000||g.pending>=10;
    const level=!g.active?'past':!current?'unknown':serious?'bad':late?'warn':'ok';
    const seconds=ms=>(ms/1000).toFixed(1).replace('.',',')+' s';
    const name=g.kind+' · '+g.ref;
@@ -67,7 +69,9 @@ export function report(h,now=Date.now()){
     notes.push(name+(g.samples>0?' · '+g.samples+' réceptions Live échantillonnées, dernière à '+clock(g.seen)+' · moyennes sur ces mêmes points · téléphone → serveur '+seconds(g.upstream)+' · serveur → observateur '+seconds(g.downstream)+' · total '+seconds(g.total):' · Réception observateur non mesurée.'));
    }
    if(g.active){
-    gps.push({name,level,value:current?'Dernier délai '+seconds(g.lastLag)+' · file '+(g.pending??'—'):'Aucun relevé récent'});
+    const when=number(age)?'Dernier point il y a '+seconds(age):'Aucun relevé récent';
+    gps.push({name,level,value:current?when+' · délai '+seconds(g.lastLag)+' · file '+(g.pending??'—'):when+' · transmission à vérifier'});
+    if(!current)alerts.push({level,tip:name+' · Vérifiez la pause, le réseau et la dernière position reçue.'});
     if(level==='bad'||level==='warn')alerts.push({level,tip:name+' · Dernier point à '+clock(g.at)+'. Vérifiez la synchronisation en cours.'});
    }
    const incident=g.max>=10000||g.errors>0||g.pending>=10;
