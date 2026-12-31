@@ -31,6 +31,7 @@ node --test \
   tests/backup-integrity.test.mjs \
   tests/gps-live-performance.test.mjs \
   tests/gps-continuity.test.mjs \
+  tests/offline-shell.test.mjs \
   tests/offline-recovery.test.mjs \
   tests/account-boundaries.test.mjs \
   tests/live-cost.test.mjs \
@@ -45,7 +46,12 @@ if curl -fsSL --max-time 25 https://unpkg.com/maplibre-gl@5.23.0/dist/maplibre-g
 else
   rm -f carto/liberty.json
 fi
-node scripts/build-offline-assets.mjs
+# Preview toolbar changes index.html after build. Only production serves exact build bytes.
+if [ "${VERCEL_ENV:-}" = production ]; then
+  node scripts/build-offline-assets.mjs --deployment
+else
+  node scripts/build-offline-assets.mjs
+fi
 
 if [ "${VERCEL_ENV:-}" = production ]; then rm -f admin-essai.html; fi
 
