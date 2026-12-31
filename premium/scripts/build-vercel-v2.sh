@@ -46,7 +46,12 @@ if curl -fsSL --max-time 25 https://unpkg.com/maplibre-gl@5.23.0/dist/maplibre-g
 else
   rm -f carto/liberty.json
 fi
-node scripts/build-offline-assets.mjs --deployment
+# Preview toolbar changes index.html after build. Only production serves exact build bytes.
+if [ "${VERCEL_ENV:-}" = production ]; then
+  node scripts/build-offline-assets.mjs --deployment
+else
+  node scripts/build-offline-assets.mjs
+fi
 
 if [ "${VERCEL_ENV:-}" = production ]; then rm -f admin-essai.html; fi
 
