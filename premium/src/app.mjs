@@ -33,6 +33,7 @@ import {registerOfflineShell} from './offline-shell.mjs';
 let syncPullPage;
 registerOfflineShell();
 import {openReportEditor,restoreReportDraft,printPersonalReport} from './report-editor.mjs';
+import {createScreenTimer} from './screen-timer.mjs';
 import {createForegroundRefresh} from './foreground-refresh.mjs';
 import {classifyPisteSessions,createPisteSelection,backupPisteLocal} from './piste-bulk.mjs';
 import {createPisteHistoryClient} from './piste-history-client.mjs';
@@ -499,9 +500,9 @@ function reconcileCommunityFriendships(route){
 }
 const friendshipForeground=createForegroundRefresh({interval:15000});
 function tickFriendshipNotifications(force=false){
- const route=location.pathname,instance=persistentCommunity;
+ const instance=persistentCommunity;
  if(!instance||(!force&&coachingInProgress()))return;
- return friendshipForeground.run({ownerId:communityOwnerId,visible:document.visibilityState==='visible'&&navigator.onLine!==false,force,refresh:()=>instance.refresh()});
+ return friendshipForeground.run({ownerId:communityOwnerId,visible:document.visibilityState==='visible'&&navigator.onLine!==false,force,refresh:()=>instance.refresh({periodic:!force})});
 }
 setInterval(()=>{void tickFriendshipNotifications()?.catch(()=>{});},15000);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){void tickFriendshipNotifications(true)?.catch(()=>{});if(location.pathname.startsWith('/community'))void persistentFeed?.refresh(resolveCommunityRoute(location.pathname)?.type==='post'?{postId:resolveCommunityRoute(location.pathname).id}:{}).catch(()=>{});}});
@@ -509,9 +510,10 @@ window.addEventListener('online',()=>{void tickFriendshipNotifications(true)?.ca
 let opsLiveRemote=null,opsLiveBindings=null,opsLiveRemoteOwner=null,opsLiveAttempt=0;
 const opsRefreshGate=createOpsRefreshGate();
 const checkOpsCapacity=createCapacityMonitor({estimate:()=>navigator.storage?.estimate?.()});
-let capacityTimer=null,capacityWarning=false;
+const capacityTimer=createScreenTimer();
+let capacityWarning=false;
 function monitorOpsCapacity(mission){
- clearInterval(capacityTimer);
+ capacityTimer.stop();
  capacityWarning=false;
  const panel=document.querySelector('[data-operational-mission-id][data-operational-status]');
  if(!panel||!mission||mission.cloudReadOnly||!['Brouillon','En cours'].includes(mission.status))return;
@@ -524,8 +526,7 @@ function monitorOpsCapacity(mission){
   if(notice)notice.hidden=!low;
   showOpsConnectivity();
  };
- void refresh();
- capacityTimer=setInterval(refresh,60000);
+ capacityTimer.start(panel,refresh,60000);
 }
 function showOpsStatus(node,status){
  const preflight=node.hasAttribute('data-ops-preflight');
@@ -771,9 +772,9 @@ function opsLivePolicy(id,mission=operationalStore.get(id)){
 
 let notifiedCoachingStarts=new Set();
 let operationalUI={mode:'',eventType:'Départ',note:''};
-let operationalChronoInterval=null;
-let coachingAgeInterval=null;
-let gpsChronoInterval=null;
+const operationalChronoInterval=createScreenTimer();
+const coachingAgeInterval=createScreenTimer();
+const gpsChronoInterval=createScreenTimer();
 const sessionGestures = mountSessionUnlockGestures({
   document, window, onDiagnostic:noteOpsLifecycle, searchLocked: () => searchUI.locked,
   unlockSearch() {
@@ -1058,9 +1059,8 @@ function exitActor(){return qaInitialized?{participantId:preparationState?.viewe
 function cleanupCoachingExit(){
  exitActions.invalidate();
  sessionGestures.cancelSearch();
- if(gpsChronoInterval)clearInterval(gpsChronoInterval);
- gpsChronoInterval=null;
- if(coachingAgeInterval)clearInterval(coachingAgeInterval);coachingAgeInterval=null;
+ gpsChronoInterval.stop();
+ coachingAgeInterval.stop();
  tracerUI={};searchUI={};preparationUI={simulatorOpen:false,feedback:''};
 }
 function applyExitSnapshot(n){preparationState=n.preparationState;tracerState=n.tracerState;searchState=n.searchState;if(!qaInitialized)coachingDraft=n.draft;}
@@ -1532,25 +1532,22 @@ function render(focus=false) {
  monitorOpsCapacity(operationalMission);
  showCoachingHistoryWarning();
  showCoachingPreparationWarning();
- if(operationalChronoInterval)clearInterval(operationalChronoInterval);
- operationalChronoInterval=null;
- if(gpsChronoInterval)clearInterval(gpsChronoInterval);
- gpsChronoInterval=null;
+ operationalChronoInterval.stop();
+ gpsChronoInterval.stop();
  const gpsClock=document.querySelector('[data-gps-clock]');
  if(gpsClock&&!gpsClock.closest('[data-gps-kind="ops"]')&&(tracerState.gpsPose?.phase==='active'||searchState.gpsSearch?.phase==='active')){const update=()=>{
    const screen=gpsClock.closest('[data-gps-live]');
    if(screen&&!screen.closest('.shared-terrain'))refreshLocalGpsBanner(screen,screen.dataset.gpsKind==='search'?searchState.gpsSearch:tracerState.gpsPose);
-   const n=Math.floor((searchState.gpsSearch?.phase==='active'?searchGpsActiveMs(searchState):Math.max(0,Date.now()-tracerState.gpsPose.startedAt))/1000);gpsClock.textContent=`${String(Math.floor(n/60)).padStart(2,'0')}:${String(n%60).padStart(2,'0')}`;};update();gpsChronoInterval=setInterval(update,1000);}
- if(coachingAgeInterval)clearInterval(coachingAgeInterval);
- coachingAgeInterval=null;
+   const n=Math.floor((searchState.gpsSearch?.phase==='active'?searchGpsActiveMs(searchState):Math.max(0,Date.now()-tracerState.gpsPose.startedAt))/1000);gpsClock.textContent=`${String(Math.floor(n/60)).padStart(2,'0')}:${String(n%60).padStart(2,'0')}`;};gpsChronoInterval.start(gpsClock,update);}
+ coachingAgeInterval.stop();
  if(operationalRoute?.type==='mission'&&operationalMission?.trackingState==='active'){
   const chrono=document.querySelector('[data-operational-chrono]');
-  if(chrono){const update=()=>{const seconds=Math.floor(operationalStore.trackingElapsedMs(operationalMission.id)/1000);chrono.textContent=operationalMission.gpsTrack?formatOperationalGpsClock(seconds*1000):`${String(Math.floor(seconds/3600)).padStart(2,'0')}:${String(Math.floor(seconds%3600/60)).padStart(2,'0')}:${String(seconds%60).padStart(2,'0')}`;};update();operationalChronoInterval=setInterval(update,1000);}
+  if(chrono){const update=()=>{const seconds=Math.floor(operationalStore.trackingElapsedMs(operationalMission.id)/1000);chrono.textContent=operationalMission.gpsTrack?formatOperationalGpsClock(seconds*1000):`${String(Math.floor(seconds/3600)).padStart(2,'0')}:${String(Math.floor(seconds%3600/60)).padStart(2,'0')}:${String(seconds%60).padStart(2,'0')}`;};operationalChronoInterval.start(chrono,update);}
  }
  const coachingAge=document.querySelector('[data-coaching-track-age]');
  if(coachingAge&&searchState.track_finished_at){
   const update=()=>{const age=trackAgeSeconds(searchState,Date.now());coachingAge.querySelector('strong').textContent=formatTrackAge(age);};
-  update();coachingAgeInterval=setInterval(update,1000);
+  coachingAgeInterval.start(coachingAge,update);
  }
  segment='Toutes';
  window.__PISTE_PROTOTYPE__=debugSnapshot(route);

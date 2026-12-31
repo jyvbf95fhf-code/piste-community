@@ -28,10 +28,11 @@ export function createCommunityFriendships({baseStore,ownerId,ownerName='Moi',ge
   view.replaceContactProjection({viewerId:ownerId,profiles:[...profiles.values()],contacts:value.contacts.map(c=>({userIds:[ownerId,c.id],quick_coaching_invite_authorized:c.quick_coaching_invite_authorized})),contactRequests:[...value.received,...value.sent]});ready=true;
  }
  let lastSnapshot=-Infinity;
- async function refresh({navigation}={}){
+ async function refresh({navigation,periodic=false}={}){
   if(!active()){dropAccount();return;}if(inFlight)return inFlight;
   const started=Date.now(),age=started-lastSnapshot;
-  if(ready&&passiveRoutes.has(navigation)&&age>=0&&age<15000)return;
+  // A scheduled poll may immediately follow a successful navigation read.
+  if(ready&&age>=0&&((periodic&&age<2000)||(passiveRoutes.has(navigation)&&age<15000)))return;
   const ticket=++epoch;loading=true;const previous=JSON.stringify(projection);message='Chargement des amitiés…';
   inFlight=(async()=>{try{const value=await call({operation:'community-friendship-snapshot'});if(active()&&ticket===epoch){accept(value);lastSnapshot=started;message='';}else dropAccount();}
    catch(error){if(active()&&ticket===epoch){clear();message=error.message||'Amis indisponibles.';}throw error;}

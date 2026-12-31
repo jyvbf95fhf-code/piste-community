@@ -31,6 +31,7 @@ node --test \
   tests/backup-integrity.test.mjs \
   tests/gps-live-performance.test.mjs \
   tests/gps-continuity.test.mjs \
+  tests/screen-timer.test.mjs \
   tests/offline-shell.test.mjs \
   tests/offline-recovery.test.mjs \
   tests/account-boundaries.test.mjs \
