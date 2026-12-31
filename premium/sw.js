@@ -1,5 +1,5 @@
 /* Static shell only. Never cache account API responses, GPS, reports or tokens. */
-const CACHE='piste-v2-static-a6724f6c9abc39fa';
+const CACHE='piste-v2-static-05de9d9c2ab8b411';
 const RELEASE={id:'v2-screen-20261231',items:[
  'Mettez à jour tous vos appareils entre deux séances. Terminez votre pistage avant toute mise à jour.',
  'Affichage · pause des chronomètres hors écran et moins de lectures répétées des contacts.',

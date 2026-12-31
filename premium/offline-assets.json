@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "revision": "a6724f6c9abc39fa",
+  "revision": "05de9d9c2ab8b411",
   "files": [
     "/index.html",
     "/src/account-analysis-sources.mjs",
@@ -372,6 +372,7 @@
     "/src/scientific-shell.mjs",
     "/src/scientific-statistics.mjs",
     "/src/scientific-store.mjs",
+    "/src/screen-timer.mjs",
     "/src/screens.mjs",
     "/src/search-outcome.mjs",
     "/src/server/coaching-service.mjs",
@@ -431,5 +432,5 @@
     "/src/vendor/supabase-client.mjs",
     "/src/web-push-client.mjs"
   ],
-  "bytes": 7552462
+  "bytes": 7552846
 }
