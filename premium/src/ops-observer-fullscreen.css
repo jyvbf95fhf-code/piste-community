@@ -40,3 +40,11 @@
  margin:0;padding:6px 10px;border:1px solid #ffffff40;border-radius:12px;background:#13273c;color:white;
 }
 .ops-observer-actions .gps-action-messages svg{width:20px;height:20px}
+
+[data-live-role="ops_trace_observer"] .live-observer-status:not([hidden]){display:flex;flex-direction:column;align-items:flex-start;gap:4px;pointer-events:none}
+.live-observer-status .ops-state-banner{display:block;color:#271a04!important;background:#ffda80;padding:7px 14px;border-radius:10px;font:800 clamp(21px,5vw,30px)/1.15 system-ui!important;box-shadow:0 2px 8px #0005}
+.live-observer-status .ops-state-banner[data-stop="true"]{background:#ffb1a2;color:#360e09!important}
+.live-observer-status .ops-location{color:white;font-weight:700;overflow-wrap:anywhere}
+.ops-stop-pin{text-align:center}
+.ops-stop-pin b{display:block;background:#841e20;color:white;border:2px solid white;border-radius:8px;font:800 14px/24px system-ui;box-shadow:0 1px 5px #0008}
+.ops-stop-pin:after{content:"";display:block;width:0;margin:auto;border:8px solid transparent;border-top-color:white}

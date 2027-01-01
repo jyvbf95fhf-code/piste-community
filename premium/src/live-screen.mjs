@@ -1,3 +1,4 @@
+import {opsMapInfo} from './ops-observer-info.mjs';
 import {portrait,friend,tier} from './field-identity.mjs';
 import {modeBadge} from './coaching-observer.mjs';
 import {gpsAgeMessage,gpsDelay} from './gps-continuity.mjs';
@@ -56,13 +57,15 @@ export function LiveDetailScreen(projection,{wide=false,now=Date.now(),refreshin
  if(!resultScreen&&(projection?.ended||projection?.status==='ended'||projection?.state==='Fin de piste'))return `<section class="live-page live-ended" data-live-ended><span class="eyebrow">DIFFUSION CLÔTURÉE</span><h1>Live terminé</h1><p>La diffusion est arrêtée. Aucune nouvelle position n’est transmise aux observateurs.</p><a class="button button-gold" href="/live">Retour au Live</a></section>`;
  if(!projection)return `<section class="live-page">${EmptyState('Live indisponible','Cette session n’est pas partagée avec vous ou votre accès a été révoqué.','shield')}<a class="button button-dark" href="/live">Retour au Live</a></section>`;
  const ops=projection.sessionType==='ops';
- const map=ops?{gpsTrack:projection.gpsTrack,trace:projection.trace,events:projection.events||[]}:projection.map||{};
+ const map=ops?{gpsTrack:resultScreen&&projection.gpsTrack?{...projection.gpsTrack,phase:'finished',opsStop:true}:projection.gpsTrack,trace:projection.trace,events:projection.events||[]}:projection.map||{};
  const track=ops?projection.gpsTrack:map.gpsSearch||map.gpsPose;
  const distance=ops?projection.distance:track?.distanceM;
  const seconds=ops?projection.trackingSeconds:Number.isFinite(track?.elapsedMs)?Math.floor(track.elapsedMs/1000):null;
  const dog=ops?projection.dogName:typeof projection.dog==='string'?projection.dog:projection.dog?.name;
  const phase=!ops&&projection.trackingState==='paused'?'En pause':resultScreen?'Mission terminée':ops&&projection.state==='Pause'?'En pause':ops&&projection.state==='En cours'?'Pistage en cours':stateLabel(ops?projection.state:projection.phase);
  const outcome=resultScreen&&Object.hasOwn(opsResultLabels,projection.outcome)?opsResultLabels[projection.outcome]:null;
+ const alert=ops&&(resultScreen?'Piste terminée':projection.state==='Pause'?'En pause':'');
+ const info=ops?opsMapInfo(track,resultScreen):'';
  const expanded=wide;
  const recording=projection.phase==='LAYING'?map.gpsPose:projection.phase==='SEARCH_RUNNING'?map.gpsSearch:null;
  const last=ops?projection.lastPositionAt:recording?.segments?.at(-1)?.at(-1)?.timestamp;
@@ -97,12 +100,14 @@ export function LiveDetailScreen(projection,{wide=false,now=Date.now(),refreshin
   ${resultScreen?`<div class="live-observer-result" role="status"><span>Mission terminée</span><strong>${e(outcome||'Résultat en attente')}</strong></div>`:''}
   <div class="live-observer-map">
    ${expanded?`<div class="live-map-overlay-top"><strong>${e(dog||`Live ${type}`)}</strong><span>Lecture seule</span>${coachingModeBadge(projection)}${ops?'':`<button type="button" class="live-map-refresh" data-refresh-friend-live aria-label="Actualiser le Live" title="Actualiser le Live" ${refreshing?'disabled':''}>↻</button>`}<a href="?ecran=0" class="live-map-close" aria-label="Fermer la carte">✕ Fermer la carte</a></div>`:''}
-   <div class="live-observer-status" data-observer-activity="${activityState}" ${!resultScreen&&(phase||gps)?'':'hidden'}>
-    ${phase?`<strong>${e(phase)}</strong>`:''}
-    ${gps?`<span role="status">${e(gps)}</span>`:''}
+   <div class="live-observer-status" data-observer-activity="${activityState}" ${alert||phase||gps||info?'':'hidden'}>
+    ${alert?`<strong role="status" class="ops-state-banner" data-stop="${resultScreen}">${alert}</strong>`:''}
+    ${info?`<span class="ops-location">${info}</span>`:''}
+    ${!alert&&phase?`<strong>${e(phase)}</strong>`:''}
+    ${!resultScreen&&gps?`<span role="status">${e(gps)}</span>`:''}
     ${showAge?`<span data-live-position-time="${last}">${positionAge(last,now)}</span>`:''}
    </div>
-   ${ReadOnlyRealMap(map,{terrainDetails:true,label:`Carte Live ${type} · lecture seule`,followSessionId:sessionId,conductorMarker:ops||!!map.gpsSearch,defaultBase:ops?null:'aerial'})}
+   ${ReadOnlyRealMap(map,{terrainDetails:true,label:`Carte Live ${type} · lecture seule`,followSessionId:sessionId,conductorMarker:ops?!resultScreen:!!map.gpsSearch,defaultBase:ops?null:'aerial'})}
    ${!ops&&projection.phase==='SEARCH_RUNNING'?coachingVideoSlot(projection.id,'viewer'):''}
    ${expanded&&ops
     ?`<div class="ops-observer-bottom">${opsActions}${metricsMarkup}</div>`
