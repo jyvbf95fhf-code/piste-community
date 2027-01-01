@@ -61,7 +61,7 @@ fi
 
 if [ "${VERCEL_ENV:-}" = production ]; then rm -f admin-essai.html; fi
 
-if [ "${VERCEL_ENV:-}" = preview ]; then cp tests/assistance-preview.html assistance.html; cp tests/gps-preview.html gps.html; else rm -f tests/assistance-preview.html tests/gps-preview.html; fi
+if [ "${VERCEL_ENV:-}" = preview ]; then cp tests/satellite-preview.html satellite.html; cp tests/assistance-preview.html assistance.html; cp tests/gps-preview.html gps.html; else rm -f tests/assistance-preview.html tests/gps-preview.html; fi
 
 if [ "${VERCEL_ENV:-}" = preview ] && [ -f assistance.html ]; then
 node --input-type=module <<'JS'
@@ -73,6 +73,39 @@ try{
  page.setDefaultTimeout(4000);
  page.on('pageerror',e=>console.log(e.message));
  await page.route('**/*',r=>new URL(r.request().url()).hostname==='test.local'?r.fulfill({path:'.'+new URL(r.request().url()).pathname}):r.abort());
+ {
+  const pattern='https://data.geopf.fr/**';
+  const levels=new Set();
+  await page.route(pattern,r=>{
+   const level=Number(new URL(r.request().url()).searchParams.get('TILEMATRIX'));
+   levels.add(level);
+   return r.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="'+(level===17?'red':'blue')+'"/></svg>'});
+  });
+  await page.goto('https://test.local/satellite.html');
+  await page.waitForSelector('.leaflet-retina-pane img.leaflet-tile-loaded');
+  if(!levels.has(17)||!levels.has(18))throw Error('Satellite levels missing');
+  const inspect=async()=>{
+   const image=(await page.screenshot()).toString('base64');
+   return page.evaluate(async base64=>{
+    const i=new Image();i.src='data:image/png;base64,'+base64;await i.decode();
+    const c=document.createElement('canvas');c.width=i.width;c.height=i.height;
+    const ctx=c.getContext('2d');ctx.drawImage(i,0,0);
+    return [90,290].map(x=>ctx.getImageData(x,310,1,1).data[0]).join(',');
+   },image);
+  };
+  if(await inspect()!=='255,0')throw Error('Satellite split');
+  await page.locator('[data-pos="0"]').tap();
+  if(await inspect()!=='0,0')throw Error('Satellite HD');
+  await page.locator('[data-pos="100"]').tap();
+  if(await inspect()!=='255,255')throw Error('Satellite original');
+  await page.locator('#plus').tap();
+  await page.waitForSelector('img[src*="TILEMATRIX=19&"]');
+  await page.locator('#site').selectOption({index:1});
+  await page.locator('#trace').tap();
+  await page.waitForSelector('.hd-ribbon',{state:'attached'});
+  await page.unroute(pattern);
+  console.log('Mobile satellite 17/18/19 split and HD OK');
+ }
  await page.goto('https://test.local/assistance.html');
  const click=s=>page.locator(s).tap();
  for(const free of [true,false]){

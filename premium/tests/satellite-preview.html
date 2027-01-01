@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex">
+<title>PISTE · Comparatif satellite</title>
+<link rel="stylesheet" href="/src/vendor/leaflet.css"><link rel="stylesheet" href="/src/ultra-traces.css">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#081621;color:#f5fbff;font:15px system-ui,sans-serif;display:flex;flex-direction:column;height:100vh;height:100dvh;min-height:450px}
+header,footer{padding:10px 16px;position:relative;background:#091925}header{padding-top:calc(10px + env(safe-area-inset-top));display:flex;align-items:center;justify-content:space-between}
+header b{letter-spacing:.14em;color:#93efca}small{font-size:12px;color:#b9cddd}main{position:relative;flex:1;isolation:isolate;overflow:hidden}
+#map{position:absolute;inset:0;background:#213747;z-index:0}
+button,select{font:600 14px system-ui;color:inherit;min-height:42px;border:1px solid #375263;background:#132c3b;border-radius:12px;padding:0 12px;cursor:pointer;touch-action:manipulation}
+button[aria-pressed=true]{color:#052032;background:#93efca;border-color:transparent}
+#split{position:absolute;inset:0 auto 0 50%;width:44px;transform:translateX(-50%);display:grid;place-items:center;touch-action:none;cursor:ew-resize}
+#split:before{content:'';position:absolute;inset:0 auto;width:2px;background:#fff;box-shadow:0 0 4px #000}
+#split span{background:#fff;color:#092334;font:bold 24px system-ui;width:42px;height:42px;text-align:center;line-height:39px;border-radius:50%;z-index:1;box-shadow:0 1px 9px #0006}
+#split[hidden],.tag[hidden]{display:none}
+.tag,#info,#zoom{position:absolute;border-radius:10px;background:#061924e8;box-shadow:0 2px 6px #0003;padding:7px 11px;font-size:13px;font-weight:650;pointer-events:none}
+.tag{top:12px;left:12px}#right{left:auto;right:12px;color:#9dffda}
+#info{bottom:26px;left:12px;max-width:70%}#info:empty{display:none}
+#controls{position:absolute;right:10px;bottom:27px;display:grid;gap:4px}#controls button{font-size:22px;background:#081d2deb;width:44px}#zoom{position:static;text-align:center}
+footer{padding-bottom:calc(12px + env(safe-area-inset-bottom))}nav,.range{display:flex;gap:6px;max-width:600px;margin:auto}nav button{flex:1;padding:0 5px}
+.range{align-items:center}input{min-width:0;flex:1;height:38px;accent-color:#96ebcd;cursor:ew-resize}
+footer small{display:block;text-align:center}#trace{font-size:12px;min-height:36px}
+.leaflet-control-attribution{font-size:10px}
+@media(max-height:520px){header,footer{padding:4px 12px}footer small{display:none}}
+</style></head>
+<body>
+<header><div><b>PISTE</b> <small> · ESSAI IGN</small></div>
+<select id="site" aria-label="Recentrer la carte sur un lieu"><option>Châtenois</option><option>Forêt</option><option>Champs</option></select></header>
+<main><div id="map"></div>
+<span id="left" class="tag">Actuel</span><span id="right" class="tag">HD Retina</span>
+<div id="split" aria-hidden="true"><span>↔</span></div>
+<div id="info" role="status"></div>
+<div id="controls"><button id="plus" aria-label="Zoom avant">+</button><span id="zoom"></span><button id="minus" aria-label="Zoom arrière">−</button></div>
+</main>
+<footer><nav><button data-pos="100">Actuel</button><button data-pos="50">Comparer</button><button data-pos="0">HD Retina</button></nav>
+<div class="range"><input aria-label="Part du fond actuel" id="range" type="range" min="0" max="100" value="50"><button id="trace" aria-pressed="false">Trace fictive</button></div>
+<small>Glisse le curseur ou déplace la carte avec le doigt.</small></footer>
+<script src="/src/vendor/leaflet.js"></script>
+<script type="module">
+import {installUltra} from '/src/ultra-traces.mjs';
+installUltra(L);
+const $=s=>document.querySelector(s);
+const sites=[[48.271,7.263],[48.265,7.243],[48.270,7.296]];
+const map=L.map('map',{minZoom:14,maxZoom:18,zoomControl:false,zoomAnimation:false,fadeAnimation:false}).setView(sites[0],17);
+map.attributionControl.setPrefix(false);
+const pane=map.createPane('retina');pane.style.zIndex=240;pane.style.pointerEvents='none';
+const url='https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&FORMAT=image/jpeg&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}';
+const range=$('#range'),split=$('#split'),state=$('#info');
+const layers=[0,1].map(n=>{
+ const layer=L.tileLayer(url,{tileSize:n?128:256,zoomOffset:n,pane:n?'retina':'tilePane',maxZoom:18,keepBuffer:1,updateWhenIdle:true,attribution:'Photos © <a href="https://cartes.gouv.fr/">IGN · BD ORTHO</a>'});
+ layer.on('loading load tileerror tileunload',()=>requestAnimationFrame(status));
+ return layer.addTo(map);
+});
+function status(){
+ const visible=layers.filter((l,i)=>i?+range.value<100:+range.value>0);
+ const missing=visible.some(l=>[...l.getContainer().querySelectorAll('img')].some(i=>i.complete&&!i.naturalWidth));
+ state.textContent=visible.some(l=>l.isLoading())?'Chargement IGN…':missing?'Image IGN manquante · déplace la carte':'';
+}
+function clip(){
+ const part=Number(range.value),size=map.getSize(),a=map.containerPointToLayerPoint([size.x*part/100,0]);
+ const path='polygon('+a.x+'px '+a.y+'px,'+(a.x+size.x)+'px '+a.y+'px,'+(a.x+size.x)+'px '+(a.y+size.y)+'px,'+a.x+'px '+(a.y+size.y)+'px)';
+ pane.style.clipPath=path;pane.style.webkitClipPath=path;
+ pane.style.visibility=part===100?'hidden':'visible';
+}
+function compare(v){
+ range.value=v;
+ const val=Number(range.value);
+ split.style.left=val+'%';split.hidden=val===0||val===100;
+ $('#left').hidden=val<22;$('#right').hidden=val>72;
+ for(const b of document.querySelectorAll('[data-pos]'))b.setAttribute('aria-pressed',String(+b.dataset.pos===50?val>0&&val<100:+b.dataset.pos===val));
+ clip();status();
+}
+range.oninput=()=>compare(range.value);
+for(const b of document.querySelectorAll('[data-pos]'))b.onclick=()=>compare(b.dataset.pos);
+split.onpointerdown=e=>{split.setPointerCapture(e.pointerId);e.preventDefault()};
+split.onpointermove=e=>{if(split.hasPointerCapture(e.pointerId)){const box=$('main').getBoundingClientRect();compare(Math.max(5,Math.min(95,100*(e.clientX-box.left)/box.width)))}};
+map.on('move resize zoom',clip);
+function zoom(){$('#zoom').textContent=map.getZoom();$('#plus').disabled=map.getZoom()===18;$('#minus').disabled=map.getZoom()===14;}
+map.on('zoomend',zoom);zoom();compare(50);
+$('#plus').onclick=()=>map.zoomIn();$('#minus').onclick=()=>map.zoomOut();
+let line;
+function draw(){
+ if(line)line.remove();
+ if($('#trace').getAttribute('aria-pressed')!=='true')return;
+ const [x,y]=sites[$('#site').selectedIndex];
+ line=L.polyline([[-10,-8],[-6,-7],[-5,1],[-1,3],[2,-3],[6,-4],[8,2],[11,4]].map(([i,j])=>[x+i/10000,y+j/10000]),{color:'#62c6e5',pisteTrace:true,interactive:false,weight:4}).addTo(map);
+}
+$('#trace').onclick=e=>{e.currentTarget.setAttribute('aria-pressed',String(e.currentTarget.getAttribute('aria-pressed')!=='true'));draw()};
+$('#site').onchange=e=>{map.setView(sites[e.target.selectedIndex],17,{animate:false});draw()};
+new ResizeObserver(()=>map.invalidateSize()).observe($('#map'));
+</script></body></html>
