@@ -14,8 +14,9 @@ export function mountArchiveMaps({document=globalThis.document,L=globalThis.L,In
   let segments;try{segments=JSON.parse(el.dataset.archiveMap);}catch{return;}if(!Array.isArray(segments)||!segments.length||!segments.every(s=>Array.isArray(s)&&s.length&&s.every(valid)))return;
   const current=()=>generation===epoch&&el.isConnected&&owner===getOwnerId();if(!current())return;
   const row={map:null,urls:new Set()};rows.push(row);
-  const ultra=document.documentElement?.classList?.contains('piste-ultra'),width=el.clientWidth,height=el.clientHeight;let key=null;
-  try{if(owner)key=await thumbnailCacheKey(segments,width,height);if(key&&ultra)key+='-ultra';}catch{}
+  const classes=document.documentElement?.classList,ultra=classes?.contains('piste-ultra'),hd=classes?.contains('piste-hd');
+  const width=el.clientWidth,height=el.clientHeight;let key=null;
+  try{if(owner)key=await thumbnailCacheKey(segments,width,height);if(key&&(ultra||hd))key+=ultra?'-ultra':'-hd';}catch{}
   const paint=blob=>new Promise(resolve=>{
    if(!current())return resolve(false);const img=document.createElement('img'),url=URL.createObjectURL(blob);row.urls.add(url);img.alt='';img.setAttribute('aria-hidden','true');img.dataset.archiveSnapshot='true';
    img.onload=()=>{if(!current())return resolve(false);row.map?.remove();row.map=null;el.replaceChildren(img);resolve(true);};
@@ -38,9 +39,9 @@ export function mountArchiveMaps({document=globalThis.document,L=globalThis.L,In
     if(ultra){ctx.fillStyle='rgba(0,0,0,.21)';ctx.fillRect(0,0,width,height);}
     ctx.strokeStyle='#87e7d7';ctx.lineWidth=3;ctx.lineJoin=ctx.lineCap='round';
     for(const segment of segments)if(segment.length>1){ctx.strokeStyle=segment[0].planned?'#63ff70':'#87e7d7';ctx.beginPath();segment.forEach((p,i)=>{const point=map.latLngToContainerPoint([p.latitude,p.longitude]);if(i)ctx.lineTo(point.x,point.y);else ctx.moveTo(point.x,point.y);});
-     if(ultra){
+     if(ultra||hd){
       ctx.save();
-      for(const [color,size] of [['#061522',6],[segment[0].planned?'#50ff83':'#00e5ff',4],['#ecffff',1]]){
+      for(const [color,size] of [['#061522',6],[segment[0].planned?'#50ff83':'#00e5ff',4],[ultra?'#ecffff':'#afffff',1]]){
        ctx.strokeStyle=color;ctx.lineWidth=size;ctx.stroke();
       }
       ctx.restore();

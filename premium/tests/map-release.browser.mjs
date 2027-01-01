@@ -12,6 +12,8 @@ export async function checkMapRelease(page){
    const test=L.map(host).setView([48,7],16);
    const route=[[48,6.997],[48,7.003]];
    const line=L.polyline(route,{pisteTrace:true,color:'#62c6e5'}).addTo(test);
+   if(!host.querySelector('.hd-ribbon')||line.getElement().nextSibling.childElementCount!==1)throw Error('Default HD missing');
+   line.remove();chooseTraceStyle('ultra');line.addTo(test);
    const glow=host.querySelector('.ultra-ribbon');
    if(!glow||!line.getElement().nextSibling.lastChild.getAttribute('d'))throw Error('Missing Ultra direction');
    line.setLatLngs([[48,7],[48,7.001]]);
@@ -20,7 +22,9 @@ export async function checkMapRelease(page){
    line.remove();
    if(glow.isConnected)throw Error('Stale effect');
    chooseTraceStyle('classic');line.addTo(test);
-   if(host.querySelector('.ultra-ribbon'))throw Error('Classic preference');
+   if(host.querySelector('.ultra-ribbon,.hd-ribbon'))throw Error('Classic preference');
+   chooseTraceStyle('hd');
+   if(localStorage.getItem('piste-v2-trace-style')!=='hd')throw Error('HD persistence');
    test.remove();host.remove();chooseTraceStyle('ultra');
    const {mountGpsMaps,mountedGpsMap}=await import('/src/coaching-gps-screen.mjs');
    const {mountCommunityMaps}=await import('/src/community-map.mjs');
