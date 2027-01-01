@@ -1,5 +1,5 @@
 /* Static shell only. Never cache account API responses, GPS, reports or tokens. */
-const CACHE='piste-v2-static-71da0d88609e96ab';
+const CACHE='piste-v2-static-875dab49111d8f0a';
 const RELEASE={id:'v2-ultra-20270101',items:[
  'Mettez à jour tous vos appareils entre deux séances. Terminez votre pistage avant toute mise à jour.',
  'Cartes · tracés Ultra, flèches de progression et repère du conducteur. Retour au style classique dans Profil → Préférences.',
