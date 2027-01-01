@@ -228,6 +228,8 @@ async function prepareOpsRescue(ownerId){
  return null;
 }
 let opsRescue=await prepareOpsRescue(currentUser?.user_id);
+import {createLiveCommune,opsBellItems} from './ops-observer-info.mjs';
+const liveCommune=createLiveCommune();
 const startPlaces=createStartPlaceResolver({storage,getOwnerId:()=>auth.getSession().user?.user_id});
 const newCoachingDraft=()=>coaching.createDraft(currentUser,[{id:'nox',...mock.dog}]);
 let coachingDraft=newCoachingDraft();
@@ -254,7 +256,7 @@ async function loadAccountNotices(owner,strict=false){
 let coachingInvitations=null,coachingInvitationsOwner=null;
 function reconcileCoachingInvitations(){const owner=auth.assurance==='supabase-auth'?currentUser?.user_id:null;if(owner===coachingInvitationsOwner)return;coachingInvitations?.destroy();coachingInvitations=null;coachingInvitationsOwner=owner;accountNotices=[];if(owner)void loadAccountNotices(owner);if(owner)coachingInvitations=createCoachingInvitations({call:body=>accountApi.call(body),onDetected:rows=>Toast(rows.length===1?'Invitation Coaching reçue · retrouvez-la sur l’accueil.':rows.length+' invitations Coaching reçues · ouvrez l’accueil.'),onChange:()=>{if(coachingInvitationsOwner===owner&&auth.getSession().user?.user_id===owner)renderCoachingUpdates();}});}
 // Background updates must never replace an in-progress form or terrain screen.
-function availableLiveCount(){if(auth.assurance==='supabase-auth'&&!hasLivePremium(jumolfAccess()))return 0;const remote=opsLiveRemote?.view();return new Set([...(remote?.sessions||[]).filter(r=>!opsLiveRemote.isOwn(r.id)&&opsLiveRemote.projection(r.id)?.gpsTrack?.phase!=='finished'&&opsLiveRemote.projection(r.id)?.activity?.state!=='disconnected').map(r=>'ops:'+r.id),...(remote?.invitations||[]).filter(r=>!opsLiveRemote.isOwn(r.id)).map(r=>'ops:'+r.id),...(friendLive?.view().sessions||[]).filter(r=>!r.isOwner&&r.ownerId!==currentUser?.user_id&&r.activity?.state!=='disconnected').map(r=>'coaching:'+r.id)]).size;}
+function availableLiveCount(){if(auth.assurance==='supabase-auth'&&!hasLivePremium(jumolfAccess()))return 0;const remote=opsLiveRemote?.view();return new Set([...(remote?.sessions||[]).filter(r=>!r.closed&&!r.ended&&!opsLiveRemote.isOwn(r.id)&&opsLiveRemote.projection(r.id)?.gpsTrack?.phase!=='finished'&&(opsLiveRemote.projection(r.id)?.state==='Pause'||opsLiveRemote.projection(r.id)?.activity?.state!=='disconnected')).map(r=>'ops:'+r.id),...(remote?.invitations||[]).filter(r=>!opsLiveRemote.isOwn(r.id)).map(r=>'ops:'+r.id),...(friendLive?.view().sessions||[]).filter(r=>!r.isOwner&&r.ownerId!==currentUser?.user_id&&r.activity?.state!=='disconnected').map(r=>'coaching:'+r.id)]).size;}
 function updateLiveBadge(){const link=document.querySelector('.bottom-nav a[href="/live"]');if(!link)return;const count=availableLiveCount();link.querySelector('[data-live-badge]')?.remove();link.setAttribute('aria-label',count?'Live, '+count+' session(s) disponible(s)':'Live');if(count){const badge=document.createElement('span');badge.dataset.liveBadge='';badge.className='live-nav-badge';badge.textContent=String(count);link.append(badge);}}
 function liveNotices(){const count=availableLiveCount();return count?`<section class="coaching-invitations" data-live-notices><div class="section-title"><h2>Live disponibles · ${count}</h2><a class="button button-dark" href="/live">Ouvrir le Live</a></div><p>Sessions et invitations autorisées · observation en lecture seule.</p></section>`:'';}
 function updateNotificationBadge(){
@@ -639,7 +641,7 @@ function notificationGroups(){
  return [
   {source:'notice',items:accountNotices.filter(n=>n.owner===currentUser?.user_id)},
   {source:'community',items:selectedCommunityNotifications()},
-  {source:'ops',items:prefs.notify_live_in_app?opsLiveRemote?.view().notifications||[]:[]},
+  {source:'ops',items:prefs.notify_live_in_app?opsBellItems(opsLiveRemote):[]},
   {source:'friend-live',items:(friendLive?.view().sessions||[]).filter(r=>!r.isOwner&&r.ownerId!==currentUser?.user_id)},
   {source:'invitation',items:(coachingInvitations?.view().invitations||[]).map(i=>({...i,id:i.sessionId+':'+i.role}))}
  ];
@@ -1481,6 +1483,7 @@ function render(focus=false) {
   void mountCameraPanel(document,accountClient,currentUser.user_id,()=>auth.getSession().user?.user_id);
  mountArchiveMaps({document,getOwnerId:()=>auth.getSession().user?.user_id});
  void startPlaces.mount(document);
+ void liveCommune(document);
  const reportArticle=document.querySelector('.dossier-report');if(reportArticle){const dossier=reportArticle.closest('[data-session-dossier]');restoreReportDraft({article:reportArticle,ownerId:currentUser?.user_id,sessionId:dossier?.dataset.sessionDossier,storage});}
  const restoredExport=document.querySelector('[data-data-exports]');if(restoredExport&&exportUi){restoredExport.open=exportUi.open;for(const name of ['domain','format']){const field=restoredExport.querySelector(`[name=${name}]`);if([...field.options].some(o=>o.value===exportUi[name]))field.value=exportUi[name];}}
  updateNotificationBadge();

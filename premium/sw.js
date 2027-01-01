@@ -1,7 +1,8 @@
 /* Static shell only. Never cache account API responses, GPS, reports or tokens. */
-const CACHE='piste-v2-static-ca6fc380b5f4ed02';
-const RELEASE={id:'v2-ci-20261231',items:[
+const CACHE='piste-v2-static-71da0d88609e96ab';
+const RELEASE={id:'v2-ops-status-20270101',items:[
  'Mettez à jour tous vos appareils entre deux séances. Terminez votre pistage avant toute mise à jour.',
+ 'Live OPS · pause, fin de piste, arrêt sur la carte, départs et commune. La cloche affiche les suivis en cours et les noms partagés.',
  'Profil · les nouveautés installées restent consultables sur l’accueil sans masquer les commandes.',
  'Live · les mises à jour du statut conservent le tracé et les marqueurs inchangés.',
  'Cartes · libération des anciens fonds et arrêt des traitements après fermeture.',

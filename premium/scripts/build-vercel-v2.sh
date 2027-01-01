@@ -19,6 +19,7 @@ node --test \
   tests/profile-photo-ui.test.mjs \
   tests/field-ranks.test.mjs \
   tests/terrain-trial.test.mjs \
+  tests/ops-observer-info.test.mjs \
   tests/ops-departures.test.mjs \
   tests/ops-field-efficiency.test.mjs \
   tests/coaching-assistance.test.mjs \

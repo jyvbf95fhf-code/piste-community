@@ -13,5 +13,11 @@ export function endpointBadge(letter){
 export function drawRouteEndpointMarkers(L,layers,track){
  // Older map adapters may expose only circle markers.
  if(!L.marker||!L.divIcon)return;
- for(const {letter,point} of routeEndpointMarkers(track))L.marker([point.latitude,point.longitude],{icon:L.divIcon({className:'gps-endpoint-marker',html:endpointBadge(letter),iconSize:[30,30],iconAnchor:[15,15]}),title:letter==='D'?'Départ':'Arrivée',zIndexOffset:letter==='A'?1100:1000,keyboard:true}).addTo(layers);
+ for(const {letter,point} of routeEndpointMarkers(track)){
+  if(letter==='A'&&track.opsStop){
+   L.marker([point.latitude,point.longitude],{icon:L.divIcon({className:'ops-stop-pin',html:'<b>■ Arrêt</b>',iconSize:[70,36],iconAnchor:[35,36]}),title:'Arrêt de la piste',keyboard:true,zIndexOffset:1600}).addTo(layers);
+   continue;
+  }
+  L.marker([point.latitude,point.longitude],{icon:L.divIcon({className:'gps-endpoint-marker',html:endpointBadge(letter),iconSize:[30,30],iconAnchor:[15,15]}),title:letter==='D'?'Départ':'Arrivée',zIndexOffset:letter==='A'?1100:1000,keyboard:true}).addTo(layers);
+ }
 }
