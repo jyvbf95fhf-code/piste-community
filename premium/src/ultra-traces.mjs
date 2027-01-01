@@ -1,16 +1,24 @@
 // Decorations only. The Leaflet path remains the sole interactive geometry.
 const key='piste-v2-trace-style';
 let selection;
-export function ultraEnabled(){
+export function normalizeTraceStyle(value){
+ return ['classic','hd','ultra'].includes(value)?value:'hd';
+}
+export function traceStyle(){
  if(selection===undefined){
-  try{selection=globalThis.localStorage?.getItem(key)!=='classic';}catch{selection=true;}
+  try{selection=normalizeTraceStyle(globalThis.localStorage?.getItem(key));}catch{selection='hd';}
  }
  return selection;
 }
+function applyStyle(){
+ const classes=document.documentElement.classList;
+ classes.toggle('piste-ultra',traceStyle()==='ultra');
+ classes.toggle('piste-hd',traceStyle()==='hd');
+}
 export function chooseTraceStyle(value){
- selection=value==='ultra';
- document.documentElement.classList.toggle('piste-ultra',selection);
- try{localStorage.setItem(key,selection?'ultra':'classic');return true;}catch{return false;}
+ selection=normalizeTraceStyle(value);
+ applyStyle();
+ try{localStorage.setItem(key,selection);return true;}catch{return false;}
 }
 const vivid={'#87e7d7':'#00e5ff','#62c6e5':'#00e5ff','#38bdf8':'#00e5ff','#36c9f4':'#00e5ff','#ff922b':'#ff960e','#ff405d':'#ff3359','#ef635c':'#ff475f','#63ff70':'#50ff83'};
 function svg(name,attrs){
@@ -39,25 +47,26 @@ export function chevrons(parts){
  }
  return d;
 }
-function decorate(line){
+function decorate(line,style){
+ const ultra=style==='ultra';
  const path=line.getElement?.();
  if(!path?.parentNode||path.tagName!=='path')return;
  const {color,weight,dashArray,pisteTrace}=line.options;
  const tiny=pisteTrace==='mini',ink=vivid[color]||color;
  const width=tiny?3.5:Math.max(5,weight+1);
- const group=svg('g',{'pointer-events':'none','aria-hidden':'true','class':'ultra-ribbon',fill:'none','stroke-linejoin':'round','stroke-linecap':'round'});
+ const group=svg('g',{'pointer-events':'none','aria-hidden':'true','class':style+'-ribbon',fill:'none','stroke-linejoin':'round','stroke-linecap':'round'});
  const stroke=(c,w,opacity)=>svg('path',{stroke:c,'stroke-width':w,opacity,...(dashArray?{'stroke-dasharray':dashArray}:{})});
- const paths=[stroke(ink,width+(tiny?4:10),.19),stroke('#03131e',width+2.6,.88),stroke(ink,width,1)];
- const core=stroke('#fff',tiny?1:1.75,.85);
- const arrows=stroke('#fff',2.6,1);
+ const paths=[stroke(ink,width+(ultra?(tiny?4:10):4),ultra ? .19:.12),stroke('#03131e',width+(ultra?2.6:2),.88),stroke(ink,width,1)];
+ const core=stroke('#fff',tiny||!ultra?1:1.75,ultra ? .85:.45);
+ const arrows=ultra&&!tiny&&!dashArray?stroke('#fff',2.6,1):null;
  group.append(...paths);
  // Keep the original stroke for hit testing, beneath the non-interactive highlight.
  const top=svg('g',{'pointer-events':'none','aria-hidden':'true',fill:'none','stroke-linejoin':'round','stroke-linecap':'round'});
- top.append(core,arrows);
+ top.append(core);if(arrows)top.append(arrows);
  const paint=()=>{
   const d=path.getAttribute('d')||'';
   for(const node of [...paths,core])node.setAttribute('d',d);
-  if(!tiny&&!dashArray)arrows.setAttribute('d',chevrons(line._parts));
+  if(arrows)arrows.setAttribute('d',chevrons(line._parts));
  };
  paint();
  path.before(group);path.after(top);
@@ -74,11 +83,12 @@ const installed=new WeakSet();
 export function installUltra(L){
  if(!L?.Map?.addInitHook||installed.has(L.Map))return;
  installed.add(L.Map);
- document.documentElement.classList.toggle('piste-ultra',ultraEnabled());
+ applyStyle();
  L.Map.addInitHook(function(){
   this.on('layeradd',({layer})=>{
-   if(!ultraEnabled())return;
-   if(layer.options?.pisteTrace)decorate(layer);
+   const style=traceStyle();
+   if(style==='classic')return;
+   if(layer.options?.pisteTrace)decorate(layer,style);
    if(layer instanceof L.TileLayer&&/ORTHOIMAGERY|World_Imagery/i.test(layer._url||''))layer.getContainer()?.classList.add('ultra-aerial');
   });
  });

@@ -30,13 +30,14 @@ try{
  const limits=await page.evaluate(async()=>{const c=createArchiveThumbnailCache({dbName:'thumbnail-limits',maxEntries:2,maxBytes:10}),blob=new Blob(['1234'],{type:'image/jpeg'});await c.put('a','1',blob);await c.put('a','2',blob);await c.put('a','3',blob);const countBound=!(await c.get('a','1'))&&!!await c.get('a','2')&&!!await c.get('a','3'),isolated=await c.get('b','2')===null;await c.put('a','4',new Blob(['12345678'],{type:'image/jpeg'}));const byteBound=!(await c.get('a','2'))&&!(await c.get('a','3'))&&!!await c.get('a','4'),denied=await c.put('a','5',new Blob(['12345678901'],{type:'image/jpeg'}))===false;return {countBound,isolated,byteBound,denied};});assert.deepEqual(limits,{countBound:true,isolated:true,byteBound:true,denied:true});
  // Compare the cached raster against the existing Leaflet rendering, including a GPS gap.
  const gap=[[{latitude:48.294,longitude:7.39},{latitude:48.295,longitude:7.391}],[{latitude:48.296,longitude:7.392},{latitude:48.297,longitude:7.393}]];
- for(const mode of ['classic','ultra']){
- if(mode==='ultra'){
+ for(const mode of ['classic','hd','ultra']){
+ if(mode==='hd'){
   await page.addStyleTag({url:'/src/ultra-traces.css'});
   await page.evaluate(async()=>{const {installUltra}=await import('/src/ultra-traces.mjs');installUltra(L);});
  }
+ if(mode==='ultra')await page.evaluate(async()=>{(await import('/src/ultra-traces.mjs')).chooseTraceStyle('ultra');});
  await page.evaluate(points=>render(null,points),gap);await page.waitForFunction(()=>{const imgs=[...document.querySelectorAll('img.leaflet-tile')];return imgs.length&&imgs.every(img=>img.complete&&img.naturalWidth);});
- if(mode==='ultra')assert.equal(await page.locator('.ultra-ribbon').count(),2);
+ if(mode!=='classic')assert.equal(await page.locator('.'+mode+'-ribbon').count(),2);
  const live=(await page.locator('[data-archive-map]').screenshot()).toString('base64');await page.evaluate(points=>render('a',points),gap);await image().waitFor();const raster=(await page.locator('[data-archive-map]').screenshot()).toString('base64');
  const difference=await page.evaluate(async([a,b])=>{const read=async text=>{const img=new Image();img.src='data:image/png;base64,'+text;await img.decode();const c=document.createElement('canvas');c.width=img.width;c.height=img.height;const x=c.getContext('2d');x.drawImage(img,0,0);return x.getImageData(0,0,c.width,c.height).data;};const x=await read(a),y=await read(b);let sum=0;for(let i=0;i<x.length;i++)if(i%4!==3)sum+=Math.abs(x[i]-y[i]);return sum/(x.length*.75);},[live,raster]);assert.ok(difference<12,'snapshot preserves geographic route, gaps and tile alignment: '+difference);
  }
