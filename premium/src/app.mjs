@@ -1,3 +1,5 @@
+import {installUltra,chooseTraceStyle} from './ultra-traces.mjs';
+installUltra(globalThis.L);
 import {bindHealth} from './admin-health.mjs';
 import {bindHub} from './admin-hub-ui.mjs';
 import {attachPullRefresh,refreshPage,pagePath,finishedSession,checkSync,pullButtons} from './pull-refresh.mjs';
@@ -2489,6 +2491,11 @@ document.addEventListener('click',async event=>{
 });
 document.addEventListener('toggle',event=>{if(event.target.matches?.('[data-prep-simulator]'))preparationUI.simulatorOpen=event.target.open;},true);
 document.addEventListener('change',event=>{
+ if(event.target.matches('[data-trace-style]')){
+  const saved=chooseTraceStyle(event.target.value);
+  Toast(saved?'Style appliqué aux prochaines cartes.':'Style appliqué pour cette utilisation uniquement.');
+  return;
+ }
  const pisteCheckbox=event.target.closest('[data-piste-select]');
  if(pisteCheckbox){
   if(!pisteBulkUnavailable()){pisteSelection.toggle(pisteCheckbox.dataset.pisteSelect,pisteCheckbox.checked);updatePisteSelectionUi(pisteCheckbox);}

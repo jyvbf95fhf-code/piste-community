@@ -14,7 +14,7 @@ function paint(element,L,geometry,{fullscreen=false}={}){
   for(const segment of segments||[]){
    const coords=segment.filter(p=>Number.isFinite(p.y)&&Number.isFinite(p.x)).map(p=>[p.y,p.x]);
    if(coords.length<2)continue;
-   L.polyline(coords,{color,weight:segments===geometry.plannedSegments?7:5,...(segments===geometry.plannedSegments?{dashArray:'10 6'}:{})}).addTo(map);
+   L.polyline(coords,{pisteTrace:true,color,weight:segments===geometry.plannedSegments?7:5,...(segments===geometry.plannedSegments?{dashArray:'10 6'}:{})}).addTo(map);
    bounds.push(...coords);
    if(segments===geometry.segments)searchBounds.push(...coords);
   }

@@ -4,7 +4,24 @@ export async function checkMapRelease(page){
  await page.route('https://test.local/maps.html',serve);
  try{
   await page.goto('https://test.local/maps.html');
+  await page.addStyleTag({url:'/src/ultra-traces.css'});
   const result=await page.evaluate(async()=>{
+   const {installUltra,chooseTraceStyle}=await import('/src/ultra-traces.mjs');
+   installUltra(L);
+   const host=document.createElement('div');host.style.cssText='width:320px;height:340px';document.body.appendChild(host);
+   const test=L.map(host).setView([48,7],16);
+   const route=[[48,6.997],[48,7.003]];
+   const line=L.polyline(route,{pisteTrace:true,color:'#62c6e5'}).addTo(test);
+   const glow=host.querySelector('.ultra-ribbon');
+   if(!glow||!line.getElement().nextSibling.lastChild.getAttribute('d'))throw Error('Missing Ultra direction');
+   line.setLatLngs([[48,7],[48,7.001]]);
+   await Promise.resolve();
+   if(glow.firstChild.getAttribute('d')!==line.getElement().getAttribute('d'))throw Error('Stale Ultra geometry');
+   line.remove();
+   if(glow.isConnected)throw Error('Stale effect');
+   chooseTraceStyle('classic');line.addTo(test);
+   if(host.querySelector('.ultra-ribbon'))throw Error('Classic preference');
+   test.remove();host.remove();chooseTraceStyle('ultra');
    const {mountGpsMaps,mountedGpsMap}=await import('/src/coaching-gps-screen.mjs');
    const {mountCommunityMaps}=await import('/src/community-map.mjs');
    let created=0,unloaded=0,remaining=0;
@@ -49,6 +66,7 @@ export async function checkMapRelease(page){
     return mountedGpsMap(element);
    };
    const row=draw(),map=row.map,dot=row.liveDot;
+   if(root.querySelectorAll('.ultra-ribbon').length!==2)throw Error('Missing observer trace');
    map.fire('dragstart');
    map.setView([48.04,7.05],14,{animate:false});
    const center=map.getCenter();
@@ -60,6 +78,7 @@ export async function checkMapRelease(page){
    points[1]=point(48.003,2000);draw();
    if(row.pose.segments[0][1].latitude!==48.003)throw Error('Missed correction');
    reference=null;draw();
+   if(root.querySelectorAll('.ultra-ribbon').length!==1)throw Error('Hidden observer trace retained');
    if(row.reference||root.querySelector('.gps-tracer-marker'))throw Error('Hidden reference still present');
    points.push(point(48.006,4000));draw();
    if(row.liveDot.getLatLng().lat!==48.006||map.getZoom()!==14||!center.equals(map.getCenter()))throw Error('Manual view lost');
