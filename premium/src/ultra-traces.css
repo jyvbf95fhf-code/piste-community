@@ -1,5 +1,6 @@
 .piste-ultra .leaflet-container .ultra-ink{stroke:var(--trace-color)!important;filter:none!important}
 .piste-ultra .leaflet-container .ultra-aerial{filter:brightness(.79) saturate(1.13) contrast(1.07)}
+.piste-ultra [data-archive-map] .ultra-aerial{filter:brightness(.79)}
 .piste-ultra .gps-endpoint-marker svg{filter:drop-shadow(0 1px 3px #00131e)}
 .piste-ultra .ops-attempt-pin span{background:#041423!important;border-color:var(--attempt)!important;color:white!important;border-radius:20px!important;box-shadow:0 0 7px var(--attempt),0 2px 4px #000b}
 .piste-ultra .gps-conductor-badge{position:relative;background:#061925;border-color:var(--beacon);box-shadow:0 0 0 2px #07111c,0 0 12px var(--beacon);font-size:0}

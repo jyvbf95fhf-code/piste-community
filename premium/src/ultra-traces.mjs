@@ -12,7 +12,7 @@ export function chooseTraceStyle(value){
  document.documentElement.classList.toggle('piste-ultra',selection);
  try{localStorage.setItem(key,selection?'ultra':'classic');return true;}catch{return false;}
 }
-const vivid={'#62c6e5':'#00e5ff','#38bdf8':'#00e5ff','#36c9f4':'#00e5ff','#ff922b':'#ff960e','#ff405d':'#ff3359','#ef635c':'#ff475f','#63ff70':'#50ff83'};
+const vivid={'#87e7d7':'#00e5ff','#62c6e5':'#00e5ff','#38bdf8':'#00e5ff','#36c9f4':'#00e5ff','#ff922b':'#ff960e','#ff405d':'#ff3359','#ef635c':'#ff475f','#63ff70':'#50ff83'};
 function svg(name,attrs){
  const node=document.createElementNS('http://www.w3.org/2000/svg',name);
  for(const [k,v] of Object.entries(attrs))node.setAttribute(k,v);
