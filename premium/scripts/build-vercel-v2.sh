@@ -98,6 +98,7 @@ try{
   if(await inspect()!=='0,0')throw Error('Satellite HD');
   await page.locator('[data-pos="100"]').tap();
   if(await inspect()!=='255,255')throw Error('Satellite original');
+  await page.locator('[data-pos="50"]').tap();
   await page.locator('#plus').tap();
   await page.waitForSelector('img[src*="TILEMATRIX=19&"]');
   await page.locator('#site').selectOption({index:1});
