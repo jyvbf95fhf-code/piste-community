@@ -1,5 +1,5 @@
 import {navigation,navOptions,picker,preferred,vector} from './creator-atlas.mjs';
-import {ranges,breaks,drawAttempts} from './ops-departures.mjs';
+import {ranges,breaks,drawAttempts,departureColor} from './ops-departures.mjs';
 import {gpsJournal,trackGpsAlert} from './gps-continuity.mjs';
 import {drawOpsSpeed} from './ops-track-speed.mjs';
 import {mountTrackTerrainDetails} from './track-terrain-details.mjs';
@@ -178,7 +178,7 @@ function drawPrimaryTrack(row,pose){
  }
  const layer=row.speedLayers||row.layers;
  if(parts.length){drawAttempts(row,pose,layer,parts,hidden);return;}
- for(const segment of pose.segments){let group=segment.length?[segment[0]]:[],state=segment[1]?.trackingState||'active';const draw=()=>{if(group.length>1)row.L.polyline(group.map(x=>[x.latitude,x.longitude]),{color:state==='paused'?'#a5adb5':['search','ops'].includes(row.root?.dataset.gpsKind)?'#62c6e5':row.root?.dataset.gpsKind==='pose'?'#ff405d':'#63ff70',weight:4,...(state==='paused'?{dashArray:'5 7'}:{})}).addTo(layer);};for(let i=1;i<segment.length;i++){const next=segment[i].trackingState||'active';if(next!==state){draw();group=[segment[i-1]];state=next;}group.push(segment[i]);}draw();}
+ for(const segment of pose.segments){let group=segment.length?[segment[0]]:[],state=segment[1]?.trackingState||'active';const draw=()=>{if(group.length>1)row.L.polyline(group.map(x=>[x.latitude,x.longitude]),{pisteTrace:state!=='paused',color:state==='paused'?'#a5adb5':['search','ops'].includes(row.root?.dataset.gpsKind)||row.root?.closest?.('[data-live-role="ops_trace_observer"]')?'#62c6e5':row.root?.dataset.gpsKind==='pose'?'#ff405d':'#63ff70',weight:4,...(state==='paused'?{dashArray:'5 7'}:{})}).addTo(layer);};for(let i=1;i<segment.length;i++){const next=segment[i].trackingState||'active';if(next!==state){draw();group=[segment[i-1]];state=next;}group.push(segment[i]);}draw();}
 }
 function bindMapControls(root){if(!root||boundControls.has(root))return;boundControls.add(root);syncBaseControls(root,preferredBase);
  const panel=root.querySelector?.('.gps-touch-lock-panel'),unlockButton=root.querySelector?.('[data-gps-touch-unlock]'),keyboard=root.querySelector?.('[data-gps-touch-keyboard]');
@@ -261,7 +261,7 @@ for(const [root,guard] of touchGuards)if(!containers.some(el=>el.closest('[data-
  const actual=root.dataset.gpsKind==='search'&&root.dataset.gpsCorridorGuestSource!=='primary'?row.reference:row.pose;
  if(!row.planned||root.dataset.gpsCorridorAllowed!=='true'||!['pose','search'].includes(root.dataset.gpsKind)||root.dataset.gpsCorridorGuestSource||root.dataset.gpsCorridorReview==='true'||actual?.segments?.some(s=>s.length>1))return actual;
  return {...row.planned,illustrative:true};
-}});void row.corridor?.update();for(const segment of planned?.segments||[])if(segment.length>1)L.polyline(segment.map(x=>[x.latitude,x.longitude]),{color:'#63ff70',weight:3}).addTo(row.layers);drawRouteEndpointMarkers(L,row.layers,planned);for(const segment of reference?.segments||[])if(segment.length>1)L.polyline(segment.map(x=>[x.latitude,x.longitude]),{color:reference?.provenance==='prepared-geographic'?'#63ff70':['search','ops'].includes(root?.dataset.gpsKind)?'#ff405d':'#62c6c7',weight:3}).addTo(row.layers);drawPrimaryTrack(row,p);let events=[];try{events=JSON.parse(element.dataset.gpsEvents||'[]');}catch{}for(const event of Array.isArray(events)?events:[])if(event.point?.space==='wgs84'&&Number.isFinite(event.point.latitude)&&Number.isFinite(event.point.longitude)){
+}});void row.corridor?.update();for(const segment of planned?.segments||[])if(segment.length>1)L.polyline(segment.map(x=>[x.latitude,x.longitude]),{pisteTrace:true,color:'#63ff70',weight:3}).addTo(row.layers);drawRouteEndpointMarkers(L,row.layers,planned);for(const segment of reference?.segments||[])if(segment.length>1)L.polyline(segment.map(x=>[x.latitude,x.longitude]),{pisteTrace:true,color:reference?.provenance==='prepared-geographic'?'#63ff70':['search','ops'].includes(root?.dataset.gpsKind)?'#ff405d':'#62c6c7',weight:3}).addTo(row.layers);drawPrimaryTrack(row,p);let events=[];try{events=JSON.parse(element.dataset.gpsEvents||'[]');}catch{}for(const event of Array.isArray(events)?events:[])if(event.point?.space==='wgs84'&&Number.isFinite(event.point.latitude)&&Number.isFinite(event.point.longitude)){
  if(event.type==='traceur-photo'&&L.marker&&L.divIcon){
   const time=new Date(event.createdAt).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});
   L.marker([event.point.latitude,event.point.longitude],{
@@ -271,7 +271,11 @@ for(const [root,guard] of touchGuards)if(!containers.some(el=>el.closest('[data-
  }else L.circleMarker([event.point.latitude,event.point.longitude],{radius:5,color:'#efbf65',fillColor:'#efbf65',fillOpacity:.95}).addTo(row.layers);
  }
  row.liveDot=row.liveAccuracy=row.liveBadge=null;
- if(position){row.liveDot=L.circleMarker([position.latitude,position.longitude],{radius:7,color:['search','ops'].includes(root?.dataset.gpsKind)?'#62c6e5':root?.dataset.gpsKind==='pose'?'#ff405d':'#63ff70',fillOpacity:.9}).addTo(row.layers);row.liveAccuracy=L.circle([position.latitude,position.longitude],{radius:position.accuracy,color:'#62c6c7',weight:1,fillOpacity:.08}).addTo(row.layers);}drawRouteEndpointMarkers(L,row.layers,reference);drawRouteEndpointMarkers(L,row.layers,breaks(p).length?{...p,showStart:false}:p);if((root?.dataset.observerConductorMarker==='true'||['ops','search'].includes(root?.dataset.gpsKind))&&points.length&&L.marker&&L.divIcon){const current=points.at(-1);row.liveBadge=L.marker([current.latitude,current.longitude],{icon:L.divIcon({className:'gps-conductor-marker',html:'<span class="gps-conductor-badge" aria-label="Dernière position du conducteur">C</span>',iconSize:[36,36],iconAnchor:[18,18]}),title:'Conducteur · dernière position GPS reçue',zIndexOffset:1200,keyboard:true}).addTo(row.layers);}const tracerMarker=root?.dataset.gpsTracerMarker;
+ if(position){row.liveDot=L.circleMarker([position.latitude,position.longitude],{radius:7,color:['search','ops'].includes(root?.dataset.gpsKind)?'#62c6e5':root?.dataset.gpsKind==='pose'?'#ff405d':'#63ff70',fillOpacity:.9}).addTo(row.layers);row.liveAccuracy=L.circle([position.latitude,position.longitude],{radius:position.accuracy,color:'#62c6c7',weight:1,fillOpacity:.08}).addTo(row.layers);}drawRouteEndpointMarkers(L,row.layers,reference);drawRouteEndpointMarkers(L,row.layers,breaks(p).length?{...p,showStart:false}:p);if((root?.dataset.observerConductorMarker==='true'||['ops','search'].includes(root?.dataset.gpsKind))&&points.length&&L.marker&&L.divIcon){const current=points.at(-1),beacon=departureColor(breaks(p).length);
+ const pulse=(root.dataset.gpsFollowSession||root.dataset.gpsRunning==='true')&&!['finished','stopped','paused'].includes(p.phase);
+ row.liveBadge=L.marker([current.latitude,current.longitude],{icon:L.divIcon({className:'gps-conductor-marker',html:'<span class="gps-conductor-badge" '+(pulse?'data-pulse':'')+' aria-label="Dernière position du conducteur">C</span>',iconSize:[36,36],iconAnchor:[18,18]}),title:'Conducteur · dernière position GPS reçue',zIndexOffset:1200,keyboard:true}).addTo(row.layers);
+ row.liveBadge?.getElement?.()?.style?.setProperty('--beacon',beacon);
+ }const tracerMarker=root?.dataset.gpsTracerMarker;
  if(tracerMarker&&L.marker&&L.divIcon){
   const last=(tracerMarker==='primary'?p:reference)?.segments.flat().at(-1);
   if(last){const badge=L.marker([last.latitude,last.longitude],{

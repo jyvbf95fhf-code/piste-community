@@ -1,0 +1,13 @@
+.piste-ultra .leaflet-container .ultra-ink{stroke:var(--trace-color)!important;filter:none!important}
+.piste-ultra .leaflet-container .ultra-aerial{filter:brightness(.79) saturate(1.13) contrast(1.07)}
+.piste-ultra .gps-endpoint-marker svg{filter:drop-shadow(0 1px 3px #00131e)}
+.piste-ultra .ops-attempt-pin span{background:#041423!important;border-color:var(--attempt)!important;color:white!important;border-radius:20px!important;box-shadow:0 0 7px var(--attempt),0 2px 4px #000b}
+.piste-ultra .gps-conductor-badge{position:relative;background:#061925;border-color:var(--beacon);box-shadow:0 0 0 2px #07111c,0 0 12px var(--beacon);font-size:0}
+.piste-ultra .gps-conductor-badge:before{content:"";width:22px;height:22px;background:radial-gradient(ellipse 29% 24% at 50% 70%,white 95%,transparent),radial-gradient(ellipse 10% 16% at 12% 41%,white 90%,transparent),radial-gradient(ellipse 11% 18% at 37% 23%,white 90%,transparent),radial-gradient(ellipse 11% 18% at 63% 23%,white 90%,transparent),radial-gradient(ellipse 10% 16% at 88% 41%,white 90%,transparent)}
+.piste-ultra .gps-conductor-badge[data-pulse]:after{content:"";position:absolute;inset:-4px;pointer-events:none;border:1.5px solid var(--beacon);border-radius:50%;animation:piste-radar 2.4s ease-out infinite}
+@keyframes piste-radar{from{transform:scale(1);opacity:.95}to{transform:scale(2.4);opacity:0}}
+@media(prefers-reduced-motion:reduce){.piste-ultra .gps-conductor-badge[data-pulse]:after{animation:none}}
+.trace-choice{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.trace-choice select{padding:10px 14px;min-height:44px;background:#0b202e;color:#b9f5ff;border:1px solid #489ab0;border-radius:12px;font:inherit}
+.ops-attempt-pin span{display:block;border-radius:9px;border:2px solid white;color:#081522;background:var(--attempt,#38bdf8);font:bold 13px/21px system-ui;text-align:center}
+.piste-ultra .live-observer-map:has(.ops-state-banner,[data-observer-activity="disconnected"],[data-observer-activity="waiting"]) .gps-conductor-badge:after{display:none}

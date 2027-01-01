@@ -57,15 +57,16 @@ export function drawAttempts(row,pose,layer,parts,hidden){
   if(hidden.has(i))continue;
   const segments=pose.segments.slice(part.first,part.limit);
   for(const segment of segments)if(segment.length>1){
-   L.polyline(segment.map(p=>[p.latitude,p.longitude]),{color:part.color,weight:5}).addTo(layer);
+   L.polyline(segment.map(p=>[p.latitude,p.longitude]),{color:part.color,weight:5,pisteTrace:true}).addTo(layer);
   }
   const p=segments[0]?.[0];
   if(!p||pose.showStart===false||!L.marker||!L.divIcon)continue;
   const offset=pins.filter(x=>Math.hypot(x.latitude-p.latitude,x.longitude-p.longitude)<.00015).length;
   pins.push(p);
   const label='D'+(i+1);
-  L.marker([p.latitude,p.longitude],{title:'Départ '+(i+1),zIndexOffset:950,
+  const pin=L.marker([p.latitude,p.longitude],{title:'Départ '+(i+1),zIndexOffset:950,
    icon:L.divIcon({className:'ops-attempt-pin',iconSize:[32,24],iconAnchor:[16-33*(offset%3),30+25*Math.floor(offset/3)],
-    html:'<span style="display:block;border-radius:9px;border:2px solid white;color:#081522;background:'+part.color+';font:bold 13px/21px system-ui;text-align:center">'+label+'</span>'})}).addTo(layer);
+    html:'<span>'+label+'</span>'})}).addTo(layer);
+  pin?.getElement?.()?.style?.setProperty('--attempt',part.color);
  }
 }

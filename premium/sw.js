@@ -1,7 +1,8 @@
 /* Static shell only. Never cache account API responses, GPS, reports or tokens. */
 const CACHE='piste-v2-static-71da0d88609e96ab';
-const RELEASE={id:'v2-ops-status-20270101',items:[
+const RELEASE={id:'v2-ultra-20270101',items:[
  'Mettez à jour tous vos appareils entre deux séances. Terminez votre pistage avant toute mise à jour.',
+ 'Cartes · tracés Ultra, flèches de progression et repère du conducteur. Retour au style classique dans Profil → Préférences.',
  'Live OPS · pause, fin de piste, arrêt sur la carte, départs et commune. La cloche affiche les suivis en cours et les noms partagés.',
  'Profil · les nouveautés installées restent consultables sur l’accueil sans masquer les commandes.',
  'Live · les mises à jour du statut conservent le tracé et les marqueurs inchangés.',

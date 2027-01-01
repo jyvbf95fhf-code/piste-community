@@ -38,9 +38,9 @@ export function mountRexMaps({document=globalThis.document,L=globalThis.L,Resize
  };
  const draw=()=>{
   layers.clearLayers();eventMarkers=new Map();playback=null;
-  if(visible('reference'))L.polyline(d.sessions[0].referenceTrace.map(coordinate),{color:'#efca74',weight:4,opacity:.95,dashArray:'8 5'}).bindPopup('Piste de référence fictive · chemin agricole et embranchement').addTo(layers);
+  if(visible('reference'))L.polyline(d.sessions[0].referenceTrace.map(coordinate),{pisteTrace:true,color:'#efca74',weight:4,opacity:.95,dashArray:'8 5'}).bindPopup('Piste de référence fictive · chemin agricole et embranchement').addTo(layers);
   const indices=rexVisibleSessions({mode,selected,before:visible('before'),after:visible('after')});
-  for(const i of indices){const session=d.sessions[i],color=mode==='single'||i<3?'#ff748b':'#64dce8',shown=visible(i<3?'before':mode==='single'?'before':'after');if(shown)L.polyline(session.trace.map(coordinate),{color,weight:4,opacity:.95}).bindPopup(`Recherche GPS simulée · séance ${i+1}`).addTo(layers);
+  for(const i of indices){const session=d.sessions[i],color=mode==='single'||i<3?'#ff748b':'#64dce8',shown=visible(i<3?'before':mode==='single'?'before':'after');if(shown)L.polyline(session.trace.map(coordinate),{color,weight:4,opacity:.95,pisteTrace:true}).bindPopup(`Recherche GPS simulée · séance ${i+1}`).addTo(layers);
    if(shown&&visible('events'))for(const event of session.events){const marker=L.circleMarker(coordinate(event.point),{radius:6,color:'#102438',fillColor:event.type==='Rupture'?'#ffb56e':'#b7f5bd',fillOpacity:1,weight:2}).bindPopup(`<strong>${e(event.type)} fictive</strong><br>Séance ${i+1} · ${e(event.timestamp.slice(11,19))}<br>${e(event.id)}<br>Aucune cause olfactive établie.`).addTo(layers);eventMarkers.set(event.id,marker);}
   }
   if(visible('endpoints'))drawRouteEndpointMarkers(L,layers,{phase:'finished',segments:[d.sessions[0].referenceTrace.map(p=>({latitude:p.y,longitude:p.x}))]});
