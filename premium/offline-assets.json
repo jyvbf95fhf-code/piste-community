@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "revision": "ca6fc380b5f4ed02",
+  "revision": "71da0d88609e96ab",
   "files": [
     "/index.html",
     "/src/account-analysis-sources.mjs",
@@ -300,6 +300,7 @@
     "/src/ops-live-sync.mjs",
     "/src/ops-live-transport.mjs",
     "/src/ops-observer-fullscreen.css",
+    "/src/ops-observer-info.mjs",
     "/src/ops-rescue.mjs",
     "/src/ops-review.mjs",
     "/src/ops-team-chat.mjs",
@@ -432,5 +433,5 @@
     "/src/vendor/supabase-client.mjs",
     "/src/web-push-client.mjs"
   ],
-  "bytes": 7555534
+  "bytes": 7560016
 }

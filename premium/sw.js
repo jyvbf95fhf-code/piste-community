@@ -1,5 +1,5 @@
 /* Static shell only. Never cache account API responses, GPS, reports or tokens. */
-const CACHE='piste-v2-static-ca6fc380b5f4ed02';
+const CACHE='piste-v2-static-71da0d88609e96ab';
 const RELEASE={id:'v2-ops-status-20270101',items:[
  'Mettez à jour tous vos appareils entre deux séances. Terminez votre pistage avant toute mise à jour.',
  'Live OPS · pause, fin de piste, arrêt sur la carte, départs et commune. La cloche affiche les suivis en cours et les noms partagés.',
