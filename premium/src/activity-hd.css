@@ -1,0 +1,65 @@
+/* Scope the scene to the activity list, never a session or live map. */
+.app-shell:has([data-activity-hd]){
+ --scene-width:min(100vw,var(--shell-width)); isolation:isolate;position:relative;
+ --panel-hd:linear-gradient(115deg,#061a27ed,#092030d9);
+ --edge-hd:1px solid #d5f3ff66;
+ background:#081927;
+}
+.app-shell:has([data-activity-hd])::before{
+ background:linear-gradient(#04172244,#0520310d 62%,#061420ae),url('/src/assets/activity-field.webp') center 65% / cover no-repeat!important;
+}
+.app-shell:has([data-activity-hd])>main{padding-top:6px}
+.app-shell .sessions-page[data-activity-hd]{gap:12px;padding-bottom:18px;position:relative}
+.app-shell [data-activity-hd] .sessions-heading h1{font-size:clamp(30px,8.4vw,39px);line-height:1.16;letter-spacing:-.04em}
+.app-shell [data-activity-hd] .sessions-controls{gap:11px}
+.app-shell [data-activity-hd] :is(.sessions-search input,.activity-library.button,.sessions-coaching-tools,.empty-state,.session-resume-card,.session-history-card),
+.app-shell:has([data-activity-hd]) main details[data-data-exports]{
+ background:var(--panel-hd);border:var(--edge-hd);border-radius:14px;color:#f5fbff;
+ box-shadow:inset 0 1px #ffffff08,0 3px 12px #05131e17;
+}
+.app-shell [data-activity-hd] .sessions-search input{min-height:44px;background:#071c2bbf;font-size:16px}
+.app-shell [data-activity-hd] .sessions-search input::placeholder{color:#c3d6e5}
+.app-shell [data-activity-hd] .sessions-search>.icon{color:#94f3ee}
+.app-shell [data-activity-hd] .activity-library.button{
+ display:grid;grid-template-columns:24px minmax(0,1fr) 18px;align-items:center;
+ gap:12px;padding:10px 14px;text-align:left;white-space:normal;line-height:1.3;
+}
+[data-activity-hd] .activity-library svg{width:100%;height:auto}
+[data-activity-hd] .activity-library strong{display:block;font:700 16px/1.3 system-ui}
+[data-activity-hd] .activity-library small{display:block;font:400 14px/1.35 system-ui;color:#cbdde9}
+.app-shell [data-activity-hd] .sessions-join{color:#a1f4e3;font-size:15px;min-height:44px;padding-inline:14px}
+.app-shell [data-activity-hd] .coaching-invitations{background:transparent;padding:9px 0 12px;margin:0 14px;border:0;border-top:1px solid #d5f3ff40;border-radius:0}
+.app-shell [data-activity-hd] .coaching-invitations>p{font-size:14px;line-height:1.35;color:#c7dce9}
+.app-shell [data-activity-hd] .empty-state{
+ padding:15px 14px;display:grid;grid-template-columns:42px minmax(0,1fr);
+ text-align:left;gap:4px 12px;align-items:center;min-width:0;
+}
+.app-shell [data-activity-hd] .empty-state>.icon{grid-row:1/3;width:42px;height:40px;color:#84ebf6;padding-right:10px;border-right:1px solid #c1eaff59;margin:0}
+.app-shell [data-activity-hd] .empty-state h2{color:white;font-size:clamp(16px,4.4vw,20px);line-height:1.25;margin:0}
+.app-shell [data-activity-hd] .empty-state p{margin:0;color:#d3e2ef;font-size:14px;line-height:1.4}
+.app-shell:has([data-activity-hd]) main details[data-data-exports]{margin:0;padding:0 13px;background:#081c28e0}
+.app-shell:has([data-activity-hd]) main details[data-data-exports][open]{padding-bottom:16px;background:#0a1f2dfc}
+.app-shell:has([data-activity-hd]) [data-data-exports]>summary{
+ display:flex;align-items:center;gap:10px;min-height:44px;list-style:none;cursor:pointer;font-size:14px;font-weight:550;line-height:1.35;
+}
+.app-shell:has([data-activity-hd]) [data-data-exports]>summary::-webkit-details-marker{display:none}
+.app-shell:has([data-activity-hd]) [data-data-exports]>summary:before{content:'⤓';font:22px/1 system-ui;padding-right:10px;border-right:1px solid #e4faff55}
+.app-shell:has([data-activity-hd]) [data-data-exports]>summary:after{content:'';margin-left:auto;width:8px;height:8px;flex:none;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.app-shell:has([data-activity-hd]) [data-data-exports][open]>summary:after{transform:rotate(225deg)}
+.app-shell:has([data-activity-hd]) .prototype-note{margin-top:12px;color:#e3edf3;font-size:11px;letter-spacing:.045em;text-shadow:0 1px 5px #000}
+.app-shell:has([data-activity-hd]) .bottom-nav{background:#041827f2;border-color:#cceafc66}
+.app-shell:has([data-activity-hd]) .bottom-nav a[aria-current=page]{color:#8df2ee;background:#173540b8;border-radius:14px}
+@supports selector(:has(*)){
+ /* Align the open part of the photograph below the empty state even with larger text. */
+ .app-shell:has([data-activity-hd] .sessions-results>.empty-state)::before{background:#041824!important}
+ .app-shell [data-activity-hd]:has(.sessions-results>.empty-state){padding-bottom:calc(var(--scene-width)*.61)}
+ .app-shell [data-activity-hd]:has(.sessions-results>.empty-state)::before{
+  content:'';position:absolute;z-index:-1;pointer-events:none;
+  width:var(--scene-width);height:calc(var(--scene-width)*2.1667);left:50%;transform:translateX(-50%);bottom:calc(var(--scene-width)*-.39);
+  background:linear-gradient(180deg,#03172429,transparent 58%,transparent 77%,#041824 100%),url('/src/assets/activity-field.webp') center/cover no-repeat;
+ }
+}
+@media(min-width:700px){.app-shell [data-activity-hd] .empty-state p{font-size:15px}}
+@media(prefers-reduced-transparency:no-preference){
+ .app-shell [data-activity-hd] :is(.sessions-coaching-tools,.activity-library.button,.empty-state){-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+}
