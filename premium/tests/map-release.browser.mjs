@@ -38,7 +38,7 @@ export async function checkMapRelease(page){
      if(!box||parseFloat(getComputedStyle(box).paddingLeft)<10||document.documentElement.scrollWidth>innerWidth)throw Error('Layout '+view+' '+innerWidth+' '+document.documentElement.scrollWidth+' '+!!box);
      if(view==='tracks'&&parseFloat(getComputedStyle(document.querySelector('.archive-search-line input')).fontSize)<16)throw Error('Archive search font');
     },view);
-    if(width===393){await page.waitForTimeout(250);await (await import('node:fs/promises')).writeFile(view+'-check.txt',(await page.screenshot({type:'jpeg',quality:68})).toString('base64'))}
+    // End of populated screen check
    }
    for(const busy of [false,true]){
     const report=await page.evaluate(async busy=>{
