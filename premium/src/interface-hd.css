@@ -66,6 +66,25 @@
 .app-shell:is(.home-shell,[data-forest-scene],.admin-layout-shell):not(.operational-cockpit-shell):not(:has([data-activity-hd],.live-detail,[data-gps-live],[data-track-cockpit],.leaflet-container)) .tracks-page .piste-categories a:not([aria-current=page]){background:var(--field-panel);border-color:var(--field-edge);color:#eafaff}
 .app-shell:is(.home-shell,[data-forest-scene],.admin-layout-shell):not(.operational-cockpit-shell):not(:has([data-activity-hd],.live-detail,[data-gps-live],[data-track-cockpit],.leaflet-container)) .tracks-page .piste-categories a[aria-current=page] b{color:#052030;background:#ffffff75}
 .app-shell:is(.home-shell,[data-forest-scene],.admin-layout-shell):not(.operational-cockpit-shell):not(:has([data-activity-hd],.live-detail,[data-gps-live],[data-track-cockpit],.leaflet-container)) .tracks-page .tracks-subheading p{color:#e4f2fa}
+.app-shell[data-forest-scene=tracks] .tracks-page :is(.tracks-history>p,.tracks-results>p,.tracks-subheading,.archive-credit,.piste-selection-tools>button:only-child){
+ background:#041827cc;color:#edfaff;border-radius:12px;padding:8px 11px;font-size:13px;line-height:1.42;margin:0
+}
+.app-shell[data-forest-scene=tracks] .tracks-page .tracks-subheading{flex-wrap:wrap;gap:3px 8px}
+.app-shell[data-forest-scene=tracks] .tracks-page .tracks-subheading h2{font-size:16px}
+.app-shell[data-forest-scene=tracks] .tracks-page .tracks-subheading p,A .archive-credit{font-size:12px}
+.app-shell[data-forest-scene=tracks] .tracks-page .tracks-history>p a{color:#a7f3ed}
+.app-shell[data-forest-scene=tracks] .tracks-page .archive-filter-panel>summary{padding:9px 12px;color:#e4faff}
+.app-shell[data-forest-scene=tracks] .tracks-page .archive-search{row-gap:7px}
+.app-shell[data-forest-scene=tracks] .tracks-page .archive-search>.piste-selection-tools button:only-child{padding:7px 10px;font-size:12px}
+.app-shell[data-forest-scene=tracks] .tracks-page :is(.archive-heading>.back-link,.archive-heading>.archive-refresh,.archive-search-line>button){
+ display:grid;place-items:center;font-size:0;color:#a6f6f1;background-color:#061b29cf;border-radius:12px
+}
+.app-shell[data-forest-scene=tracks] .tracks-page :is(.archive-heading>.back-link,.archive-heading>.archive-refresh,.archive-search-line>button)::before{
+ content:"";width:21px;height:21px;background:center/contain no-repeat
+}
+.app-shell[data-forest-scene=tracks] .tracks-page .archive-heading>.back-link::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='%2397ede5' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='M20 12H4M11 5l-7 7 7 7'/%3E%3C/svg%3E")}
+.app-shell[data-forest-scene=tracks] .tracks-page .archive-heading>.archive-refresh::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='%2397ede5' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='M20 11a8 8 0 1 0-2 6M20 4v7h-7'/%3E%3C/svg%3E")}
+.app-shell[data-forest-scene=tracks] .tracks-page .archive-search-line>button::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='%2397ede5' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='M16 9.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 1 1 13 0M14 14l7 7'/%3E%3C/svg%3E")}
 @media (prefers-reduced-transparency:no-preference){
  .app-shell:is(.home-shell,[data-forest-scene],.admin-layout-shell):not(.operational-cockpit-shell):not(:has([data-activity-hd],.live-detail,[data-gps-live],[data-track-cockpit],.leaflet-container)) :is(.dog-default-selection,.profile-identity,.tracks-page .archive-search-line input,.track-editor-mode-panel){
   -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)
