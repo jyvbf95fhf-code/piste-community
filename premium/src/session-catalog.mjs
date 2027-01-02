@@ -17,6 +17,7 @@ export function createSessionCatalog(){
    records.set(id,record);
    return clone(record);
   },
+  activityHeaders(){return Array.from(records.values(),r=>({id:r.session.id,phase:r.searchState?.phase||r.preparationState?.phase||'PREPARATION'}));},
   list(){return [...records.values()].map(clone);},
   get(id){const record=records.get(id);return record?clone(record):null;},
   remove(id,options={}){

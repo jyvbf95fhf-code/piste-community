@@ -33,7 +33,7 @@ export function screenTitle(context, names) {
   if (dogsRoute) return {list: 'Mes chiens', create: 'Ajouter un chien', edit: 'Modifier le profil'}[dogsRoute.type]
     || names.dog || 'Profil chien';
   switch (consultation?.type) {
-    case 'session-list': return 'Sessions';
+    case 'session-list': return 'En cours';
     case 'track-list': return 'Mes pistes';
     case 'track-detail': return names.track(consultation.id) || 'Piste';
     case 'session-detail':
