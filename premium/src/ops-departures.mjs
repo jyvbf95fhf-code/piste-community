@@ -52,6 +52,11 @@ export function decodeAttempt(id){
 }
 // The marker follows the last recorded fix, including when a restart is
 // waiting for its first point. Do not expose a hidden start or a hidden pose.
+function colorMarker(marker,property,color){
+ const paint=()=>marker?.getElement?.()?.style?.setProperty(property,color);
+ // Community attaches markers before fitBounds initializes the map.
+ if(marker?.getElement?.())paint();else marker?.once?.('add',paint);
+}
 export function conductorPin(L,layer,point,attempt,pulse=false){
  const number=attempt+1;
  const title='Conducteur · dernière position GPS reçue'+(attempt?' · D'+number:'');
@@ -60,7 +65,7 @@ export function conductorPin(L,layer,point,attempt,pulse=false){
   html:'<span class="gps-conductor-badge" '+(pulse?'data-pulse':'')+' aria-label="Dernière position du conducteur">C</span>'+
    (attempt?'<b class="gps-current-attempt">D'+number+'</b>':''),
   iconSize:[36,36],iconAnchor:[18,18]}),title,zIndexOffset:1200,keyboard:true}).addTo(layer);
- badge?.getElement?.()?.style?.setProperty('--beacon',departureColor(attempt));
+ colorMarker(badge,'--beacon',departureColor(attempt));
  return badge;
 }
 export function drawAttempts(row,pose,layer,parts,hidden){
@@ -80,6 +85,6 @@ export function drawAttempts(row,pose,layer,parts,hidden){
   const pin=L.marker([p.latitude,p.longitude],{title:'Départ '+(i+1),zIndexOffset:950,
    icon:L.divIcon({className:'ops-attempt-pin',iconSize:[32,24],iconAnchor:[16-33*(offset%3),30+25*Math.floor(offset/3)],
     html:'<span>'+label+'</span>'})}).addTo(layer);
-  pin?.getElement?.()?.style?.setProperty('--attempt',part.color);
+  colorMarker(pin,'--attempt',part.color);
  }
 }
