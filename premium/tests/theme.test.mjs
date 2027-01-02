@@ -68,6 +68,6 @@ test('AppShell exposes theme metadata while keeping the existing bottom navigati
   assert.match(AppShell('<div class="jumolf-shell"></div>','/jumolf','Demo','D','science'),/data-jumolf="true"/);
   const nav = html.match(/<nav class="bottom-nav"[\s\S]*?<\/nav>/)?.[0] || '';
   assert.deepEqual([...nav.matchAll(/<a href="([^\"]+)"[^>]*>[\s\S]*?<span>([^<]+)<\/span><\/a>/g)].map(([,href,label]) => [href,label]), [
-    ['/','Accueil'],['/dogs','Chiens'],['/live','Live'],['/sessions','Sessions'],['/profile','Profil'],
+    ['/','Accueil'],['/dogs','Chiens'],['/live','Live'],['/sessions','En cours'],['/profile','Profil'],
   ]);
 });

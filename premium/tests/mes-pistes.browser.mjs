@@ -78,7 +78,19 @@ try{
  await page.goto('https://piste.test/tracks?category=operational');await page.locator('[data-history-session="ops-browser"]').waitFor();assert.equal(await page.locator('[data-history-session="'+sessionId+'"]').count(),0);await page.goto('https://piste.test/tracks?category=all');await page.locator('[data-history-session="'+sessionId+'"]').waitFor();assert.equal(await page.locator('[data-history-session="ops-browser"]').count(),1);
  // Active sessions keep their canonical cockpit and cannot gain dossier geometry.
  projection={...projection,phase:'SEARCH_RUNNING',pose:null,search:null};
- await page.goto('https://piste.test/tracks');await page.locator('[data-history-session="'+sessionId+'"] [data-archive-menu]>summary').click();await page.getByRole('link',{name:'Ouvrir le cockpit',exact:true}).waitFor();
+ const loaded=page.waitForResponse(r=>r.url().endsWith('/functions/v1/piste-history')&&r.request().postDataJSON()?.domain==='track');
+ await page.goto('https://piste.test/tracks');await loaded;
+ await page.locator('[data-history-session="ops-browser"]').waitFor();
+ assert.equal(await page.locator('[data-history-session="'+sessionId+'"]').count(),0);
+ await page.goto('https://piste.test/sessions');
+ const resume=page.locator('[data-session-resume="'+sessionId+'"]');
+ await resume.waitFor();
+ assert.equal(await resume.getAttribute('href'),'/coaching/session?session='+sessionId);
+ assert.equal(await page.locator('.bottom-nav [data-activity-count]').textContent(),'1');
+ assert.equal(await page.locator('[data-session-id="ops-browser"]').count(),0);
+ await page.locator('.sessions-page a[href="/tracks"]').waitFor();
+ await page.goto('https://piste.test/tracks?status=En%20cours');
+ await page.locator('[data-history-session="'+sessionId+'"] [data-archive-menu]>summary').click();await page.getByRole('link',{name:'Ouvrir le cockpit',exact:true}).waitFor();
  await page.goto('https://piste.test/sessions/'+sessionId+'?tab=report');await page.getByRole('heading',{name:'Dossier indisponible',exact:true}).waitFor();
  assert.equal(await page.locator('[data-dossier-print],[data-gps-map]').count(),0);
  enabled=false;const denied=page.waitForResponse(r=>r.url().includes('/functions/v1/')&&r.status()===403);await page.goto('https://piste.test/sessions/'+sessionId);await denied;assert.equal(await page.locator('[data-session-dossier]').count(),0);
