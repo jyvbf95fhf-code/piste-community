@@ -17,10 +17,12 @@ export async function checkMapRelease(page){
     const root=document.querySelector('#app');
     for(const route of ['/','/live','/operational','/tracks','/coaching','/track-builder','/community','/profile','/admin','/jumolf','/scientific','/dogs']){
      const content=route==='/dogs'?DogsListScreen([],{realMode:true}):'';
-     root.innerHTML=AppShell(content,route,'Test','T','base',0,{realMode:true});
+     root.innerHTML=AppShell(content,route,'Test','T',route==='/dogs'?'dogs':'base',0,{realMode:true});
      if(!getComputedStyle(root.firstElementChild).getPropertyValue('--field-panel'))throw Error('Missing HD palette '+route);
     }
-    const panel=root.querySelector('.dogs-empty-list .empty-state');
+    const panel=root.querySelector('.dogs-empty-list');
+    const actions=[...root.querySelectorAll('a[href="/dogs/new"]')].filter(a=>a.getClientRects().length);
+    if(actions.length!==1)throw Error('Expected one visible add dog action');
     if(!getComputedStyle(panel).backgroundImage.includes('linear-gradient')||document.documentElement.scrollWidth>innerWidth)throw Error('Dogs mobile layout '+innerWidth);
    });
    if(width===393)await (await import('node:fs/promises')).writeFile('hd-check.txt',(await page.screenshot({type:'jpeg',quality:68})).toString('base64'));
