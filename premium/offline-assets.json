@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "revision": "086f73b61c5e2c0f",
+  "revision": "5414224c6335f1af",
   "files": [
     "/index.html",
     "/src/account-analysis-sources.mjs",
@@ -8,6 +8,7 @@
     "/src/account-record-removal.mjs",
     "/src/account-sync-screen.mjs",
     "/src/account-test-data-reset.mjs",
+    "/src/activity-list.mjs",
     "/src/admin-access.mjs",
     "/src/admin-account-deletion.mjs",
     "/src/admin-audit.mjs",
@@ -436,5 +437,5 @@
     "/src/vendor/supabase-client.mjs",
     "/src/web-push-client.mjs"
   ],
-  "bytes": 7571652
+  "bytes": 7573866
 }
