@@ -58,7 +58,7 @@ export function createSharedSessionIndex({ownerId,storage=null,outcomeFallback=g
   ready:()=>ready,
   annotations(){return disposed?[]:Object.entries(links).filter(([,v])=>v.searchOutcome).map(([sessionId,v])=>({sessionId,...(v.dogId?{dogId:v.dogId}:{}),searchOutcome:normalizeSearchOutcome(v.searchOutcome),...(v.trainingMemory?{trainingMemory:normalizeTrainingMemory(v.trainingMemory,{ownerId,dogId:v.dogId})}:{})}));},
   restoreAnnotation(value){if(!value?.sessionId||!value.searchOutcome)throw Error('Bilan indisponible.');this.setOutcome(value.sessionId,value.searchOutcome);},
-  ownerId,accept,forget(id){rows.delete(id);revisions.delete(id);forgotten.set(id,++revision);},list:()=>[...rows.values()].map(p=>structuredClone(p)),get:id=>rows.has(id)?structuredClone(rows.get(id)):null,error:()=>lastError,
+  ownerId,accept,forget(id){rows.delete(id);revisions.delete(id);forgotten.set(id,++revision);},activityHeaders:()=>Array.from(rows.values(),p=>({id:p.id,phase:p.phase})),list:()=>[...rows.values()].map(p=>structuredClone(p)),get:id=>rows.has(id)?structuredClone(rows.get(id)):null,error:()=>lastError,
   dogId(id){const p=rows.get(id);return typeof links[id]?.dogId==='string'?links[id].dogId:p?.dogRef?.ownerId===ownerId?p.dogRef.id:null;},
   linkDog(sessionId,dog){if(disposed||!rows.has(sessionId)||!dog?.id)throw Error('Session ou chien indisponible.');if(invalid)throw Error(lastError);const next={...links,[sessionId]:{...links[sessionId],dogId:String(dog.id)}};if(storage)persist(next);links=next;},
   training(id){const p=rows.get(id),m=links[id]?.trainingMemory;if(disposed||!p||p.ownerId!==ownerId||!m)return null;try{return normalizeTrainingMemory(m,{ownerId,dogId:links[id].dogId});}catch{return null;}},

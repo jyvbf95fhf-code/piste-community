@@ -7,7 +7,7 @@ test('terrain navigation has exact order and dedicated icons',()=>{
  const html=BottomNavigation('/');
  const links=[...html.matchAll(/href="([^"]+)"/g)].map(m=>m[1]);
  assert.deepEqual(links,['/','/dogs','/live','/sessions','/profile']);
- assert.deepEqual([...html.matchAll(/<span>([^<]+)<\/span>/g)].map(m=>m[1]),['Accueil','Chiens','Live','Sessions','Profil']);
+ assert.deepEqual([...html.matchAll(/<span>([^<]+)<\/span>/g)].map(m=>m[1]),['Accueil','Chiens','Live','En cours','Profil']);
  assert.doesNotMatch(html,/olfactory-twin|community/);
  assert.match(html,/navigation-icon/);
 });

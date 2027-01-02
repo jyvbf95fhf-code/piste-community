@@ -187,7 +187,10 @@ import {createProfileStore} from './profile-store.mjs';
 import {ProfileScreen} from './profile-screen.mjs';
 import {createProfileController} from './profile-controller.mjs';
 import {adminCurrentVersion} from './admin-deployments.mjs';
-let segment='Toutes';
+import {activityKeys,activityKey,activityBadge} from './activity-list.mjs';
+function inProgressKeys(){
+ return activityKeys(sessionCatalog.activityHeaders(),sharedIndex?.activityHeaders()||[],operationalStore.liveHeaders());
+}
 let storage;
 try { storage=window.localStorage; } catch {}
 const notificationReceipts=createNotificationReceipts(storage);
@@ -268,6 +271,7 @@ function availableLiveCount(){if(auth.assurance==='supabase-auth'&&!hasLivePremi
 function updateLiveBadge(){const link=document.querySelector('.bottom-nav a[href="/live"]');if(!link)return;const count=availableLiveCount();link.querySelector('[data-live-badge]')?.remove();link.setAttribute('aria-label',count?'Live, '+count+' session(s) disponible(s)':'Live');if(count){const badge=document.createElement('span');badge.dataset.liveBadge='';badge.className='live-nav-badge';badge.textContent=String(count);link.append(badge);}}
 function liveNotices(){const count=availableLiveCount();return count?`<section class="coaching-invitations" data-live-notices><div class="section-title"><h2>Live disponibles · ${count}</h2><a class="button button-dark" href="/live">Ouvrir le Live</a></div><p>Sessions et invitations autorisées · observation en lecture seule.</p></section>`:'';}
 function updateNotificationBadge(){
+ if(currentUser?.user_id)activityBadge(document,inProgressKeys().size);
  updateLiveBadge();
  const link=document.querySelector('.header-actions a.notification');
  if(link){const count=notificationUnreadCount();link.setAttribute('aria-label',count?'Notifications, '+count+' non lues':'Notifications');link.querySelector('.notification-count,.notification-dot')?.remove();if(count){const badge=document.createElement('span');badge.className='notification-count';badge.textContent=String(count);link.append(badge);}}
@@ -1561,7 +1565,7 @@ function render(focus=false) {
   const update=()=>{const age=trackAgeSeconds(searchState,Date.now());coachingAge.querySelector('strong').textContent=formatTrackAge(age);};
   coachingAgeInterval.start(coachingAge,update);
  }
- segment='Toutes';
+
  window.__PISTE_PROTOTYPE__=debugSnapshot(route);
  appNavigation.syncHeight();
  updateAccountSyncUi();accountAuto?.schedule();
@@ -1603,8 +1607,9 @@ function renderSessions(){
  const dogId=new URLSearchParams(location.search).get('dog')||'';
  const dog=dogId?dogsStore.get(dogId):null;
  const query=new URLSearchParams(location.search).get('q')||'';
- const rows=sessionListView(sessionCatalog,{filter:segment,query,dogId,currentSessionId:coachingDraft.session?.id,operationalMissions:operationalStore.list(),...sharedOptions()}).map(row=>({...outcomeForRow(row),removal:sessionPolicy(row.id)}));
- return SessionListScreen(rows,{filter:segment,query,dogId,dogName:dog?.name||'',
+ const keys=inProgressKeys();
+ const rows=sessionListView(sessionCatalog,{filter:'En cours',query,dogId,currentSessionId:coachingDraft.session?.id,operationalMissions:operationalStore.list(),...sharedOptions()}).filter(row=>keys.has(activityKey(row))).map(row=>({...outcomeForRow(row),removal:sessionPolicy(row.id)}));
+ return SessionListScreen(rows,{activeOnly:true,query,dogId,dogName:dog?.name||'',
   invitationsMarkup:coachingInvitationCards({compact:true}),loadError:sharedIndex?.error()});
 }
 
@@ -1704,7 +1709,8 @@ function pisteCatalogue(){
  const visible=r=>!pisteHidden.has(r.selectionKey);
  const unique=rows=>[...new Map(rows.map(r=>[r.selectionKey,r])).values()];
  const tracks=unique(trackListView(items,sessionCatalog.list(),sharedIndex?.list()||[]).map(decorate).filter(visible));
- const sessions=classifyPisteSessions(unique(sessionListView(sessionCatalog,{currentSessionId:coachingDraft.session?.id,...sharedOptions(),operationalMissions:[...operationalStore.list(),...pisteCloudRecords.filter(r=>r.kind==='ops'&&!operationalStore.list().some(m=>m.cloudId===r.id||m.id===r.payload.id||pisteCanonical.get('local-ops:'+m.id)?.id===r.id)).map(r=>pisteCloudMission('cloud-'+r.id))]}).map(decorate).filter(visible)),new Set((sharedIndex?.list()||[]).filter(p=>sharedIndex.training(p.id)).map(p=>p.id)));
+ const running=inProgressKeys();
+ const sessions=classifyPisteSessions(unique(sessionListView(sessionCatalog,{currentSessionId:coachingDraft.session?.id,...sharedOptions(),operationalMissions:[...operationalStore.list(),...pisteCloudRecords.filter(r=>r.kind==='ops'&&!operationalStore.list().some(m=>m.cloudId===r.id||m.id===r.payload.id||pisteCanonical.get('local-ops:'+m.id)?.id===r.id)).map(r=>pisteCloudMission('cloud-'+r.id))]}).filter(r=>location.pathname!=='/tracks'||options.status==='En cours'||!running.has(activityKey(r))).map(decorate).filter(visible)),new Set((sharedIndex?.list()||[]).filter(p=>sharedIndex.training(p.id)).map(p=>p.id)));
  const rows=pisteVisibleRows(tracks,sessions,options);
  pisteSelection.reconcile(owner+':'+category,rows);
  const present=r=>archivePresentation(r,{mission:r.kind==='operational'?(operationalStore.get(r.id)||pisteCloudMission(r.id)):undefined,projection:r.source==='shared'?sharedIndex?.get(r.id):undefined,record:r.source==='shared'?undefined:sessionCatalog.get(r.id)});
@@ -1861,9 +1867,10 @@ function renderPreparationContent(){
 function filterSessions() {
  const query=(document.querySelector('[data-session-query]')?.value || '').toLocaleLowerCase('fr');
  const dogId=new URLSearchParams(location.search).get('dog')||'';
- const rows=sessionListView(sessionCatalog,{filter:segment,query,dogId,currentSessionId:coachingDraft.session?.id,operationalMissions:operationalStore.list(),...sharedOptions()}).map(row=>({...outcomeForRow(row),removal:sessionPolicy(row.id)}));
+ const keys=inProgressKeys();
+ const rows=sessionListView(sessionCatalog,{filter:'En cours',query,dogId,currentSessionId:coachingDraft.session?.id,operationalMissions:operationalStore.list(),...sharedOptions()}).filter(row=>keys.has(activityKey(row))).map(row=>({...outcomeForRow(row),removal:sessionPolicy(row.id)}));
  document.querySelector('#session-resume').innerHTML=SessionListResume(rows);
- document.querySelector('#session-results').innerHTML=SessionListResults(rows,{historyOnly:true});
+ document.querySelector('#session-results').innerHTML=SessionListResults(rows,{historyOnly:true,activeOnly:true,filtered:!!(query||dogId)});
 }
 let lastProducerOpsRoute=null;
 function reconcileOpsLiveRoute(route){const next=resolveOperationalRoute(route),owner=auth.getSession().user?.user_id,id=next?.type==='mission'?next.missionId:null;if(lastProducerOpsRoute&&lastProducerOpsRoute.owner===owner&&lastProducerOpsRoute.id!==id)void opsLiveRemote?.endBroadcast(lastProducerOpsRoute.id).then(()=>opsLiveRemote?.refresh()).catch(()=>Toast('Arrêt du Live en attente de reconnexion.'));lastProducerOpsRoute=id?{owner,id}:null;}
@@ -2497,8 +2504,7 @@ document.addEventListener('click',async event=>{
  if(photoReset){const form=photoReset.closest('form[data-dog-form]');delete form.dataset.dogPhotoPending;form.dataset.dogPhotoChanged='true';form.dataset.personalPhotoDataUrl='';form.querySelector('[data-dog-photo]').value='';photoReset.hidden=true;form.querySelector('.dog-photo-pick span').textContent='Ajouter une photo';form.querySelector('.dog-photo-feedback').textContent='';refreshDogPhotoPreview(form);return;}
  if(action==='notification') Toast(mock.notification);
  if(action==='preview') ConfirmationDialog({title:'Aperçu de la préparation',description:'Ce bouton présente le futur parcours. Aucune session réelle ne sera créée.',onConfirm:()=>Toast('Démonstration uniquement · aucune session créée.')});
- const control=event.target.closest('[data-session-filter]');
- if(control) { segment=control.dataset.sessionFilter; document.querySelectorAll('[data-session-filter]').forEach(b=>b.setAttribute('aria-pressed',String(b===control))); filterSessions(); }
+
  const role=event.target.closest('[data-role-choice]');
  if(role) Toast('Conducteur sélectionné · rôle fictif, sans permission réelle.');
 });
