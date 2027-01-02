@@ -1,3 +1,4 @@
+import {breaks} from './ops-departures.mjs';
 import {formatTrackAge} from './coaching-time.mjs';
 import {coachingCorridorReview} from './coaching-corridor-review.mjs';
 import {resolveDogId} from './dog-selection.mjs';
@@ -29,6 +30,24 @@ function analysisPoints(segments,recorded){
  return out;
 }
 const points=gps=>gps?.provenance==='device-geolocation'?analysisPoints(gps.segments||[],true):[];
+// Project only restart boundaries, never the driver's private GPS record.
+// Count the same non-degenerate runs that survive Community coordinate filtering.
+function communityRestarts(gps){
+ const starts=breaks(gps);
+ if(!starts.length)return {};
+ const offsets=[];
+ let count=0;
+ for(const [i,segment] of gps.segments.entries()){
+  if(starts[offsets.length]?.index===i)offsets.push(count);
+  let first=null;
+  for(const p of segment){
+   if(!Number.isFinite(p?.latitude)||Math.abs(p.latitude)>90||!Number.isFinite(p.longitude)||Math.abs(p.longitude)>180){first=null;continue;}
+   if(!first)first=p;
+   else if(first!==true&&(p.longitude!==first.longitude||p.latitude!==first.latitude)){count++;first=true;}
+  }
+ }
+ return offsets.length===starts.length?{communityRestarts:{count,offsets}}:{};
+}
 function weatherProjection(snapshot){
  const w=snapshot?.weather||snapshot;if(!w||typeof w!=='object'||w.demo||w.synthetic)return null;
  const temperature=number(w.temperature_c??w.temperature),humidity=number(w.humidity_pct??w.humidity),speed=number(w.wind_speed_kmh),direction=number(w.wind_direction_deg);
@@ -48,14 +67,14 @@ export function buildAccountAnalysisSources({ownerId,localOwnerId,sharedOwnerId,
   if(record.session?.synthetic||record.session?.demo||!['DEBRIEF','ARCHIVED'].includes(record.searchState?.phase)||(!record.searchState.gpsSearch&&!record.tracerState?.gpsPose))continue;
   const v=debriefView(record.searchState,record.preparationState,record.tracerState),s=record.session,search=v.map?.gpsSearch,pose=v.map?.gpsPose;
   const trace=points(search),referenceTrace=points(pose),dog=linked(s.dog?.id,s.dog?.name);
-  sessions.set(s.id,{id:'coaching:'+s.id,kind:'coaching',mode:s.mode||null,handlerId:s.roles?.driver&&!['self','mock-current-user'].includes(s.roles.driver)?s.roles.driver:null,title:s.title||s.code||'Coaching',status:record.searchState.phase,dog,dogId:dog?.id||null,trace:trace.length?trace:null,referenceTrace:referenceTrace.length?referenceTrace:null,startedAt:iso(search?.startedAt),finishedAt:iso(search?.endedAt),terrain:s.terrain||null,metrics:{...(search?{distanceM:number(search.distanceM),durationSeconds:number(v.summary.searchSeconds)}:{})},trackAge:{seconds:number(v.temporal.trackAgeAtSearchStart),provenance:'calculated'},events:events(v.events),weather:null,provenance:{trace:trace.length?'phone_gps':null,referenceTrace:referenceTrace.length?'phone_gps':null,distance:search?'calculated':null}});
+  sessions.set(s.id,{...communityRestarts(search),id:'coaching:'+s.id,kind:'coaching',mode:s.mode||null,handlerId:s.roles?.driver&&!['self','mock-current-user'].includes(s.roles.driver)?s.roles.driver:null,title:s.title||s.code||'Coaching',status:record.searchState.phase,dog,dogId:dog?.id||null,trace:trace.length?trace:null,referenceTrace:referenceTrace.length?referenceTrace:null,startedAt:iso(search?.startedAt),finishedAt:iso(search?.endedAt),terrain:s.terrain||null,metrics:{...(search?{distanceM:number(search.distanceM),durationSeconds:number(v.summary.searchSeconds)}:{})},trackAge:{seconds:number(v.temporal.trackAgeAtSearchStart),provenance:'calculated'},events:events(v.events),weather:null,provenance:{trace:trace.length?'phone_gps':null,referenceTrace:referenceTrace.length?'phone_gps':null,distance:search?'calculated':null}});
  }
  if(sharedOwnerId===ownerId)for(const p of sharedSessions){
   if(loboDemo(p.id)||p.synthetic||p.demo||p.qa||!['DEBRIEF','ARCHIVED'].includes(p.phase))continue;
   const trace=points(p.search),referenceTrace=points(p.pose),dog=linked(dogIds[p.id],p.dog);
   const corridorReview=p.mode==='normal'?coachingCorridorReview(p):null;
   const communityCorridorPose=corridorReview?.available?{pose:p.pose,weather:corridorReview.weather}:null;
-  sessions.set(p.id,{communityRole:p.role,communityCorridorPose,plannedReferenceTrace:plannedPoints(p.reference?.geometry),id:'coaching:'+p.id,communityCompletedAt:iso(p.searchCompletedAt),kind:'coaching',mode:p.mode||null,handlerId:p.team?.find(m=>m.role==='driver')?.id||null,title:p.title||'Coaching · '+(p.dog||'Chien indisponible'),status:p.phase,dog,dogId:dog?.id||null,trace:trace.length?trace:null,referenceTrace:referenceTrace.length?referenceTrace:null,startedAt:iso(p.search?.startedAt),finishedAt:iso(p.search?.endedAt),terrain:p.terrain||null,weather:weatherProjection(selectHistoricalWeather(p.weatherHistory,p.search?.endedAt||p.pose?.endedAt)||p.weatherSnapshot),metrics:{...(p.search?{distanceM:number(p.search.distanceM)}:{}),...(Number.isFinite(p.searchActiveMs)?{durationSeconds:p.searchActiveMs/1000}:{})},trackAge:{seconds:Number.isFinite(p.pose?.endedAt)&&Number.isFinite(p.search?.startedAt)?Math.max(0,(p.search.startedAt-p.pose.endedAt)/1000):null,provenance:'calculated'},events:events(p.events),provenance:{trace:trace.length?'phone_gps':null,referenceTrace:referenceTrace.length?'phone_gps':null,distance:p.search?'calculated':null}});
+  sessions.set(p.id,{...communityRestarts(p.search),communityRole:p.role,communityCorridorPose,plannedReferenceTrace:plannedPoints(p.reference?.geometry),id:'coaching:'+p.id,communityCompletedAt:iso(p.searchCompletedAt),kind:'coaching',mode:p.mode||null,handlerId:p.team?.find(m=>m.role==='driver')?.id||null,title:p.title||'Coaching · '+(p.dog||'Chien indisponible'),status:p.phase,dog,dogId:dog?.id||null,trace:trace.length?trace:null,referenceTrace:referenceTrace.length?referenceTrace:null,startedAt:iso(p.search?.startedAt),finishedAt:iso(p.search?.endedAt),terrain:p.terrain||null,weather:weatherProjection(selectHistoricalWeather(p.weatherHistory,p.search?.endedAt||p.pose?.endedAt)||p.weatherSnapshot),metrics:{...(p.search?{distanceM:number(p.search.distanceM)}:{}),...(Number.isFinite(p.searchActiveMs)?{durationSeconds:p.searchActiveMs/1000}:{})},trackAge:{seconds:Number.isFinite(p.pose?.endedAt)&&Number.isFinite(p.search?.startedAt)?Math.max(0,(p.search.startedAt-p.pose.endedAt)/1000):null,provenance:'calculated'},events:events(p.events),provenance:{trace:trace.length?'phone_gps':null,referenceTrace:referenceTrace.length?'phone_gps':null,distance:p.search?'calculated':null}});
  }
  const operational=[];
  for(const m of operationalMissions){

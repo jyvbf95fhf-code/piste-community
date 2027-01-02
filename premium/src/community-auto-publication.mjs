@@ -18,14 +18,15 @@ export function createCommunityAutoPublication({ownerId,getOwnerId=()=>ownerId,s
    const candidates=eligible.filter(s=>{
     if(queued.has(s.id))return false;
     if(!done.has(s.id))return true;
-    // A published source can only be refreshed for a normal pose or an OPS corridor.
+    // Refresh only existing maps using explicit restarts or authorized overlays.
+    if(s.communityRestarts?.offsets?.length||s.kind==='operational'&&s.gpsTrack?.departures?.length)return true;
     return s.kind==='coaching'&&s.mode==='normal'&&s.referenceTrace?.length
      ||s.kind==='operational'&&s.id?.startsWith('ops:')&&s.olfactoryCorridor?.enabled===true;
    });
    const sources=accountCommunitySourceOptions({sessions:candidates.filter(s=>s.kind==='coaching'),operational:candidates.filter(s=>s.kind==='operational')});
    for(const source of sources){const refreshMap=done.has(source.id);
     if(queued.has(source.id))continue;
-    if(refreshMap&&!(source.data.map?.poseSegments?.length||source.id.startsWith('ops:')&&source.data.map?.corridor?.polygons?.length))continue;
+    if(refreshMap&&!(source.data.map?.departures?.length||source.data.map?.poseSegments?.length||source.id.startsWith('ops:')&&source.data.map?.corridor?.polygons?.length))continue;
     const fields=structuredClone(source.data);
     // Bound transfer size using actual recorded coordinates; keep segment endpoints.
     if(fields.map){const groups=[fields.map.segments,fields.map.poseSegments||[]];
@@ -39,7 +40,7 @@ export function createCommunityAutoPublication({ownerId,getOwnerId=()=>ownerId,s
       fields.map.corridor.polygons=polygons.map(polygon=>polygon.filter((_,i)=>i===0||i===Math.floor(polygon.length/2)||i===polygon.length-1||i%polygonStep===0));
      }
     }
-    const mapVersion=JSON.stringify([source.role,fields.map?.segments?.map(s=>[s.length,s[0],s.at(-1)]),fields.map?.poseSegments?.map(s=>[s.length,s[0],s.at(-1)]),fields.map?.corridor?.polygons?.map(p=>[p.length,p[0]])]);
+    const mapVersion=JSON.stringify([source.role,...(fields.map?.departures?[fields.map.departures]:[]),fields.map?.segments?.map(s=>[s.length,s[0],s.at(-1)]),fields.map?.poseSegments?.map(s=>[s.length,s[0],s.at(-1)]),fields.map?.corridor?.polygons?.map(p=>[p.length,p[0]])]);
     if(refreshMap&&state.updatedMaps.some(item=>item.id===source.id&&item.version===mapVersion))continue;
     const post=normalizeCommunityPublication({text:'',visibility:'contacts',attachment:{type:'session',sourceId:source.id,...(source.role?{role:source.role}:{}),fields}});
     dirty=true;queued.add(source.id);
@@ -51,7 +52,7 @@ export function createCommunityAutoPublication({ownerId,getOwnerId=()=>ownerId,s
   flight=(async()=>{while(active()&&state.pending.length){const item=state.pending[0];try{const result=await call(structuredClone(item.body));if(!active())return;const refreshMap=item.body.action==='refresh-session-map';
     if(refreshMap?typeof result?.updated!=='boolean':!result?.createdPostId)throw Error('Publication en attente.');
     if(!refreshMap)state.done.push(item.sourceId);
-    if(refreshMap&&item.mapVersion){state.updatedMaps=state.updatedMaps.filter(entry=>entry.id!==item.sourceId);state.updatedMaps.push({id:item.sourceId,version:item.mapVersion});}state.pending.shift();persist();retryAt=0;onPublished();}catch(e){retryAt=Date.now()+15000;onError(e);if(active()&&!timer){timer=setTimeout(()=>{timer=null;void sync();},15050);timer.unref?.();}break;}}})().finally(()=>{flight=null;});return flight;
+    if((refreshMap||item.body.post.attachment?.fields?.map?.departures)&&item.mapVersion){state.updatedMaps=state.updatedMaps.filter(entry=>entry.id!==item.sourceId);state.updatedMaps.push({id:item.sourceId,version:item.mapVersion});}state.pending.shift();persist();retryAt=0;onPublished();}catch(e){retryAt=Date.now()+15000;onError(e);if(active()&&!timer){timer=setTimeout(()=>{timer=null;void sync();},15050);timer.unref?.();}break;}}})().finally(()=>{flight=null;});return flight;
  }
  return {sync,dispose(){disposed=true;if(timer)clearTimeout(timer);},retry(){retryAt=0;return sync();}};
 }

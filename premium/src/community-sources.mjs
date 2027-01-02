@@ -1,3 +1,4 @@
+import {breaks} from './ops-departures.mjs';
 import {selectCorridorWeather} from './session-weather-history.mjs';
 import {formatTrackAge} from './coaching-time.mjs';
 import {segmentCoordinates} from './track-route-segments.mjs';
@@ -71,9 +72,15 @@ export function communityCorridor(pose,weather){
 }
 export function accountCommunitySourceOptions(raw={}){
  const map=points=>{const segments=expandSegmentCoordinates(points);return segments.length?{coordinateSpace:'wgs84',segments}:null;};
+ const withStarts=(map,offsets)=>{
+  if(offsets?.length&&offsets.every((v,i)=>Number.isSafeInteger(v)&&v>(offsets[i-1]??0)&&v<map.segments.length))map.departures=offsets;
+  return map;
+ };
  const gpsMap=source=>{
- const segments=(Array.isArray(source?.gpsTrack?.segments)?source.gpsTrack.segments:[]).map(segment=>(Array.isArray(segment)?segment:[]).filter(p=>Number.isFinite(p?.longitude)&&Math.abs(p.longitude)<=180&&Number.isFinite(p?.latitude)&&Math.abs(p.latitude)<=90).map(p=>({x:p.longitude,y:p.latitude}))).filter(segment=>segment.length>=2);
- return segments.length?{coordinateSpace:'wgs84',segments}:null;
+ const runs=(Array.isArray(source?.gpsTrack?.segments)?source.gpsTrack.segments:[]).map(segment=>(Array.isArray(segment)?segment:[]).filter(p=>Number.isFinite(p?.longitude)&&Math.abs(p.longitude)<=180&&Number.isFinite(p?.latitude)&&Math.abs(p.latitude)<=90).map(p=>({x:p.longitude,y:p.latitude})));
+ const segments=runs.filter(segment=>segment.length>=2);
+ const offsets=breaks(source.gpsTrack).map(({index})=>runs.slice(0,index).filter(s=>s.length>=2).length);
+ return segments.length?withStarts({coordinateSpace:'wgs84',segments},offsets):null;
  };
  const sessions=[...(raw.sessions||[]),...(raw.operational||[])].filter(s=>(s.kind==='coaching'&&['DEBRIEF','ARCHIVED'].includes(s.status)||s.kind==='operational'&&['Terminée','Archivée'].includes(s.status))&&!s.synthetic&&!s.demo).map(s=>{const data={title:s.title||(s.kind==='operational'?'Piste opérationnelle':'Session Coaching terminée')},geometry=(s.kind==='operational'?gpsMap(s):null)||map(s.trace?.length?s.trace:s.referenceTrace?.length?s.referenceTrace:s.plannedReferenceTrace||[]);if(s.dog?.name)data.dog={name:s.dog.name};if(Number.isFinite(s.metrics?.distanceM??s.distanceM))data.distance=`${Math.round(s.metrics?.distanceM??s.distanceM)} m`;const age=s.trackAge?.seconds??s.time?.trackAgeAtStart?.seconds;
   if(Number.isFinite(age))data.trackAge=formatTrackAge(age);
@@ -97,6 +104,7 @@ export function accountCommunitySourceOptions(raw={}){
     if(valid&&count<=6000)geometry.corridor={provenance:'estimated',polygons:stored.polygons.map(poly=>poly.map(p=>({x:p.x,y:p.y})))};
    }
    if(!geometry.corridor&&s.kind==='operational'){const derived=recordedCommunityCorridor(s);if(derived)geometry.corridor=derived;}
+   if(s.kind==='coaching'&&s.trace?.length&&s.communityRestarts?.count===geometry.segments.length)withStarts(geometry,s.communityRestarts.offsets);
    data.map=geometry;
   }return {type:'session',id:s.communityId||s.id,role:s.communityRole,label:data.title,data,availableFields:Object.keys(data)};});
  const tracks=(raw.tracks||[]).filter(t=>!t.demo&&!t.synthetic).map(t=>{const data={title:t.name||t.title||'Piste enregistrée',provenance:t.provenance==='gpx_import'?'Import GPX':'Piste préparée'},geometry=map(Array.isArray(t.geometry)?t.geometry:t.geometry?.points||t.points||[]);if(geometry)data.map=geometry;return {type:'track',id:t.id,label:data.title,data,availableFields:Object.keys(data)};});return [...sessions,...tracks];

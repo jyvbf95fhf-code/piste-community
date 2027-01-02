@@ -16,6 +16,9 @@ export async function gpsCursor(p){
   cursor[key]={count:s.length,last:s.at(-1).length,hash:await digest(s)};
   useful=true;
  }
+ if(p.role==='observer'&&p.readOnly&&p.mode==='normal'&&p.map?.geographicRoute?.length){
+  cursor.plan=await digest(p.map.geographicRoute);useful=true;
+ }
  if(useful)return cursor;
 }
 
@@ -62,8 +65,13 @@ export async function packLive(value,request){
  if(request?.format!==1||p?.role!=='observer'||!p.readOnly||!p.map||
     p.map.gpsPose!==p.pose||p.map.gpsSearch!==p.search)return value;
  const {gpsPose,gpsSearch,...map}=p.map;
+ let reuse;
+ if(p.mode==='normal'&&map.geographicRoute?.length&&matches(p,request.cursor)&&request.cursor.plan&&
+    globalThis.crypto?.subtle&&await digest(map.geographicRoute)===request.cursor.plan){
+  reuse={id:p.id,hash:request.cursor.plan};delete map.geographicRoute;
+ }
  const {gpsDelta,...packed}=await packGps({...value,projection:{...p,map}},request.cursor);
- return {...packed,liveTracks:{format:1,delta:gpsDelta??null}};
+ return {...packed,liveTracks:{format:1,delta:gpsDelta??null,...(reuse?{reuse}:{})}};
 }
 export async function restoreLive(value,base){
  if(!value||!Object.hasOwn(value,'liveTracks'))return value;
@@ -72,5 +80,11 @@ export async function restoreLive(value,base){
     !body.projection.map)throw Error('Carte Live incompatible.');
  const result=liveTracks.delta===null?body:await restoreGps({...body,gpsDelta:liveTracks.delta},base);
  const p=result.projection;
- return {...result,projection:{...p,map:{...p.map,gpsPose:p.pose,gpsSearch:p.search}}};
+ let plan;
+ if(liveTracks.reuse){
+  if(p.mode!=='normal'||p.id!==liveTracks.reuse.id||base?.id!==p.id||base.mode!==p.mode||base.role!=='observer'||!base.readOnly||
+     !base.map?.geographicRoute?.length||await digest(base.map.geographicRoute)!==liveTracks.reuse.hash)throw Error('Parcours préparé indisponible.');
+  plan=base.map.geographicRoute;
+ }
+ return {...result,projection:{...p,map:{...p.map,...(plan?{geographicRoute:plan}:{}),gpsPose:p.pose,gpsSearch:p.search}}};
 }

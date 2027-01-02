@@ -52,7 +52,7 @@ function attachmentMarkup(attachment,metrics,sessionIndex,viewer){
  const map=realMap|| (trace?`<svg class="community-trace-map" viewBox="0 0 360 260" role="img" aria-label="Aperçu de tracé partagé en lecture seule"><path class="community-map-grid" d="M0 65h360M0 130h360M0 195h360M90 0v260M180 0v260M270 0v260"></path><g>${trace}</g></svg>`:'');
  const coachingMetrics=coachingMetricMarkup(metrics);
  if(!entries.length&&!map&&!coachingMetrics)return '';
- return `<section class="community-attachment" aria-label="Données choisies pour le partage"><div class="community-attachment-copy">${entries.join('')}${coachingMetrics}</div>${fields.map?.plannedSegments?.length?comparisonLegend:''}${map}<small>Lecture seule · données explicitement partagées</small></section>`;
+ return `<section class="community-attachment" aria-label="Données choisies pour le partage"><div class="community-attachment-copy">${entries.join('')}${coachingMetrics}</div>${fields.map?.plannedSegments?.length?(fields.map.segments?.length?comparisonLegend:'<small>🟢 Parcours prévu</small>'):''}${map}<small>Lecture seule · données explicitement partagées</small></section>`;
 }
 const teamRoles={driver:'Conducteur',traceur:'Traceur',coach:'Coach',observer:'Observateur'};
 export function sharedCoachingCards(posts){
@@ -84,6 +84,7 @@ export function sharedCoachingCards(posts){
    if(shared.map?.coordinateSpace!=='wgs84')continue;
    if(fields.map?.coordinateSpace!=='wgs84'){fields.map=shared.map;continue;}
    fields.map={...fields.map,
+    ...(!fields.map.segments?.length&&shared.map.departures?.length?{departures:shared.map.departures}:{}),
     segments:fields.map.segments?.length?fields.map.segments:shared.map.segments,
     poseSegments:fields.map.poseSegments?.length?fields.map.poseSegments:shared.map.poseSegments,
     corridor:fields.map.corridor?.polygons?.length?fields.map.corridor:shared.map.corridor

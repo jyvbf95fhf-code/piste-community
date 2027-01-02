@@ -1,3 +1,4 @@
+import {ranges,drawAttempts,conductorPin} from './ops-departures.mjs';
 import {retinaTrial} from './retina-trial.mjs';
 import {navigation,navOptions} from './creator-atlas.mjs';
 import {GPS_BASE_LAYERS} from './coaching-gps-screen.mjs';
@@ -11,7 +12,25 @@ function paint(element,L,geometry,{fullscreen=false}={}){
  let tiles=L.tileLayer(layer.url,{maxZoom:layer.maxZoom,attribution:layer.attribution,...retinaTrial.options()}).addTo(map);
  const bounds=[];
  const searchBounds=[];
+ // Use only explicitly shared restart boundaries. Pauses are separate lines
+ // within the same attempt. An older publication keeps its original D/A.
+ const offsets=geometry.departures;
+ const split=Array.isArray(offsets)&&offsets.length&&offsets.every((n,i)=>
+   Number.isSafeInteger(n)&&n>(offsets[i-1]??0)&&n<geometry.segments?.length);
+
  for(const [segments,color] of [[geometry.plannedSegments,'#63ff70'],[geometry.poseSegments,'#ef635c'],[geometry.segments,'#36c9f4']]){
+  if(split&&segments===geometry.segments){
+   const pose={segments:segments.map(s=>s.map(p=>({latitude:p.y,longitude:p.x}))),
+    departures:offsets.map(index=>({index}))};
+   const parts=ranges(pose);
+   drawAttempts({L},pose,map,parts,new Set());
+   for(const segment of segments)for(const p of segment){
+    const xy=[p.y,p.x];bounds.push(xy);searchBounds.push(xy);
+   }
+   const last=pose.segments.at(-1).at(-1);
+   conductorPin(L,map,last,parts.length-1);
+   continue;
+  }
   for(const segment of segments||[]){
    const coords=segment.filter(p=>Number.isFinite(p.y)&&Number.isFinite(p.x)).map(p=>[p.y,p.x]);
    if(coords.length<2)continue;
@@ -31,9 +50,9 @@ function paint(element,L,geometry,{fullscreen=false}={}){
  // A single start/end marker for the entire shared trace, not one per segment.
  if(bounds.length){
   const endpoint=(point,label,color,title)=>L.marker(point,{icon:L.divIcon({className:'community-route-marker',html:`<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" role="img" aria-label="${title}"><circle cx="18" cy="18" r="15" fill="#071912" stroke="${color}" stroke-width="4"/><text x="18" y="25" text-anchor="middle" font-family="system-ui,sans-serif" font-weight="800" font-size="20" fill="#fff">${label}</text></svg>`,iconSize:[36,36],iconAnchor:[18,18]}),title,keyboard:true,zIndexOffset:1000}).addTo(map).bindTooltip(title);
-  endpoint((searchBounds.length?searchBounds:bounds)[0],'D','#38e76a','Départ');
-  endpoint((searchBounds.length?searchBounds:bounds).at(-1),'A','#e76b71',searchBounds.length?'Fin de conduite':'Fin de pose');
-  map.fitBounds(bounds,{padding:[24,24],maxZoom:17});
+  if(!split)endpoint((searchBounds.length?searchBounds:bounds)[0],'D','#38e76a','Départ');
+  if(!split)endpoint((searchBounds.length?searchBounds:bounds).at(-1),'A','#e76b71',searchBounds.length?'Fin de conduite':'Fin de pose');
+  map.fitBounds(bounds,{padding:split?[46,55]:[24,24],maxZoom:17});
  }
  const names=bounds.length?navigation(map,L):()=>{};names(true);
  const switchLayer=id=>{const next=GPS_BASE_LAYERS[id];if(!next)return;names(id==='aerial');const newTiles=L.tileLayer(next.url,{maxZoom:next.maxZoom,attribution:next.attribution,...(id==='aerial'?retinaTrial.options():{})});newTiles.addTo(map);map.removeLayer(tiles);tiles=newTiles;};
@@ -58,7 +77,7 @@ function openOverlay(element,L,trigger,original){
   if(!pattern.test(present)){const item=document.createElement('span');item.textContent=label+' : non renseigné';stats.append(item);}
  }
  const corridor=document.createElement('span');corridor.textContent=geometry.corridor?.polygons?.length?'Couloir olfactif estimé · données explicitement partagées':'Couloir olfactif : indisponible dans les données partagées';stats.append(corridor);
- if(geometry.plannedSegments?.length){const legend=document.createElement('span');legend.textContent='🟢 Parcours prévu · 🔵 Conducteur GPS';stats.append(legend);}
+ if(geometry.plannedSegments?.length){const legend=document.createElement('span');legend.textContent='🟢 Parcours prévu'+(geometry.poseSegments?.length?' · 🔴 Pose GPS':'')+(geometry.segments?.length?' · 🔵 Conducteur GPS':'');stats.append(legend);}
  panel.append(mapElement,toolbar,stats);document.body.append(panel);
  overlay={element:panel,source:element,trigger,row:paint(mapElement,L,geometry,{fullscreen:true})};
  close.focus({preventScroll:true});

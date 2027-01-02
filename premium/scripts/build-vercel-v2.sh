@@ -13,6 +13,7 @@ node --test \
   tests/admin-hub.test.mjs \
   tests/admin-health.test.mjs \
   tests/admin-mobile.test.mjs \
+  tests/trace-sharing.test.mjs \
   tests/community-window.test.mjs \
   tests/fluid-navigation.test.mjs \
   tests/pull-refresh.test.mjs \

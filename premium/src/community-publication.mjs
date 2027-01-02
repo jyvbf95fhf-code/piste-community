@@ -9,9 +9,15 @@ export function normalizeCommunityPublication(input){
   for(const [k,v] of Object.entries(a.fields)){
    if(!['title','dog','distance','trackAge','provenance','map'].includes(k))fail();
    if(k==='map'){
-    if(!obj(v)||v.coordinateSpace!=='wgs84'||!Array.isArray(v.segments)||(!v.segments.length&&!v.poseSegments?.length)||Object.keys(v).some(k=>!['coordinateSpace','segments','poseSegments','corridor'].includes(k)))fail();let count=0;
+    if(!obj(v)||v.coordinateSpace!=='wgs84'||!Array.isArray(v.segments)||(!v.segments.length&&!v.poseSegments?.length)||Object.keys(v).some(k=>!['coordinateSpace','segments','poseSegments','corridor','departures'].includes(k)))fail();let count=0;
     const segments=lines=>{if(!Array.isArray(lines))fail();return lines.map(s=>{if(!Array.isArray(s)||s.length<2)fail();count+=s.length;if(count>5000)fail();return s.map(p=>{if(!obj(p)||Object.keys(p).some(k=>!['x','y'].includes(k))||typeof p.x!=='number'||typeof p.y!=='number'||!Number.isFinite(p.x)||!Number.isFinite(p.y)||Math.abs(p.x)>180||Math.abs(p.y)>90)fail();return {x:p.x,y:p.y};});});};
     fields.map={coordinateSpace:'wgs84',segments:segments(v.segments)};
+    if(v.departures!==undefined){
+     const d=v.departures;
+     if(a.type!=='session'||! /^(ops|coaching):/.test(a.sourceId)||!Array.isArray(d)||!d.length||d.length>=fields.map.segments.length||
+      !d.every((n,i)=>Number.isSafeInteger(n)&&n>(d[i-1]??0)&&n<fields.map.segments.length))fail();
+     fields.map.departures=d.slice();
+    }
     if(v.poseSegments!==undefined)fields.map.poseSegments=segments(v.poseSegments);
     if(v.corridor!==undefined){
      const c=v.corridor;

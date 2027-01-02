@@ -12,10 +12,15 @@ export function plannedSegments(p){
  }
  return lines;
 }
+export function plannedRoute(p){
+ return plannedSegments(p).flatMap((line,i)=>line.map(({latitude,longitude},j)=>({
+  space:'wgs84',x:longitude,y:latitude,...(i&&j===0?{breakBefore:true}:{})
+ })));
+}
 export function communityOverlay(attachment,index,viewer){
  const fields=attachment.fields;
  if(!viewer||index?.ownerId!==viewer||index.error?.()||attachment.type!=='session'||!attachment.sourceId?.startsWith('coaching:')||
-    fields.map?.coordinateSpace!=='wgs84'||!fields.map.segments?.length)return fields;
+    fields.map?.coordinateSpace!=='wgs84'||!(fields.map.segments?.length||fields.map.poseSegments?.length))return fields;
  const id=attachment.sourceId.slice('coaching:'.length);
  const p=index.get(id);
  if(!id||p?.id!==id)return fields;
