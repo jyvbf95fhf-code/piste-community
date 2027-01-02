@@ -1,5 +1,5 @@
 /* Static shell only. Never cache account API responses, GPS, reports or tokens. */
-const CACHE='piste-v2-static-5414224c6335f1af';
+const CACHE='piste-v2-static-8354557948d8f727';
 const RELEASE={id:'v2-en-cours-hd-20270102',items:[
  'Mettez à jour tous vos appareils entre deux séances. Terminez votre pistage avant toute mise à jour.',
  'En cours · nouvelle présentation, accès à Mes pistes et invitations regroupés sur un fond de montagne.',

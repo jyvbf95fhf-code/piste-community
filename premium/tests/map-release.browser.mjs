@@ -30,10 +30,6 @@ export async function checkMapRelease(page){
     },busy);
     if(report[0]>report[1]+1)throw Error('Activity overflow '+report);
     console.log('Mobile activity HD',width,busy,JSON.stringify(report));
-    if(width===393&&!busy){
-     const {writeFile}=await import('node:fs/promises');
-     await writeFile('activity-check.txt',(await page.screenshot({type:'jpeg',quality:74})).toString('base64'));
-    }
     await page.locator('[data-data-exports] summary').evaluate(el=>el.click());
     if(!await page.locator('[data-data-export-form]').isVisible())throw Error('Exports');
    }
