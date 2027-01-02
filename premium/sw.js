@@ -1,5 +1,5 @@
 /* Static shell only. Never cache account API responses, GPS, reports or tokens. */
-const CACHE='piste-v2-static-196da2b32a50b017';
+const CACHE='piste-v2-static-086f73b61c5e2c0f';
 const RELEASE={id:'v2-hd-20270102',items:[
  'Mettez à jour tous vos appareils entre deux séances. Terminez votre pistage avant toute mise à jour.',
  'Cartes · HD par défaut. Choisissez Classique, HD ou Ultra dans Profil → Préférences. Votre choix précédent reste actif.',
