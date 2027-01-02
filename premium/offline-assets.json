@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "revision": "5414224c6335f1af",
+  "revision": "8354557948d8f727",
   "files": [
     "/index.html",
     "/src/account-analysis-sources.mjs",
@@ -8,6 +8,7 @@
     "/src/account-record-removal.mjs",
     "/src/account-sync-screen.mjs",
     "/src/account-test-data-reset.mjs",
+    "/src/activity-hd.css",
     "/src/activity-list.mjs",
     "/src/admin-access.mjs",
     "/src/admin-account-deletion.mjs",
@@ -41,6 +42,7 @@
     "/src/archive-render-guard.mjs",
     "/src/archive-thumbnail-cache.mjs",
     "/src/archive-thumbnails.mjs",
+    "/src/assets/activity-field.webp",
     "/src/assets/brand/icons/icon-180.png",
     "/src/assets/brand/icons/icon-192.png",
     "/src/assets/brand/icons/icon-32.png",
@@ -437,5 +439,5 @@
     "/src/vendor/supabase-client.mjs",
     "/src/web-push-client.mjs"
   ],
-  "bytes": 7573866
+  "bytes": 7730989
 }

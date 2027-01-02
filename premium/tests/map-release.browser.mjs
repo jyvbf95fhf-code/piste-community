@@ -3,6 +3,38 @@ export async function checkMapRelease(page){
  const serve=r=>r.fulfill({contentType:'text/html',body:'<!doctype html><link rel="stylesheet" href="/src/vendor/leaflet.css"><script src="/src/vendor/leaflet.js"></script><script src="/src/vendor/leaflet-rotate.js"></script><body></body>'});
  await page.route('https://test.local/maps.html',serve);
  try{
+  await page.route('https://test.local/activity.html',async r=>{
+   const {readFile}=await import('node:fs/promises');
+   const html=await readFile('index.html','utf8');
+   await r.fulfill({contentType:'text/html',body:html.replace(/<script[^>]*><\/script>/g,'')});
+  });
+  await page.goto('https://test.local/activity.html');
+  for(const width of [393,320,430]){
+   await page.setViewportSize({width,height:852});
+   for(const busy of [false,true]){
+    const report=await page.evaluate(async busy=>{
+     const {AppShell}=await import('/src/components.mjs');
+     const {SessionListScreen}=await import('/src/sessions-screen.mjs');
+     const {CoachingInvitations}=await import('/src/coaching-invitations.mjs');
+     const {DataExportsPanel}=await import('/src/data-exports-client.mjs');
+     const row={kind:'operational',id:'example',status:'En cours',trackingState:'paused',href:'/operational/missions/example',title:'Mission terrain',dogName:'Nox'};
+     const invitationsMarkup=CoachingInvitations({invitations:busy?[{sessionId:'test',role:'driver',session:'Exercice en forêt',organizer:'Équipe'}]:[]},{compact:true});
+     const content=SessionListScreen(busy?[row]:[],{activeOnly:true,invitationsMarkup})+DataExportsPanel({user:{user_id:'example'},domain:'coaching'});
+     document.querySelector('#app').innerHTML=AppShell(content,'/sessions','Test','T','sessions',0,{realMode:true});
+     const img=new Image();img.src='/src/assets/activity-field.webp';await img.decode();
+     const q=s=>document.querySelector(s);
+     if(!q('[data-activity-hd] .activity-library')||!q('[data-data-exports]')||img.naturalWidth<800)throw Error('Missing activity HD');
+     if(busy&&(!q('[data-session-resume]')||!q('[data-coaching-invitation]')))throw Error('Missing activity control');
+     const pos=s=>Math.round(q(s).getBoundingClientRect().top);
+     return [document.documentElement.scrollWidth,innerWidth,pos('[data-data-exports]'),pos('.bottom-nav')];
+    },busy);
+    if(report[0]>report[1]+1)throw Error('Activity overflow '+report);
+    console.log('Mobile activity HD',width,busy,JSON.stringify(report));
+    await page.locator('[data-data-exports] summary').evaluate(el=>el.click());
+    if(!await page.locator('[data-data-export-form]').isVisible())throw Error('Exports');
+   }
+  }
+  await page.setViewportSize({width:393,height:852});
   await page.goto('https://test.local/maps.html');
   await page.addStyleTag({url:'/src/ultra-traces.css'});
   const result=await page.evaluate(async()=>{

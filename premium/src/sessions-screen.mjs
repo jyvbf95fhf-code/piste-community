@@ -47,12 +47,12 @@ export function SessionListResults(rows,{historyOnly=false,activeOnly=false,filt
 }
 
 export function SessionListScreen(rows,{activeOnly=false,filter='Toutes',query='',dogId='',dogName='',invitationsMarkup='',loadError=''}={}){
- return `<section class="sessions-page" data-consultation-view="sessions">
+ return `<section class="sessions-page" data-consultation-view="sessions"${activeOnly?' data-activity-hd':''}>
   <header class="sessions-heading"><h1>${activeOnly?'En cours':'Sessions'}</h1><button type="button" class="button button-dark sessions-refresh" aria-label="Actualiser les sessions" data-refresh-shared-sessions>Actualiser</button></header>
   <div id="session-resume" aria-live="polite">${SessionListResume(rows)}</div>
   <div class="sessions-controls">
    <label class="sessions-search">${Icon('search')}<input type="search" data-session-query value="${e(query)}" placeholder="Chien, date ou session" aria-label="Rechercher une session"></label>
-   ${activeOnly?`<a class="button button-dark" href="/tracks${dogId?'?dogId='+encodeURIComponent(dogId):''}">Mes pistes · Historique et préparations ${Icon('arrow')}</a>`:`<div class="sessions-filters" role="group" aria-label="Filtrer les sessions">${filters.map(value=>`<button type="button" data-session-filter="${value}" aria-controls="session-results" aria-pressed="${value===filter}">${value}</button>`).join('')}</div>`}
+   ${activeOnly?`<a class="button button-dark activity-library" href="/tracks${dogId?'?dogId='+encodeURIComponent(dogId):''}"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linejoin="round"><path d="M3 19V5a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1ZM3 9h18"/></svg><span><strong>Mes pistes</strong><small>Historique et préparations</small></span>${Icon('arrow')}</a>`:`<div class="sessions-filters" role="group" aria-label="Filtrer les sessions">${filters.map(value=>`<button type="button" data-session-filter="${value}" aria-controls="session-results" aria-pressed="${value===filter}">${value}</button>`).join('')}</div>`}
    ${dogId?`<p class="sessions-dog-filter" data-filter-dog="${e(dogId)}">Filtre chien · ${e(dogName||'Chien sélectionné')} <a href="/sessions">Effacer</a></p>`:''}
    ${loadError?`<p class="sessions-load-error" role="status">${e(loadError)}</p>`:''}
   </div>
