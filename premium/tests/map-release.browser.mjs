@@ -11,6 +11,20 @@ export async function checkMapRelease(page){
   await page.goto('https://test.local/activity.html');
   for(const width of [393,320,430]){
    await page.setViewportSize({width,height:852});
+   await page.evaluate(async()=>{
+    const {AppShell}=await import('/src/components.mjs');
+    const {DogsListScreen}=await import('/src/dogs-screen.mjs');
+    const root=document.querySelector('#app');
+    for(const route of ['/','/live','/operational','/tracks','/coaching','/track-builder','/community','/profile','/admin','/jumolf','/scientific','/dogs']){
+     const content=route==='/dogs'?DogsListScreen([],{realMode:true}):'';
+     root.innerHTML=AppShell(content,route,'Test','T',route==='/dogs'?'dogs':'base',0,{realMode:true});
+     if(!getComputedStyle(root.firstElementChild).getPropertyValue('--field-panel'))throw Error('Missing HD palette '+route);
+    }
+    const panel=root.querySelector('.dogs-empty-list');
+    const actions=[...root.querySelectorAll('a[href="/dogs/new"]')].filter(a=>a.getClientRects().length);
+    if(actions.length!==1)throw Error('Expected one visible add dog action');
+    if(!getComputedStyle(panel).backgroundImage.includes('linear-gradient')||document.documentElement.scrollWidth>innerWidth)throw Error('Dogs mobile layout '+innerWidth);
+   });
    for(const busy of [false,true]){
     const report=await page.evaluate(async busy=>{
      const {AppShell}=await import('/src/components.mjs');
