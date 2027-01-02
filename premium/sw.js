@@ -1,7 +1,8 @@
 /* Static shell only. Never cache account API responses, GPS, reports or tokens. */
 const CACHE='piste-v2-static-8354557948d8f727';
-const RELEASE={id:'v2-en-cours-hd-20270102',items:[
+const RELEASE={id:'v2-interface-hd-20270102',items:[
  'Mettez à jour tous vos appareils entre deux séances. Terminez votre pistage avant toute mise à jour.',
+ 'Interface HD · fonds allégés et présentation harmonisée dans les rubriques.',
  'En cours · nouvelle présentation, accès à Mes pistes et invitations regroupés sur un fond de montagne.',
  'En cours · retrouve les activités à reprendre dans la barre du bas. Mes pistes regroupe l’historique et les parcours préparés.',
  'Cartes · HD par défaut. Choisissez Classique, HD ou Ultra dans Profil → Préférences. Votre choix précédent reste actif.',
