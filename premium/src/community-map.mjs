@@ -1,3 +1,4 @@
+import {retinaTrial} from './retina-trial.mjs';
 import {navigation,navOptions} from './creator-atlas.mjs';
 import {GPS_BASE_LAYERS} from './coaching-gps-screen.mjs';
 const mounted=new Map();
@@ -7,7 +8,7 @@ let escapeHandler=null;
 function paint(element,L,geometry,{fullscreen=false}={}){
  const map=L.map(element,{...navOptions(),scrollWheelZoom:fullscreen,zoomControl:true});
  const layer=GPS_BASE_LAYERS.aerial;
- let tiles=L.tileLayer(layer.url,{maxZoom:layer.maxZoom,attribution:layer.attribution}).addTo(map);
+ let tiles=L.tileLayer(layer.url,{maxZoom:layer.maxZoom,attribution:layer.attribution,...retinaTrial.options()}).addTo(map);
  const bounds=[];
  const searchBounds=[];
  for(const [segments,color] of [[geometry.plannedSegments,'#63ff70'],[geometry.poseSegments,'#ef635c'],[geometry.segments,'#36c9f4']]){
@@ -35,7 +36,7 @@ function paint(element,L,geometry,{fullscreen=false}={}){
   map.fitBounds(bounds,{padding:[24,24],maxZoom:17});
  }
  const names=bounds.length?navigation(map,L):()=>{};names(true);
- const switchLayer=id=>{const next=GPS_BASE_LAYERS[id];if(!next)return;names(id==='aerial');const newTiles=L.tileLayer(next.url,{maxZoom:next.maxZoom,attribution:next.attribution});newTiles.addTo(map);map.removeLayer(tiles);tiles=newTiles;};
+ const switchLayer=id=>{const next=GPS_BASE_LAYERS[id];if(!next)return;names(id==='aerial');const newTiles=L.tileLayer(next.url,{maxZoom:next.maxZoom,attribution:next.attribution,...(id==='aerial'?retinaTrial.options():{})});newTiles.addTo(map);map.removeLayer(tiles);tiles=newTiles;};
  return {map,switchLayer};
 }
 function closeOverlay(){if(escapeHandler){document.removeEventListener('keydown',escapeHandler);escapeHandler=null;}if(!overlay)return;const {row,element,trigger}=overlay;overlay=null;row.map.remove();element.remove();if(trigger.isConnected)trigger.focus({preventScroll:true});}

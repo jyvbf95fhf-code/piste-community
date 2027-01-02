@@ -10,6 +10,27 @@ export async function checkMapRelease(page){
    installUltra(L);
    const host=document.createElement('div');host.style.cssText='width:320px;height:340px';document.body.appendChild(host);
    const test=L.map(host).setView([48,7],16);
+   const {createTrial,retinaTrial}=await import('/src/retina-trial.mjs');
+   const user={user_id:'trial-user',assurance:'supabase-auth',admin_role:'owner_admin'};
+   const session={authenticated:true,access:'enabled',user};
+   const profile={id:user.user_id,admin_role:user.admin_role};
+   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('retina-v1:'+profile.id));
+   const trial=createTrial(Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join(''));
+   for(const t of [retinaTrial,trial]){t.bind(()=>session,localStorage);await t.verify(profile);}
+   if(retinaTrial.allowed()||retinaTrial.panel()||retinaTrial.set(true)||trial.active()||!trial.panel())throw Error('Trial allowlist');
+   trial.set(true);
+   const tiles=L.tileLayer('/disabled/{z}/{x}/{y}',{...trial.options(),maxZoom:19});
+   const matrix=zoom=>{tiles._tileZoom=tiles._clampZoom(zoom);return tiles._getZoomForUrl();};
+   if(tiles.getTileSize().x!==128||matrix(17)!==18||matrix(18)!==19||matrix(19)!==19)throw Error('Trial zoom');
+   user.user_id='different-owner';
+   if(trial.panel()||trial.set(true)||trial.options().zoomOffset)throw Error('Second owner access');
+   user.user_id=profile.id;user.admin_role='admin';
+   if(trial.allowed()||trial.active())throw Error('Owner role required');
+   user.admin_role='owner_admin';trial.bind(()=>session,localStorage);await trial.verify(profile);
+   if(!trial.active())throw Error('Trial setting not restored');
+   trial.set(false);
+   if(trial.options().tileSize)throw Error('Trial reset');
+   console.log('Private Retina OK');
    const route=[[48,6.997],[48,7.003]];
    const line=L.polyline(route,{pisteTrace:true,color:'#62c6e5'}).addTo(test);
    if(!host.querySelector('.hd-ribbon')||line.getElement().nextSibling.childElementCount!==1)throw Error('Default HD missing');

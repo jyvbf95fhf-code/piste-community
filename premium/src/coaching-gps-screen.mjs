@@ -1,3 +1,4 @@
+import {retinaTrial} from './retina-trial.mjs';
 import {navigation,navOptions,picker,preferred,vector} from './creator-atlas.mjs';
 import {ranges,breaks,drawAttempts,departureColor} from './ops-departures.mjs';
 import {gpsJournal,trackGpsAlert} from './gps-continuity.mjs';
@@ -79,7 +80,7 @@ function fieldBase(row,choice){
  const photo=choice==='satellite'||choice==='hybrid';
  const id=photo?'aerial':choice==='terrain'?'terrain':'plan';
  const def=id==='terrain'?{...guestPlan,url:guestPlan.url.replace('MATRIXSET=PM&','MATRIXSET=PM_0_19&')}:GPS_BASE_LAYERS[id];
- const tiles=row.L.tileLayer(def.url,{maxZoom:def.maxZoom,attribution:def.attribution});
+ const tiles=row.L.tileLayer(def.url,{maxZoom:def.maxZoom,attribution:def.attribution,...(id==='aerial'?retinaTrial.options():{})});
  let old=row.visibleBase;
  if(row.tiles&&row.tiles!==old)row.map.removeLayer(row.tiles);
  row.tiles=tiles;row.base=id;row.choice=menu.choice=choice;
@@ -115,7 +116,7 @@ function setBase(row,id){
  if(row.atlas)return fieldBase(row,id==='aerial'?'satellite':'standard');
  if(row.base===id)return;
  const def=row.readOnly&&id==='plan'?guestPlan:GPS_BASE_LAYERS[id],old=row.tiles;
- const tiles=row.L.tileLayer(def.url,{maxZoom:def.maxZoom,attribution:def.attribution});
+ const tiles=row.L.tileLayer(def.url,{maxZoom:def.maxZoom,attribution:def.attribution,...(id==='aerial'?retinaTrial.options():{})});
  let loaded=0,errors=0;
  row.base=id;row.names(id==='aerial');row.tiles=tiles;tiles.addTo(row.map);
  if(old)row.map.removeLayer(old);

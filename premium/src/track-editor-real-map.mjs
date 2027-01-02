@@ -1,3 +1,4 @@
+import {retinaTrial} from './retina-trial.mjs';
 import {navigation,navOptions,picker,preferred,vector} from './creator-atlas.mjs';
 import {segmentCoordinates,routeForSegment} from './track-route-segments.mjs';
 import {GPS_BASE_LAYERS} from './coaching-gps-screen.mjs';
@@ -58,7 +59,7 @@ export function mountTrackEditorMap({cartoPremium=false,onBaseChange=()=>{},docu
   if(row.pending)map.removeLayer(row.pending);
   row.pending=null;
   const {url,...options}=editorBaseLayers[id];
-  let previous=row.visible;const tiles=L.tileLayer(url,options);
+  let previous=row.visible;const tiles=L.tileLayer(url,id==='satellite'?{...options,...retinaTrial.options()}:options);
   row.tiles=tiles;
   if(previous)row.pending=tiles;
   for(const button of controls?.querySelectorAll('[data-editor-basemap-choice]')||[]){
