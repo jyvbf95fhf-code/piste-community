@@ -11,6 +11,7 @@ function lines(groups,points){
 export function preview(map){
  if(map?.coordinateSpace!=='wgs84')return map;
  const small={coordinateSpace:map.coordinateSpace,segments:lines(map.segments||[],120)};
+ if(map.departures?.length)small.departures=map.departures;
  if(map.poseSegments)small.poseSegments=lines(map.poseSegments,90);
  // Preserve polygon topology. Show all the polygons on the enlarged map.
  if(map.corridor?.polygons?.length){

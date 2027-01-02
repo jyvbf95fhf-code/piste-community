@@ -51,6 +51,7 @@ import {createTrainingMemory,trainingMemoryNotes,trainingMemoryView,remapTrainin
 import {mountRexMaps} from './jumolf-rex-map.mjs';
 import {SessionDossierScreen,sharedSessionDossier,localSessionDossier,operationalSessionDossier} from './session-dossier.mjs';
 import {createCoachingInvitations,CoachingInvitations} from './coaching-invitations.mjs';
+import {communityOverlay} from './coaching-planned-overlay.mjs';
 import {createCommunityFeed} from './community-feed.mjs';
 import {mountCommunityMaps} from './community-map.mjs';
 import {createCommunityFriendships} from './community-friendships.mjs';
@@ -1482,7 +1483,9 @@ function render(focus=false) {
   const posts=await Promise.all(ids.map(id=>instance.store.fullPost(id)));
   if(instance!==persistentFeed||posts.some(p=>!p))return null;
   const cards=sharedCoachingCards(posts);
-  return cards.length===1?cards[0].post.attachment?.fields?.map:null;
+  const attachment=cards.length===1?cards[0].post.attachment:null;
+  if(!attachment?.fields?.map||auth.getSession().user?.user_id!==communityOwnerId)return null;
+  return communityOverlay(attachment,sharedIndex,communityOwnerId).map;
  }:null;
  mountCommunityMaps(document,{fullMap});
  feedWindow.mount(newCommunity?.querySelector('.community-feed'),root=>mountCommunityMaps(root,{fullMap}));

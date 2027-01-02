@@ -125,8 +125,10 @@ export async function checkMapRelease(page){
      if(mountedGpsMap(el))throw Error('Detached GPS map');
      row.map.eachLayer(()=>remaining++);
     }else{
-     el.dataset.communityMap=JSON.stringify({segments:[points.map(p=>({x:p.longitude,y:p.latitude}))]});
+     const path=points.map(p=>({x:p.longitude,y:p.latitude}));
+     el.dataset.communityMap=JSON.stringify({segments:[path,path,path],departures:[2],plannedSegments:[path]});
      mountCommunityMaps(document,{IntersectionObserver:null});
+     if(el.querySelectorAll('.ops-attempt-pin').length!==2||el.querySelector('.gps-current-attempt')?.textContent!=='D2'||el.querySelector('.gps-conductor-marker')?.style.getPropertyValue('--beacon')!=='#ff922b')throw Error('Missing community restart');
      el.remove();mountCommunityMaps();
     }
    }
@@ -140,11 +142,12 @@ export async function checkMapRelease(page){
    const point=(latitude,timestamp)=>({latitude,longitude:7,accuracy:4,timestamp});
    const track=points=>({provenance:'device-geolocation',segments:[points]});
    const points=[point(48,1000),point(48.001,2000),point(48.002,3000)];
+   let relaunch=false;
    let reference=track([point(48.01,1000),point(48.02,2000)]);
    let count=0;
    const draw=(session='A',owner='one')=>{
     const html='<section data-live-view-session="'+session+'" data-live-role="observer"><header>'+ (++count) +'</header>'+
-     ReadOnlyRealMap({gpsSearch:track(points),gpsPose:reference,showTracerMarker:!!reference},{followSessionId:session,conductorMarker:true})+'</section>';
+     ReadOnlyRealMap({gpsSearch:relaunch?{...track(points),segments:[points.slice(0,2),points.slice(2)],departures:[{index:1}]}:track(points),gpsPose:reference,showTracerMarker:!!reference},{followSessionId:session,conductorMarker:true})+'</section>';
     if(!retainLiveScreen(root,html,owner))root.innerHTML=html;
     const element=root.querySelector('[data-gps-map]');
     element.style.cssText='width:320px;height:340px';
@@ -171,6 +174,8 @@ export async function checkMapRelease(page){
    root.querySelector('[data-gps-center]').click();
    points.push(point(48.007,5000));draw();
    if(Math.abs(map.getCenter().lat-48.007)>.0001)throw Error('Follow did not resume');
+   relaunch=true;draw();
+   if(root.querySelectorAll('.ops-attempt-pin').length!==2||root.querySelector('.gps-current-attempt')?.textContent!=='D2')throw Error('Missing Live restart');
    const other=draw('B');
    if(other===row||draw('B','two')===other)throw Error('Live identity isolation');
    root.replaceChildren();mountGpsMaps();

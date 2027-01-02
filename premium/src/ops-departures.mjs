@@ -50,6 +50,24 @@ export function decodeAttempt(id){
  const match=/^d([1-9]\d*)s\d+$/.exec(String(id));
  return match?Number(match[1]):1;
 }
+// The marker follows the last recorded fix, including when a restart is
+// waiting for its first point. Do not expose a hidden start or a hidden pose.
+function colorMarker(marker,property,color){
+ const paint=()=>marker?.getElement?.()?.style?.setProperty(property,color);
+ // Community attaches markers before fitBounds initializes the map.
+ if(marker?.getElement?.())paint();else marker?.once?.('add',paint);
+}
+export function conductorPin(L,layer,point,attempt,pulse=false){
+ const number=attempt+1;
+ const title='Conducteur · dernière position GPS reçue'+(attempt?' · D'+number:'');
+ const badge=L.marker([point.latitude,point.longitude],{icon:L.divIcon({
+  className:'gps-conductor-marker',
+  html:'<span class="gps-conductor-badge" '+(pulse?'data-pulse':'')+' aria-label="Dernière position du conducteur">C</span>'+
+   (attempt?'<b class="gps-current-attempt">D'+number+'</b>':''),
+  iconSize:[36,36],iconAnchor:[18,18]}),title,zIndexOffset:1200,keyboard:true}).addTo(layer);
+ colorMarker(badge,'--beacon',departureColor(attempt));
+ return badge;
+}
 export function drawAttempts(row,pose,layer,parts,hidden){
  const L=row.L;
  const pins=[];
@@ -59,7 +77,7 @@ export function drawAttempts(row,pose,layer,parts,hidden){
   for(const segment of segments)if(segment.length>1){
    L.polyline(segment.map(p=>[p.latitude,p.longitude]),{color:part.color,weight:5,pisteTrace:true}).addTo(layer);
   }
-  const p=segments[0]?.[0];
+  const p=segments.find(s=>s.length)?.[0];
   if(!p||pose.showStart===false||!L.marker||!L.divIcon)continue;
   const offset=pins.filter(x=>Math.hypot(x.latitude-p.latitude,x.longitude-p.longitude)<.00015).length;
   pins.push(p);
@@ -67,6 +85,6 @@ export function drawAttempts(row,pose,layer,parts,hidden){
   const pin=L.marker([p.latitude,p.longitude],{title:'Départ '+(i+1),zIndexOffset:950,
    icon:L.divIcon({className:'ops-attempt-pin',iconSize:[32,24],iconAnchor:[16-33*(offset%3),30+25*Math.floor(offset/3)],
     html:'<span>'+label+'</span>'})}).addTo(layer);
-  pin?.getElement?.()?.style?.setProperty('--attempt',part.color);
+  colorMarker(pin,'--attempt',part.color);
  }
 }

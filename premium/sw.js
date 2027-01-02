@@ -1,7 +1,8 @@
 /* Static shell only. Never cache account API responses, GPS, reports or tokens. */
-const CACHE='piste-v2-static-19d17f0395e5f724';
-const RELEASE={id:'v2-lumiere-hd-20270102',items:[
+const CACHE='piste-v2-static-114d4acb904be77a';
+const RELEASE={id:'v2-departs-20270102',items:[
  'Mettez à jour tous vos appareils entre deux séances. Terminez votre pistage avant toute mise à jour.',
+ 'Communauté et Live · une couleur par départ et numéro de la relance sur la position du conducteur.',
  'Fonds plus lumineux, titres harmonisés et lecture améliorée dans Mes chiens et Mes pistes.',
  'Interface HD · fonds allégés et présentation harmonisée dans les rubriques.',
  'En cours · nouvelle présentation, accès à Mes pistes et invitations regroupés sur un fond de montagne.',
