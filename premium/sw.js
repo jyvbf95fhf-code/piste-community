@@ -1,5 +1,5 @@
 /* Static shell only. Never cache account API responses, GPS, reports or tokens. */
-const CACHE='piste-v2-static-8354557948d8f727';
+const CACHE='piste-v2-static-85f4d13d6b4d1454';
 const RELEASE={id:'v2-interface-hd-20270102',items:[
  'Mettez à jour tous vos appareils entre deux séances. Terminez votre pistage avant toute mise à jour.',
  'Interface HD · fonds allégés et présentation harmonisée dans les rubriques.',

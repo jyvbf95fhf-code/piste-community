@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "revision": "8354557948d8f727",
+  "revision": "85f4d13d6b4d1454",
   "files": [
     "/index.html",
     "/src/account-analysis-sources.mjs",
@@ -195,6 +195,7 @@
     "/src/home-refinement.css",
     "/src/home-trail.css",
     "/src/icons.mjs",
+    "/src/interface-hd.css",
     "/src/iphone-community.css",
     "/src/iphone-continuity.css",
     "/src/iphone-global-fix.css",
@@ -439,5 +440,5 @@
     "/src/vendor/supabase-client.mjs",
     "/src/web-push-client.mjs"
   ],
-  "bytes": 7730989
+  "bytes": 6995134
 }

@@ -25,7 +25,6 @@ export async function checkMapRelease(page){
     if(actions.length!==1)throw Error('Expected one visible add dog action');
     if(!getComputedStyle(panel).backgroundImage.includes('linear-gradient')||document.documentElement.scrollWidth>innerWidth)throw Error('Dogs mobile layout '+innerWidth);
    });
-   if(width===393)await (await import('node:fs/promises')).writeFile('hd-check.txt',(await page.screenshot({type:'jpeg',quality:68})).toString('base64'));
    for(const busy of [false,true]){
     const report=await page.evaluate(async busy=>{
      const {AppShell}=await import('/src/components.mjs');
