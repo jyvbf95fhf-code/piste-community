@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "revision": "196da2b32a50b017",
+  "revision": "086f73b61c5e2c0f",
   "files": [
     "/index.html",
     "/src/account-analysis-sources.mjs",
@@ -334,6 +334,7 @@
     "/src/release-notice.mjs",
     "/src/report-draft.mjs",
     "/src/report-editor.mjs",
+    "/src/retina-trial.mjs",
     "/src/route-endpoint-markers.mjs",
     "/src/scent-corridor-engine.mjs",
     "/src/scientific-access.mjs",
@@ -435,5 +436,5 @@
     "/src/vendor/supabase-client.mjs",
     "/src/web-push-client.mjs"
   ],
-  "bytes": 7568256
+  "bytes": 7571652
 }

@@ -209,7 +209,13 @@ let pisteHidden=new Set(),pisteCanonical=new Map(),pisteCloudRecords=[],pisteHid
 const pisteSelection=createPisteSelection();
 const pisteHistory=createPisteHistoryClient({client:accountClient,getOwnerId:()=>auth.getSession().user?.user_id});
 let authNotice='';
-const auth=createPisteAccount({client:accountClient,storage,loadProfile:()=>accountApi.call({operation:'profile'}),onInvalidated:()=>{for(const dialog of document.querySelectorAll('dialog[data-piste-owner]')){dialog.close();dialog.remove();}void refreshPushDevice({ownerId:null});void reconcileWebPushOwner('__signed-out__').finally(()=>{if(!location.pathname.startsWith('/auth'))location.replace('/auth/login');});}});
+import {retinaTrial} from './retina-trial.mjs';
+const auth=createPisteAccount({client:accountClient,storage,loadProfile:async()=>{
+ const profile=await accountApi.call({operation:'profile'});
+ await retinaTrial.verify(profile);
+ return profile;
+},onInvalidated:()=>{for(const dialog of document.querySelectorAll('dialog[data-piste-owner]')){dialog.close();dialog.remove();}void refreshPushDevice({ownerId:null});void reconcileWebPushOwner('__signed-out__').finally(()=>{if(!location.pathname.startsWith('/auth'))location.replace('/auth/login');});}});
+retinaTrial.bind(()=>auth.getSession(),storage);
 try{
  if(resolveOperationalRoute(location.pathname)?.type==='mission')await verifyOpsEntry(auth,document.querySelector('#app'));
  else await auth.initialize();
@@ -1247,7 +1253,7 @@ function renderProfile(route){
  const profileCommunity=profileCommunityStore();
  const viewerId=profileCommunity?.viewerId;
  const notifications=communityStore.getNotificationStore();
- return (profileStore.persistenceWarning()?`<p role="status">${escapeHTML(profileStore.persistenceWarning())}</p>`:'')+ProfileScreen({route,user:currentUser,profileStore,realMode:auth.assurance==='supabase-auth',dogs:accountDogs(),communityProfile:viewerId?profileCommunity.getProfile(viewerId):null,jumolfAccess:jumolfAccess(),jumolfState:jumolfStore.snapshot(),consent:profileConsentSummary(),scientificAccess:scientificCorpusAccessFor(currentUser),adminAccess:adminStore.accessFor(currentUser),notificationPreferences:notifications.getPreferences(communityStore.viewerId),appVersion:adminCurrentVersion()});
+ return (profileStore.persistenceWarning()?`<p role="status">${escapeHTML(profileStore.persistenceWarning())}</p>`:'')+ProfileScreen({route,lab:route.type==='home'?retinaTrial.panel():'',user:currentUser,profileStore,realMode:auth.assurance==='supabase-auth',dogs:accountDogs(),communityProfile:viewerId?profileCommunity.getProfile(viewerId):null,jumolfAccess:jumolfAccess(),jumolfState:jumolfStore.snapshot(),consent:profileConsentSummary(),scientificAccess:scientificCorpusAccessFor(currentUser),adminAccess:adminStore.accessFor(currentUser),notificationPreferences:notifications.getPreferences(communityStore.viewerId),appVersion:adminCurrentVersion()});
 }
 function makeCommunityController(){return createCommunityController({store:communityViewStore(),sourceOptions:communitySourceOptions,origin:location.origin,navigate:path=>{history.pushState({},'',path);render(true);},render:()=>render(),toast:Toast});}
 let communityController=makeCommunityController();
@@ -2394,6 +2400,13 @@ function handleDogForm(event){
 }
 
 document.addEventListener('click',async event=>{
+ if(event.target.closest('[data-retina-toggle]')){
+  if(location.pathname!=='/profile'||!retinaTrial.allowed())return;
+  const saved=retinaTrial.set(!retinaTrial.active());
+  render();
+  Toast(!saved?'Réglage temporaire sur cet appareil.':retinaTrial.active()?'Satellite HD activé pour tes prochaines cartes.':'Fond satellite habituel rétabli.');
+  return;
+ }
  const inviteButton=event.target.closest('[data-admin-shell] [data-signup-link]');
  if(inviteButton){event.preventDefault();await inviteMember(inviteButton);return;}
  if(event.target.closest('[data-admin-shell]')&&adminController.handleClick(event))return;
