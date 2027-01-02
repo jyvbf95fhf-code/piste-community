@@ -6,12 +6,12 @@
  --field-light:#97ede5;
 }
 .app-shell:is(.home-shell,[data-forest-scene],.admin-layout-shell):not(.operational-cockpit-shell):not(:has([data-activity-hd],.live-detail,[data-gps-live],[data-track-cockpit],.leaflet-container))[data-forest-scene]::before {
- background:linear-gradient(180deg,#031322cc,#05213452 48%,#0316289e),var(--forest-scene-image) center 68% / cover no-repeat,#061928;
+ background:linear-gradient(180deg,#04172288,#05203129 33%,#0520310d 62%,#06142087),var(--forest-scene-image) center 68% / cover no-repeat,#061928;
 }
 .app-shell:is(.home-shell,[data-forest-scene],.admin-layout-shell):not(.operational-cockpit-shell):not(:has([data-activity-hd],.live-detail,[data-gps-live],[data-track-cockpit],.leaflet-container)) .bottom-nav {background:#041827f2;border-color:#cceafc66;box-shadow:0 6px 20px #0004}
 .app-shell:is(.home-shell,[data-forest-scene],.admin-layout-shell):not(.operational-cockpit-shell):not(:has([data-activity-hd],.live-detail,[data-gps-live],[data-track-cockpit],.leaflet-container)) .bottom-nav a[aria-current=page]{color:#8df2ee;background:#173540b8;border-radius:14px}
 .app-shell:is(.home-shell,[data-forest-scene],.admin-layout-shell):not(.operational-cockpit-shell):not(:has([data-activity-hd],.live-detail,[data-gps-live],[data-track-cockpit],.leaflet-container)) :is(.home-intro,.page-heading,.sessions-heading,.archive-heading,.live-heading,.community-heading,.profile-heading,.coaching-heading,.track-editor-heading,.operational-heading,.scientific-dashboard-heading,.admin-heading,.v3-hero) h1 {
- color:#f5fcff;letter-spacing:-.037em;line-height:1.13;text-wrap:balance;overflow-wrap:anywhere;text-shadow:0 2px 9px #02101ef2;
+ color:#f5fcff;letter-spacing:-.04em;line-height:1.16;text-wrap:balance;overflow-wrap:anywhere;text-shadow:0 2px 9px #02101ef2;
 }
 .app-shell:is(.home-shell,[data-forest-scene],.admin-layout-shell):not(.operational-cockpit-shell):not(:has([data-activity-hd],.live-detail,[data-gps-live],[data-track-cockpit],.leaflet-container)) :is(.page-heading,.sessions-heading,.live-heading,.community-heading,.profile-heading,.coaching-heading,.operational-heading,.admin-heading) :is(.eyebrow,.admin-eyebrow){
  color:var(--field-light);letter-spacing:.13em;text-shadow:0 1px 5px #021320;
@@ -20,9 +20,9 @@
  color:#e4f2fa;text-shadow:0 1px 5px #021320;
 }
 .app-shell:is(.home-shell,[data-forest-scene],.admin-layout-shell):not(.operational-cockpit-shell):not(:has([data-activity-hd],.live-detail,[data-gps-live],[data-track-cockpit],.leaflet-container)) :is(.feature-tile[href],.track-builder-entry,.coaching-invitations,.active-sessions,.explore-section,
- .dog-list-card,.dog-section,.dog-history-entry,.dog-profile-hero,.dog-activity-summary,.dog-form,.dogs-empty-list,
+ .dog-default-selection,.dog-list-card,.dog-section,.dog-history-entry,.dog-profile-hero,.dog-activity-summary,.dog-form,.dogs-empty-list,
  .live-session-card,.live-list-group>.empty-state,.operational-resume-card,
- .tracks-page .track-record-card,.tracks-session-card,.archive-filter-panel,.dossier-panel,
+ .tracks-page .archive-row,.tracks-session-card,.archive-filter-panel,.dossier-panel,
  .coaching-choice:not(:has(:checked),.selected,[aria-pressed=true]),.track-editor-mode-panel,.track-library>.card,
  .community-post-card,.community-person-row,.community-profile-card,.notification-card,
  .profile-identity,.profile-summary-card,.profile-hub-card,.profile-panel,.profile-dog-card,
@@ -42,6 +42,35 @@
 .app-shell:is(.home-shell,[data-forest-scene],.admin-layout-shell):not(.operational-cockpit-shell):not(:has([data-activity-hd],.live-detail,[data-gps-live],[data-track-cockpit],.leaflet-container)) :is(.dogs-add-button,.dogs-empty-list .button-gold,.profile-hub-card,.track-builder-entry):active{border-color:#86f5ec}
 .app-shell[data-forest-scene="dogs"] .dogs-heading:has(+.dogs-empty-list) .dogs-add-button{display:none}
 .app-shell[data-forest-scene="dogs"] .dogs-empty-list>.empty-state{background:transparent;border:0;box-shadow:none}
+/* Match the activity screen while leaving room for adjacent actions. */
+.app-shell:is(.home-shell,[data-forest-scene],.admin-layout-shell):not(.operational-cockpit-shell):not(:has([data-activity-hd],.live-detail,[data-gps-live],[data-track-cockpit],.leaflet-container)).home-shell::before{
+ background:linear-gradient(#04172280,#0520310d 62%,#06142090),url('/src/assets/home-forest-day-trial.webp') center bottom / cover no-repeat,#061928
+}
+.app-shell:is(.home-shell,[data-forest-scene],.admin-layout-shell):not(.operational-cockpit-shell):not(:has([data-activity-hd],.live-detail,[data-gps-live],[data-track-cockpit],.leaflet-container)) :is(.dogs-heading,.archive-heading,.live-heading,.profile-heading,.community-heading,.coaching-heading,.operational-heading) h1{
+ font-size:clamp(30px,8.4vw,39px);line-height:1.16;
+}
+.app-shell:is(.home-shell,[data-forest-scene],.admin-layout-shell):not(.operational-cockpit-shell):not(:has([data-activity-hd],.live-detail,[data-gps-live],[data-track-cockpit],.leaflet-container)) :is(.page-heading,.sessions-heading,.archive-heading,.live-heading,.community-heading,.profile-heading,.coaching-heading,.operational-heading,.tracks-subheading,.archive-search,.prototype-note){
+ text-shadow:0 1px 3px #010f1b,0 1px 9px #010f1b;
+}
+.app-shell:is(.home-shell,[data-forest-scene],.admin-layout-shell):not(.operational-cockpit-shell):not(:has([data-activity-hd],.live-detail,[data-gps-live],[data-track-cockpit],.leaflet-container)) .dog-default-selection{padding:14px 16px;display:grid;gap:6px;overflow-wrap:anywhere}
+.app-shell:is(.home-shell,[data-forest-scene],.admin-layout-shell):not(.operational-cockpit-shell):not(:has([data-activity-hd],.live-detail,[data-gps-live],[data-track-cockpit],.leaflet-container)) .dog-default-selection h2{font-size:clamp(16px,4.4vw,20px);line-height:1.25;color:white;margin:0}
+.app-shell:is(.home-shell,[data-forest-scene],.admin-layout-shell):not(.operational-cockpit-shell):not(:has([data-activity-hd],.live-detail,[data-gps-live],[data-track-cockpit],.leaflet-container)) .dog-default-selection p{font-size:14px;line-height:1.4;margin:0;color:#d3e2ef}
+.app-shell:is(.home-shell,[data-forest-scene],.admin-layout-shell):not(.operational-cockpit-shell):not(:has([data-activity-hd],.live-detail,[data-gps-live],[data-track-cockpit],.leaflet-container)) .dog-default-selection p:first-of-type{font-weight:700;color:var(--field-light);font-size:16px}
+.app-shell:is(.home-shell,[data-forest-scene],.admin-layout-shell):not(.operational-cockpit-shell):not(:has([data-activity-hd],.live-detail,[data-gps-live],[data-track-cockpit],.leaflet-container)) :is(.dog-mileage-note,.dogs-demo-note){color:#f3faff;font-size:13px;line-height:1.42;text-shadow:0 1px 3px #010d16,0 0 7px #010d16;background:#041827ac;padding:7px 11px;border-radius:11px}
+.app-shell:is(.home-shell,[data-forest-scene],.admin-layout-shell):not(.operational-cockpit-shell):not(:has([data-activity-hd],.live-detail,[data-gps-live],[data-track-cockpit],.leaflet-container)) .dog-list-trailing .badge{background:#102b38;color:#ecfaff;border:1px solid var(--field-edge);font-size:11px}
+.app-shell:is(.home-shell,[data-forest-scene],.admin-layout-shell):not(.operational-cockpit-shell):not(:has([data-activity-hd],.live-detail,[data-gps-live],[data-track-cockpit],.leaflet-container)) .dogs-heading-row{flex-wrap:wrap;gap:8px}
+.app-shell:is(.home-shell,[data-forest-scene],.admin-layout-shell):not(.operational-cockpit-shell):not(:has([data-activity-hd],.live-detail,[data-gps-live],[data-track-cockpit],.leaflet-container)) .tracks-page .archive-row{border-left:3px solid var(--archive-accent,#86d6db);padding:11px; margin-bottom:10px}
+.app-shell:is(.home-shell,[data-forest-scene],.admin-layout-shell):not(.operational-cockpit-shell):not(:has([data-activity-hd],.live-detail,[data-gps-live],[data-track-cockpit],.leaflet-container)) .tracks-page .archive-search-line :is(input,button){border:1px solid var(--field-edge);background:var(--field-panel);border-radius:14px}
+.app-shell:is(.home-shell,[data-forest-scene],.admin-layout-shell):not(.operational-cockpit-shell):not(:has([data-activity-hd],.live-detail,[data-gps-live],[data-track-cockpit],.leaflet-container)) .tracks-page .archive-search-line input{font-size:16px;color:white}
+.app-shell:is(.home-shell,[data-forest-scene],.admin-layout-shell):not(.operational-cockpit-shell):not(:has([data-activity-hd],.live-detail,[data-gps-live],[data-track-cockpit],.leaflet-container)) .tracks-page .archive-search-line input::placeholder{color:#c6dce6}
+.app-shell:is(.home-shell,[data-forest-scene],.admin-layout-shell):not(.operational-cockpit-shell):not(:has([data-activity-hd],.live-detail,[data-gps-live],[data-track-cockpit],.leaflet-container)) .tracks-page .piste-categories a:not([aria-current=page]){background:var(--field-panel);border-color:var(--field-edge);color:#eafaff}
+.app-shell:is(.home-shell,[data-forest-scene],.admin-layout-shell):not(.operational-cockpit-shell):not(:has([data-activity-hd],.live-detail,[data-gps-live],[data-track-cockpit],.leaflet-container)) .tracks-page .piste-categories a[aria-current=page] b{color:#052030;background:#ffffff75}
+.app-shell:is(.home-shell,[data-forest-scene],.admin-layout-shell):not(.operational-cockpit-shell):not(:has([data-activity-hd],.live-detail,[data-gps-live],[data-track-cockpit],.leaflet-container)) .tracks-page .tracks-subheading p{color:#e4f2fa}
+@media (prefers-reduced-transparency:no-preference){
+ .app-shell:is(.home-shell,[data-forest-scene],.admin-layout-shell):not(.operational-cockpit-shell):not(:has([data-activity-hd],.live-detail,[data-gps-live],[data-track-cockpit],.leaflet-container)) :is(.dog-default-selection,.profile-identity,.tracks-page .archive-search-line input,.track-editor-mode-panel){
+  -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)
+ }
+}
 @media (prefers-reduced-transparency:reduce){
  .app-shell:is(.home-shell,[data-forest-scene],.admin-layout-shell):not(.operational-cockpit-shell):not(:has([data-activity-hd],.live-detail,[data-gps-live],[data-track-cockpit],.leaflet-container)) {--field-panel:#092030;--field-edge:#7896a4}
 }

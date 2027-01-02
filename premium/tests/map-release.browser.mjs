@@ -25,6 +25,21 @@ export async function checkMapRelease(page){
     if(actions.length!==1)throw Error('Expected one visible add dog action');
     if(!getComputedStyle(panel).backgroundImage.includes('linear-gradient')||document.documentElement.scrollWidth>innerWidth)throw Error('Dogs mobile layout '+innerWidth);
    });
+   for(const view of ['dogs','tracks']){
+    await page.evaluate(async view=>{
+     const {AppShell}=await import('/src/components.mjs');
+     const {DogsListScreen}=await import('/src/dogs-screen.mjs');
+     const {TrackListScreen}=await import('/src/tracks-screen.mjs');
+     const dog={id:'test',name:'Nox',status:'active',specialty:'Piste',breed:'Berger belge',disciplines:['tracking']};
+     const track={id:'p',libraryId:'test',lifecycle:'prepared',name:'Parcours en forêt',dogName:'Nox',href:'/tracks/p'};
+     const content=view==='dogs'?DogsListScreen([dog],{realMode:true,primaryDogId:dog.id,mileageTotals:{test:{meters:10080,sessions:62}}}):TrackListScreen([track],[],{category:'prepared'});
+     document.querySelector('#app').innerHTML=AppShell(content,'/'+view,'Test','T',view,0,{realMode:true});
+     const box=document.querySelector(view==='dogs'?'.dog-default-selection':'.archive-row');
+     if(!box||parseFloat(getComputedStyle(box).paddingLeft)<10||document.documentElement.scrollWidth>innerWidth)throw Error('Layout '+view+' '+innerWidth+' '+document.documentElement.scrollWidth+' '+!!box);
+     if(view==='tracks'&&parseFloat(getComputedStyle(document.querySelector('.archive-search-line input')).fontSize)<16)throw Error('Archive search font');
+    },view);
+    if(width===393){await page.waitForTimeout(250);await (await import('node:fs/promises')).writeFile(view+'-check.txt',(await page.screenshot({type:'jpeg',quality:68})).toString('base64'))}
+   }
    for(const busy of [false,true]){
     const report=await page.evaluate(async busy=>{
      const {AppShell}=await import('/src/components.mjs');
